@@ -7,10 +7,9 @@ import { createStarShell, DustField } from './world/stars';
 import { createNebulas, createSunSprite } from './world/nebula';
 import { createEarth, createMars, createMoon } from './world/planets';
 import type { Planet, SharedUniforms } from './world/planets';
-import { canyonCenter } from './world/marscape';
-import { buildSurfaceRailPoints, createMarsCanyon, createMarsSurface } from './world/terrain';
+import { buildSurfaceRailPoints, canyonCenter, createMarsSurface } from './world/terrain';
 import { createMoonSurface } from './world/moonsurface';
-import type { Landscape, Surface } from './world/surface';
+import type { Surface } from './world/surface';
 import { FreeFlight, FREE_BODIES, bodyByKind, orbitSpawn, SURFACE_CEILING } from './freeflight';
 import type { BodyKind } from './freeflight';
 import {
@@ -73,9 +72,8 @@ class App {
   private readonly worldA = new THREE.Group();
   private readonly worldB = new THREE.Group();
   private readonly freeWorld = new THREE.Group();
-  private readonly canyon = createMarsCanyon(); // ツアーで飛ぶ峡谷: FR-47/48
-  private readonly mars = createMarsSurface(); // 以下2つはフリーで降りる地表: FR-25
-  private readonly moon = createMoonSurface(this.shared);
+  private readonly mars = createMarsSurface(); // ツアー/フリー共用のソアリン型地表: FR-47/48
+  private readonly moon = createMoonSurface(this.shared); // フリー専用: FR-25
   private readonly skybox = new THREE.Group();
   private readonly nebulas = createNebulas();
   private readonly planets: Planet[] = [];
@@ -152,7 +150,7 @@ class App {
       this.planets.push(p);
     }
 
-    this.scene.add(this.worldA, this.worldB, this.canyon.group, this.freeWorld, this.mars.group, this.moon.group);
+    this.scene.add(this.worldA, this.worldB, this.freeWorld, this.mars.group, this.moon.group);
 
     this.hud = new Hud({
       onStart: () => this.beginTour(),
@@ -182,7 +180,6 @@ class App {
       pos: () => this.free.pos.toArray().map((n) => Math.round(n)),
       surface: () => this.free.surface?.kind ?? null,
       moonReady: () => this.moon.ready,
-      marsReady: () => this.mars.ready,
       place: (pos: THREE.Vector3Tuple, look: THREE.Vector3Tuple) =>
         this.free.reset({ pos: new THREE.Vector3(...pos), look: new THREE.Vector3(...look) }, this.free.surface),
       ground: (x: number, z: number) => this.free.surface?.heightAt(x, z),
@@ -238,7 +235,6 @@ class App {
     this.started = true;
     this.transition = null;
     this.moon.prepare();
-    this.mars.prepare();
     this.hud.showStart(false);
     this.hud.showEnd(false);
     this.hud.setFreeMode(true);
@@ -269,10 +265,10 @@ class App {
   }
 
   // 表示する世界を1つに絞り、空をそれに合わせる
-  private show(world: THREE.Group | Landscape): void {
+  private show(world: THREE.Group | Surface): void {
     const surface = world instanceof THREE.Group ? null : world;
     const group = surface ? surface.group : world;
-    for (const g of [this.worldA, this.worldB, this.canyon.group, this.freeWorld, this.mars.group, this.moon.group]) {
+    for (const g of [this.worldA, this.worldB, this.freeWorld, this.mars.group, this.moon.group]) {
       g.visible = g === group;
     }
     surface?.follow(this.rig.camera.position);
@@ -538,7 +534,7 @@ class App {
       fovKick,
       idleDrift: !this.started,
     });
-    this.show(seg.world === 'A' ? this.worldA : seg.world === 'B' ? this.worldB : this.canyon);
+    this.show(seg.world === 'A' ? this.worldA : seg.world === 'B' ? this.worldB : this.mars);
 
     // ワープ突入時に視点を正面へ戻す/出口の閃光
     const crossed = (mark: number) => this.prevTourTime < mark && t >= mark && t - this.prevTourTime < 0.5;

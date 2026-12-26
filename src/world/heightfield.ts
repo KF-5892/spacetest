@@ -26,11 +26,6 @@ export class Heightfield {
     this.data = data;
   }
 
-  // 座標を、原点を中心とする1周期の中へ折り返す
-  wrap(v: number): number {
-    return v - this.size * Math.round(v / this.size);
-  }
-
   // 双線形補間。格子点 i は world = i * cell に対応する
   at(x: number, z: number): number {
     const { n, data } = this;
