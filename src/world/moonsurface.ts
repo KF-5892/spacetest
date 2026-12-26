@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Heightfield } from './heightfield';
+import { createEndlessGround, createTileTexture, EndlessTerrain } from './endless';
 import { buildMoonTerrain, MOON_SLOPE_RANGE, MOON_SUN_ELEVATION } from './moonscape';
 import type { MoonTerrain } from './moonscape';
 import { createEarth } from './planets';
@@ -22,74 +22,20 @@ const EARTH_DIR = new THREE.Vector3(0.88, 0.2, -0.43).normalize();
 const EARTH_DISTANCE = 2900;
 const EARTH_APPARENT_RADIUS = 293;
 
-const LEVELS = 5;
-const HALF = 96; // 1段あたりの半径(セル数)
-
-// カメラを中心に、外側ほど粗い格子を入れ子にする。y には格子の間隔を入れ、頂点シェーダで使う
-function createNestedGrid(cell: number): THREE.BufferGeometry {
-  const side = HALF * 2 + 1;
-  const position = new Float32Array(LEVELS * side * side * 3);
-  const index: number[] = [];
-  let p = 0;
-  for (let level = 0; level < LEVELS; level++) {
-    const s = cell * 2 ** level;
-    const first = p / 3;
-    for (let j = -HALF; j <= HALF; j++) {
-      for (let i = -HALF; i <= HALF; i++) {
-        position[p++] = i * s;
-        position[p++] = s;
-        position[p++] = j * s;
-      }
-    }
-    // 段どうしは最大1セルずれるので、穴を2セル小さくして重ね、継ぎ目に隙間を作らない
-    const hole = level === 0 ? 0 : HALF / 2 - 2;
-    for (let j = -HALF; j < HALF; j++) {
-      for (let i = -HALF; i < HALF; i++) {
-        if (i >= -hole && i < hole && j >= -hole && j < hole) continue;
-        const a = first + (j + HALF) * side + (i + HALF);
-        index.push(a, a + side, a + 1, a + 1, a + side, a + side + 1);
-      }
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
-  geo.setIndex(index);
-  return geo;
-}
-
 function createGround(t: MoonTerrain): THREE.Mesh {
-  const height = new THREE.DataTexture(t.height, t.n, t.n, THREE.RedFormat, THREE.FloatType);
-  height.needsUpdate = true;
-  const relief = new THREE.DataTexture(t.texels, t.n, t.n, THREE.RGBAFormat, THREE.UnsignedByteType);
-  relief.wrapS = relief.wrapT = THREE.RepeatWrapping;
-  relief.magFilter = THREE.LinearFilter;
-  relief.minFilter = THREE.LinearMipmapLinearFilter;
-  relief.generateMipmaps = true;
-  relief.anisotropy = 8;
-  relief.needsUpdate = true;
-
-  const mat = new THREE.ShaderMaterial({
+  return createEndlessGround(t, 5, {
     uniforms: {
-      uHeight: { value: height },
-      uRelief: { value: relief },
+      uRelief: { value: createTileTexture(t.texels, t.n, THREE.RGBAFormat) },
       uSun: { value: SUN_DIR },
       uEarth: { value: EARTH_DIR },
-      uSize: { value: t.size },
       uBend: { value: 0.5 / GROUND_RADIUS },
       uSlopeRange: { value: MOON_SLOPE_RANGE },
     },
     vertexShader: /* glsl */ `
-      uniform sampler2D uHeight;
-      uniform float uSize;
       uniform float uBend;
-      varying vec2 vGround;
       varying vec3 vWorldPos;
       void main() {
-        // 格子の2倍きざみでカメラに追従させ、頂点が地形の同じ場所に乗り続けるようにする(波打ち防止)
-        float snap = position.y * 2.0;
-        vGround = position.xz + floor(cameraPosition.xz / snap) * snap;
-        float n = float(textureSize(uHeight, 0).x);
-        float h = texelFetch(uHeight, ivec2(mod(vGround / uSize * n + 0.5, n)), 0).r;
+        float h = liftGrid();
         float d = distance(vGround, cameraPosition.xz);
         h *= 1.0 - smoothstep(4800.0, 6000.0, d); // 最外周に近い山頂が地平線から切れて見えないよう低くする
         vWorldPos = vec3(vGround.x, h - d * d * uBend, vGround.y);
@@ -172,9 +118,6 @@ function createGround(t: MoonTerrain): THREE.Mesh {
       }
     `,
   });
-  const mesh = new THREE.Mesh(createNestedGrid(t.size / t.n), mat);
-  mesh.frustumCulled = false; // 頂点はシェーダで動かすので、元の位置による判定は使えない
-  return mesh;
 }
 
 export function createMoonSurface(shared: SharedUniforms): Surface {
@@ -182,12 +125,11 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
   const earth = createEarth(EARTH_APPARENT_RADIUS, { uTime: shared.uTime, uLightDir: { value: SUN_DIR } });
   group.add(earth.group);
 
-  let field: Heightfield | null = null;
-  let loading = false;
-  const receive = (t: MoonTerrain) => {
-    field = new Heightfield(t.n, t.size, t.height);
-    group.add(createGround(t));
-  };
+  const terrain = new EndlessTerrain(
+    () => new Worker(new URL('./moonscape.worker.ts', import.meta.url), { type: 'module' }),
+    buildMoonTerrain,
+    (t) => group.add(createGround(t)),
+  );
 
   return {
     kind: 'moon',
@@ -195,30 +137,11 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
     group,
     sunDir: SUN_DIR,
     get ready() {
-      return field !== null;
+      return terrain.ready;
     },
-    // 生成に1秒近くかかるので、飛行を止めないよう別スレッドで行う
-    prepare() {
-      if (loading) return;
-      loading = true;
-      const worker = new Worker(new URL('./moonscape.worker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (e: MessageEvent<MoonTerrain>) => {
-        worker.terminate();
-        receive(e.data);
-      };
-      worker.onerror = () => {
-        worker.terminate();
-        receive(buildMoonTerrain());
-      };
-    },
-    heightAt(x, z) {
-      return field ? field.at(x, z) : 0;
-    },
-    confine(pos) {
-      if (!field) return;
-      pos.x -= field.size * Math.round(pos.x / field.size);
-      pos.z -= field.size * Math.round(pos.z / field.size);
-    },
+    prepare: () => terrain.prepare(),
+    heightAt: (x, z) => terrain.heightAt(x, z),
+    confine: (pos) => terrain.confine(pos),
     // 滑り込むうちに大クレーターの縁を越え、中央丘と影が開ける位置
     spawn() {
       const y = this.heightAt(60, 60) + 170;
