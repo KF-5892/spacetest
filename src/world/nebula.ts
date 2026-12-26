@@ -41,7 +41,6 @@ export function createNebulas(): THREE.Group {
       transparent: true,
       opacity: s.opacity,
       depthWrite: false,
-      depthTest: false,
       blending: THREE.AdditiveBlending,
     });
     const sprite = new THREE.Sprite(mat);

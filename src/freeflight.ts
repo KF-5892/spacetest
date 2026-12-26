@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { canyonCenter, terrainHeight } from './world/terrain';
+import type { Pose, Surface } from './world/surface';
 import { EARTH_RADIUS, MARS_RADIUS, MOON_POS, MOON_RADIUS } from './tour';
 
 // ============================================================
@@ -7,7 +7,7 @@ import { EARTH_RADIUS, MARS_RADIUS, MOON_POS, MOON_RADIUS } from './tour';
 //  - 水平を保つ yaw/pitch 操縦(NFR-32: 視界の傾きを出さない)
 //  - 慣性つきだが減衰が効く「扱いやすい」宇宙船モデル
 //  - 惑星クリックで自動接近(FR-21)
-//  - 地表モードでは地形クリアランスで地面にめり込まない
+//  - 地表(月・火星)では地形クリアランスで地面にめり込まない
 // ============================================================
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -33,20 +33,25 @@ export function bodyByKind(kind: BodyKind): Body {
   return FREE_BODIES.find((b) => b.kind === kind)!;
 }
 
-// 地表モードの可動範囲(terrain.ts の地形生成範囲の内側)
-const SURF_X = 2000;
-const SURF_Z = 1000;
-const SURF_CLEARANCE = 10; // 地面からの最低クリアランス
+const SURFACE_CLEARANCE = 10; // 地面からの最低クリアランス
 export const SURFACE_CEILING = 760; // これを超えて上昇したら離脱判定
+const BODY_CLEARANCE = 1.12; // 宇宙で天体にめり込まない最短距離(半径比。大気の表示より外側)
 
 export interface FlightTelemetry {
   speed: number;        // u/s
   boosting: boolean;
-  nearest: Body;
-  nearestDist: number;  // 表面までの距離
+  body: Body;           // 最寄りの天体(地表ではその天体)
+  bodyDist: number;     // 表面までの距離
   approaching: Body | null;
-  onSurface: boolean;
-  altitude: number;     // 地表モード時の対地高度
+  altitude: number;     // 地表での対地高度
+}
+
+// 自動操縦: 目標の中心から stop の距離まで近づく
+interface Approach {
+  body: Body;
+  stop: number;
+  gain: number;  // 残り距離に対する速度の比。大きいほど急に近づく
+  accel: number;
 }
 
 export class FreeFlight {
@@ -54,11 +59,11 @@ export class FreeFlight {
   private readonly vel = new THREE.Vector3();
   private yaw = 0;
   private pitch = 0;
-  onSurface = false;
+  surface: Surface | null = null;
 
   // 入力状態
   private readonly keys = new Set<string>();
-  private approach: Body | null = null;
+  private approach: Approach | null = null;
 
   // 作業用
   private readonly quat = new THREE.Quaternion();
@@ -70,16 +75,14 @@ export class FreeFlight {
   private readonly tmp = new THREE.Vector3();
   private fov = 62;
 
-  private speedScale(): number {
-    return this.onSurface ? 150 : 520; // 加速度の基準(u/s^2相当)
-  }
-
-  reset(pos: THREE.Vector3, lookAt: THREE.Vector3, onSurface: boolean): void {
-    this.pos.copy(pos);
-    this.vel.set(0, 0, 0);
-    this.onSurface = onSurface;
+  // speed は機首方向の初速(負なら後退)
+  reset(pose: Pose, surface: Surface | null, speed = 0): void {
+    this.pos.copy(pose.pos);
+    this.surface = surface;
     this.approach = null;
-    this.aimAt(lookAt);
+    this.aimAt(pose.look);
+    this.orientation(this.quat);
+    this.vel.set(0, 0, -speed).applyQuaternion(this.quat);
   }
 
   // 現在位置から target を向く yaw/pitch を即時セット
@@ -112,11 +115,21 @@ export class FreeFlight {
   }
 
   requestApproach(body: Body): void {
-    this.approach = body;
+    this.approach = { body, stop: body.radius * (body.kind === 'earth' ? 3.0 : 4.2), gain: 1.4, accel: 320 };
+  }
+
+  // 降下の暗転に入るとき、天体へ飛び込む
+  dive(body: Body): void {
+    this.approach = { body, stop: body.radius * BODY_CLEARANCE, gain: 4, accel: 900 };
+  }
+
+  // 離脱の暗転に入るとき、地表から跳ね上がる
+  climb(): void {
+    this.vel.y = Math.max(this.vel.y, 320);
   }
 
   get approachTarget(): Body | null {
-    return this.approach;
+    return this.approach?.body ?? null;
   }
 
   private nearestBody(): { body: Body; dist: number } {
@@ -136,63 +149,13 @@ export class FreeFlight {
   update(dt: number, camera: THREE.PerspectiveCamera, comfort: boolean): FlightTelemetry {
     const boosting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
 
-    // --- 自動接近(FR-21): 目標を向き、距離に応じて加減速 ---
-    if (this.approach) {
-      const target = this.approach;
-      const stop = target.radius * (target.kind === 'earth' ? 3.0 : 4.2);
-      this.tmp.copy(target.pos).sub(this.pos);
-      const dist = this.tmp.length();
-      this.aimTowardEased(target.pos, dt, 2.4);
-      this.orientation(this.quat);
-      this.fwd.set(0, 0, -1).applyQuaternion(this.quat);
-      const along = dist - stop;
-      if (along > 6) {
-        const cruise = Math.min(620, 60 + along * 1.6);
-        this.vel.lerp(this.tmp.copy(this.fwd).multiplyScalar(cruise), Math.min(1, dt * 1.6));
-      } else {
-        this.vel.multiplyScalar(Math.pow(0.02, dt));
-        if (this.vel.lengthSq() < 4) this.approach = null; // 到着
-      }
-    } else {
-      // --- 手動操縦 ---
-      this.orientation(this.quat);
-      this.fwd.set(0, 0, -1).applyQuaternion(this.quat);
-      this.right.set(1, 0, 0).applyQuaternion(this.quat);
-      this.accel.set(0, 0, 0);
-      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) this.accel.add(this.fwd);
-      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) this.accel.sub(this.fwd);
-      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) this.accel.add(this.right);
-      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) this.accel.sub(this.right);
-      if (this.keys.has('KeyR') || this.keys.has('Space')) this.accel.add(UP);
-      if (this.keys.has('KeyF')) this.accel.sub(UP);
-      if (this.accel.lengthSq() > 0) {
-        this.accel.normalize().multiplyScalar(this.speedScale() * (boosting ? 3.2 : 1));
-        this.vel.addScaledVector(this.accel, dt);
-      }
-      // 減衰(手を離すと滑らかに停止)+ ブレーキ(B)
-      const damp = this.keys.has('KeyB') ? 0.015 : 0.46;
-      this.vel.multiplyScalar(Math.pow(damp, dt));
-      // 速度上限
-      const maxV = this.onSurface ? (boosting ? 520 : 240) : (boosting ? 1900 : 760);
-      if (this.vel.length() > maxV) this.vel.setLength(maxV);
-    }
-
-    // --- 位置積分 ---
+    if (this.approach) this.steerToBody(this.approach, dt);
+    else this.steerByKeys(dt, boosting);
     this.pos.addScaledVector(this.vel, dt);
 
-    // --- 地表モードの地形クリアランス/範囲クランプ ---
     let altitude = 0;
-    if (this.onSurface) {
-      this.pos.x = THREE.MathUtils.clamp(this.pos.x, -SURF_X, SURF_X);
-      this.pos.z = THREE.MathUtils.clamp(this.pos.z, -SURF_Z, SURF_Z);
-      const ground = terrainHeight(this.pos.x, this.pos.z);
-      const floor = ground + SURF_CLEARANCE;
-      if (this.pos.y < floor) {
-        this.pos.y = floor;
-        if (this.vel.y < 0) this.vel.y = 0;
-      }
-      altitude = this.pos.y - ground;
-    }
+    if (this.surface) altitude = this.skimGround(this.surface, dt);
+    else this.keepOutsideBodies();
 
     // --- カメラ姿勢 ---
     this.orientation(camera.quaternion);
@@ -200,7 +163,7 @@ export class FreeFlight {
 
     // 速度に応じた軽いFOVキック(快適モードで減衰: NFR-33)
     const speed = this.vel.length();
-    const ref = this.onSurface ? 260 : 820;
+    const ref = this.surface ? 260 : 820;
     const targetFov = 62 + Math.min(10, (speed / ref) * 10) * (comfort ? 0.4 : 1);
     this.fov += (targetFov - this.fov) * Math.min(1, dt * 4);
     if (Math.abs(camera.fov - this.fov) > 0.01) {
@@ -208,16 +171,85 @@ export class FreeFlight {
       camera.updateProjectionMatrix();
     }
 
-    const near = this.nearestBody();
+    const near = this.surface ? { body: bodyByKind(this.surface.kind), dist: 0 } : this.nearestBody();
     return {
       speed,
       boosting,
-      nearest: near.body,
-      nearestDist: near.dist,
-      approaching: this.approach,
-      onSurface: this.onSurface,
+      body: near.body,
+      bodyDist: near.dist,
+      approaching: this.approachTarget,
       altitude,
     };
+  }
+
+  // 自動接近(FR-21)。速度を残り距離に比例させるので、行き過ぎずに止まる
+  private steerToBody(ap: Approach, dt: number): void {
+    const aimed = this.aimTowardEased(ap.body.pos, dt, 2.4);
+    const dir = this.tmp.copy(ap.body.pos).sub(this.pos);
+    const left = dir.length() - ap.stop;
+    dir.normalize();
+    const now = this.vel.dot(dir);
+    const goal = THREE.MathUtils.clamp(left * ap.gain, 0, 620);
+    const next = now + THREE.MathUtils.clamp(goal - now, -1500 * dt, ap.accel * dt);
+    // 目標方向の成分だけを置き換え、横ずれは減衰させる
+    this.vel.addScaledVector(dir, -now).multiplyScalar(Math.exp(-3 * dt)).addScaledVector(dir, next);
+    if (left < 2 && aimed) this.approach = null;
+  }
+
+  private steerByKeys(dt: number, boosting: boolean): void {
+    this.orientation(this.quat);
+    this.fwd.set(0, 0, -1).applyQuaternion(this.quat);
+    this.right.set(1, 0, 0).applyQuaternion(this.quat);
+    this.accel.set(0, 0, 0);
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) this.accel.add(this.fwd);
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) this.accel.sub(this.fwd);
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) this.accel.add(this.right);
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) this.accel.sub(this.right);
+    if (this.keys.has('KeyR') || this.keys.has('Space')) this.accel.add(UP);
+    if (this.keys.has('KeyF')) this.accel.sub(UP);
+    if (this.accel.lengthSq() > 0) {
+      const thrust = this.surface ? 150 : 520; // 加速度の基準(u/s^2相当)
+      this.vel.addScaledVector(this.accel.normalize(), thrust * (boosting ? 3.2 : 1) * dt);
+    }
+    // 減衰(手を離すと滑らかに停止)+ ブレーキ(B)
+    this.vel.multiplyScalar(Math.pow(this.keys.has('KeyB') ? 0.015 : 0.46, dt));
+    // 速度上限
+    const maxV = this.surface ? (boosting ? 520 : 240) : (boosting ? 1900 : 760);
+    if (this.vel.length() > maxV) this.vel.setLength(maxV);
+  }
+
+  // 地形に沿って飛ぶ。少し先の地面も見て早めに浮き上がり、起伏を拾った細かな揺れを抑える。戻り値は対地高度
+  private skimGround(surface: Surface, dt: number): number {
+    surface.confine(this.pos);
+    const { pos, vel } = this;
+    const ground = surface.heightAt(pos.x, pos.z);
+    let rise = ground;
+    for (const ahead of [0.12, 0.25, 0.4]) {
+      rise = Math.max(rise, surface.heightAt(pos.x + vel.x * ahead, pos.z + vel.z * ahead));
+    }
+    const lift = rise + SURFACE_CLEARANCE - pos.y;
+    if (lift > 0) {
+      pos.y += lift * Math.min(1, dt * 7);
+      if (vel.y < 0) vel.y *= Math.exp(-7 * dt);
+    }
+    const floor = ground + SURFACE_CLEARANCE * 0.5;
+    if (pos.y < floor) {
+      pos.y = floor;
+      if (vel.y < 0) vel.y = 0;
+    }
+    return pos.y - ground;
+  }
+
+  // 天体を突き抜けないよう、表面の少し外で受け止めて滑らせる
+  private keepOutsideBodies(): void {
+    for (const b of FREE_BODIES) {
+      const out = this.tmp.copy(this.pos).sub(b.pos);
+      const min = b.radius * BODY_CLEARANCE;
+      if (out.lengthSq() >= min * min) continue;
+      out.normalize();
+      this.pos.copy(b.pos).addScaledVector(out, min);
+      this.vel.addScaledVector(out, -Math.min(0, this.vel.dot(out)));
+    }
   }
 
   private orientation(out: THREE.Quaternion): void {
@@ -225,8 +257,8 @@ export class FreeFlight {
     out.setFromEuler(this.euler);
   }
 
-  // target 方向の yaw/pitch へイージング(自動接近の操舵)
-  private aimTowardEased(target: THREE.Vector3, dt: number, rate: number): void {
+  // target 方向の yaw/pitch へイージング(自動接近の操舵)。向き終えたら true
+  private aimTowardEased(target: THREE.Vector3, dt: number, rate: number): boolean {
     this.m.lookAt(this.pos, target, UP);
     this.quat.setFromRotationMatrix(this.m);
     this.euler.setFromQuaternion(this.quat, 'YXZ');
@@ -235,8 +267,10 @@ export class FreeFlight {
     let dYaw = this.euler.y - this.yaw;
     while (dYaw > Math.PI) dYaw -= Math.PI * 2;
     while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+    const dPitch = THREE.MathUtils.clamp(this.euler.x, -MAX_PITCH, MAX_PITCH) - this.pitch;
     this.yaw += dYaw * k;
-    this.pitch += (THREE.MathUtils.clamp(this.euler.x, -MAX_PITCH, MAX_PITCH) - this.pitch) * k;
+    this.pitch += dPitch * k;
+    return Math.abs(dYaw) + Math.abs(dPitch) < 0.02;
   }
 }
 
@@ -245,18 +279,8 @@ const MOVE_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
 ]);
 
-// 地表進入時のスポーン(峡谷の上空から)と離脱時のスポーン(火星軌道の外)を計算
-export function surfaceSpawn(): { pos: THREE.Vector3; look: THREE.Vector3 } {
-  const x = -900;
-  const z = canyonCenter(x);
-  const y = terrainHeight(x, z) + 150;
-  return {
-    pos: new THREE.Vector3(x, y, z),
-    look: new THREE.Vector3(x + 300, y - 30, canyonCenter(x + 300)),
-  };
-}
-
-export function orbitSpawn(mars: Body): { pos: THREE.Vector3; look: THREE.Vector3 } {
-  const pos = mars.pos.clone().add(new THREE.Vector3(mars.radius * 2.6, mars.radius * 1.4, mars.radius * 3.4));
-  return { pos, look: mars.pos.clone() };
+// 地表から離脱したときの位置: 昼側から天体を見下ろす軌道上
+export function orbitSpawn(body: Body): Pose {
+  const pos = new THREE.Vector3(2.6, 1.4, 3.4).multiplyScalar(body.radius).add(body.pos);
+  return { pos, look: body.pos.clone() };
 }

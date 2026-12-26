@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="コスモライナー — ブラウザで体験する約100秒の宇宙遊覧ツアー(Phase 0 PoC)" />
+    <meta name="description" content="コスモライナー — ブラウザで体験する約150秒の宇宙遊覧ツアー(Phase 0 PoC)" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='34' fill='%237fd4ff'/%3E%3Ccircle cx='38' cy='42' r='12' fill='%23dff2ff'/%3E%3C/svg%3E" />
     <title>コスモライナー — 宇宙遊覧ツアー (PoC)</title>
   </head>
@@ -58,7 +58,7 @@
         <div id="free-target-dist">--</div>
       </div>
       <div id="free-prompt" class="hidden"></div>
-      <div class="fi-keys">W/S/A/D 推進 ┆ R/F 上下 ┆ Shift ブースト ┆ B ブレーキ ┆ ドラッグ 操舵 ┆ 惑星クリックで自動接近 ┆ G 火星へ降下/上昇 ┆ Esc メニュー</div>
+      <div class="fi-keys">W/S/A/D 推進 ┆ R/F 上下 ┆ Shift ブースト ┆ B ブレーキ ┆ ドラッグ 操舵 ┆ 惑星クリックで自動接近 ┆ G 月・火星へ降下/上昇 ┆ Esc メニュー</div>
     </div>
 
     <div id="subtitle" class="hidden"></div>
@@ -78,14 +78,14 @@
           <button id="start-btn">ツアーに搭乗する</button>
           <button id="free-btn" class="secondary">自由に飛ぶ</button>
         </div>
-        <div class="menu-sub">「自由に飛ぶ」では太陽系を手動操縦し、火星に降りて地表も飛べます(PC推奨)</div>
+        <div class="menu-sub">「自由に飛ぶ」では太陽系を手動操縦し、月と火星に降りて地表も飛べます(PC推奨)</div>
         <label class="comfort"><input type="checkbox" id="comfort-check" /> 快適モード(揺れ・視野演出を抑える)</label>
         <div class="footnote">Phase 0 技術検証ビルド ┆ PCブラウザ推奨 ┆ 音声はPhase 1で搭載予定</div>
       </div>
     </div>
 
     <!-- 帰投ロビー -->
-    <div id="end-screen" class="screen hidden">
+    <div id="end-screen" class="screen hidden" inert>
       <div class="panel">
         <div class="brand-jp">ツアー終了</div>
         <p>本日は 地球─月─火星 ツアーへのご搭乗、<br />ありがとうございました。</p>

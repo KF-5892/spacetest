@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { NOISE_GLSL } from './noise';
+import type { Surface } from './surface';
 
 // ============================================================
 // 火星地表シーン(ソアリン型の地表飛行: FR-47/48)
@@ -113,10 +114,11 @@ void main() {
 }
 `;
 
+const TERRAIN_WIDTH = 4400;
+const TERRAIN_DEPTH = 2200;
+
 function createTerrainMesh(): THREE.Mesh {
-  const width = 4400;
-  const depth = 2200;
-  const geo = new THREE.PlaneGeometry(width, depth, 440, 220);
+  const geo = new THREE.PlaneGeometry(TERRAIN_WIDTH, TERRAIN_DEPTH, 440, 220);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
@@ -236,16 +238,37 @@ function createDustDeck(): THREE.Group {
   return group;
 }
 
-export interface MarsSurface {
-  group: THREE.Group;
-  skyDome: THREE.Mesh;
-}
-
-export function createMarsSurface(): MarsSurface {
+export function createMarsSurface(): Surface {
   const group = new THREE.Group();
   const skyDome = createSkyDome();
   group.add(skyDome);
   group.add(createTerrainMesh());
   group.add(createDustDeck());
-  return { group, skyDome };
+  // 地形の端が目の前に来ないよう、端から少し内側までで止める
+  const limitX = TERRAIN_WIDTH / 2 - 200;
+  const limitZ = TERRAIN_DEPTH / 2 - 100;
+  return {
+    kind: 'mars',
+    label: '火星地表',
+    group,
+    sunDir: null,
+    ready: true,
+    prepare() {},
+    heightAt: terrainHeight,
+    confine(pos) {
+      pos.x = THREE.MathUtils.clamp(pos.x, -limitX, limitX);
+      pos.z = THREE.MathUtils.clamp(pos.z, -limitZ, limitZ);
+    },
+    spawn() {
+      const x = -900;
+      const y = terrainHeight(x, canyonCenter(x)) + 150;
+      return {
+        pos: new THREE.Vector3(x, y, canyonCenter(x)),
+        look: new THREE.Vector3(x + 300, y - 30, canyonCenter(x + 300)),
+      };
+    },
+    follow(camera) {
+      skyDome.position.copy(camera);
+    },
+  };
 }

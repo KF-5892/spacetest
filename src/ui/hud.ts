@@ -81,7 +81,7 @@ export class Hud {
       m.className = 'marker';
       m.innerHTML = `<span class="marker-dot"></span><span class="marker-label">${name}</span><span class="marker-dist"></span>`;
       m.style.display = 'none';
-      m.addEventListener('click', (e) => { e.stopPropagation(); cb.onApproach(i); });
+      m.addEventListener('click', (e) => { e.stopPropagation(); m.blur(); cb.onApproach(i); });
       this.markerLayer.appendChild(m);
       this.markers.push(m);
     });
@@ -97,11 +97,7 @@ export class Hud {
     }
   }
 
-  setFreeHud(f: FreeHud | null): void {
-    if (!f) {
-      this.freePrompt.classList.add('hidden');
-      return;
-    }
+  setFreeHud(f: FreeHud): void {
     this.speed.textContent = f.speedText;
     this.speedUnit.textContent = f.speedUnit;
     this.speed.classList.toggle('warp', f.boosting);
@@ -187,8 +183,9 @@ export class Hud {
     this.fadeEl.style.opacity = String(opacity);
   }
 
-  setHaze(opacity: number): void {
+  setHaze(opacity: number, body: 'moon' | 'mars' = 'mars'): void {
     this.hazeEl.style.opacity = String(opacity);
+    this.hazeEl.dataset.body = body;
   }
 
   setEntryGlow(opacity: number): void {
@@ -200,11 +197,17 @@ export class Hud {
   }
 
   showStart(show: boolean): void {
-    this.startScreen.classList.toggle('hidden', !show);
+    this.toggleScreen(this.startScreen, show);
   }
 
   showEnd(show: boolean): void {
-    this.endScreen.classList.toggle('hidden', !show);
+    this.toggleScreen(this.endScreen, show);
+  }
+
+  private toggleScreen(screen: HTMLElement, show: boolean): void {
+    screen.classList.toggle('hidden', !show);
+    // 透明にしただけではボタンにフォーカスが残り、飛行中の Enter や Space で押されてしまう
+    screen.inert = !show;
   }
 
   setQualityLabel(q: string): void {

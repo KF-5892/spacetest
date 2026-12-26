@@ -8,10 +8,10 @@ import { createNebulas, createSunSprite } from './world/nebula';
 import { createEarth, createMars, createMoon } from './world/planets';
 import type { Planet, SharedUniforms } from './world/planets';
 import { buildSurfaceRailPoints, canyonCenter, createMarsSurface } from './world/terrain';
-import type { MarsSurface } from './world/terrain';
-import {
-  FreeFlight, FREE_BODIES, bodyByKind, orbitSpawn, surfaceSpawn, SURFACE_CEILING,
-} from './freeflight';
+import { createMoonSurface } from './world/moonsurface';
+import type { Surface } from './world/surface';
+import { FreeFlight, FREE_BODIES, bodyByKind, orbitSpawn, SURFACE_CEILING } from './freeflight';
+import type { BodyKind } from './freeflight';
 import {
   EARTH_RADIUS, MARS_RADIUS, MOON_POS, MOON_RADIUS,
   RAIL_A, RAIL_B1, RAIL_B2, RAIL_C_KEYFRAMES,
@@ -25,8 +25,18 @@ const FLASH_T = 63.55; // ワープ出口の閃光時刻
 // 上昇中に見下ろす「登ってきた峡谷」の注視点
 const CANYON_LOOKBACK = new THREE.Vector3(1000, -40, canyonCenter(1000));
 
+// 降下できる距離(表面からの距離の半径比)。自動接近が止まる位置を含む広さにしてある
+const DESCEND_RANGE = 4.7;
+
 type Mode = 'tour' | 'free';
-type FreeTrans = 'none' | 'toSurface' | 'toOrbit';
+
+// フリーフライトの降下/離脱。画面を覆いきったところで宇宙と地表を差し替える
+interface Transition {
+  surface: Surface;
+  down: boolean;
+  cover: number; // 画面を覆う濃さ 0..1
+  swapped: boolean;
+}
 
 function clamp01(x: number): number {
   return Math.min(1, Math.max(0, x));
@@ -48,11 +58,6 @@ function entryGlowEnvelope(t: number): number {
   return Math.min(ramp(t, 82, 86.5), 1 - ramp(t, 88, 89.5));
 }
 
-// フリーフライトの降下/上昇トランジション中のヘイズ(0.5sで最大→1.1sで消える)
-function transHaze(t: number): number {
-  return t < 0.5 ? t / 0.5 : clamp01(1 - (t - 0.5) / 0.6);
-}
-
 class App {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -66,10 +71,11 @@ class App {
   private readonly rails: Record<RailKey, Rail>;
   private readonly worldA = new THREE.Group();
   private readonly worldB = new THREE.Group();
-  private readonly worldC = new THREE.Group();
   private readonly freeWorld = new THREE.Group();
-  private surface!: MarsSurface;
+  private readonly mars = createMarsSurface(); // ツアー/フリー共用のソアリン型地表: FR-47/48
+  private readonly moon = createMoonSurface(this.shared); // フリー専用: FR-25
   private readonly skybox = new THREE.Group();
+  private readonly nebulas = createNebulas();
   private readonly planets: Planet[] = [];
   private readonly dust = new DustField();
   private readonly warp = new WarpEffect();
@@ -86,9 +92,7 @@ class App {
 
   // フリーフライト状態
   private readonly free = new FreeFlight();
-  private freeTrans: FreeTrans = 'none';
-  private freeTransT = 0;
-  private pendingSwap = true;
+  private transition: Transition | null = null;
 
   private comfort = false;
   private quality: 'high' | 'low' = 'high';
@@ -102,7 +106,6 @@ class App {
   private readonly tmpBias = new THREE.Vector3();
   private readonly projV = new THREE.Vector3();
   private readonly camFwd = new THREE.Vector3();
-  private readonly clock = new THREE.Clock();
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -120,8 +123,9 @@ class App {
     this.scene.add(this.rig.camera);
     this.rig.camera.add(this.warp.group);
 
-    // 遠景(カメラ追従: 星・星雲・太陽)
-    this.skybox.add(createStarShell(), createNebulas(), createSunSprite(LIGHT_DIR));
+    // 遠景(カメラ追従: 星・星雲・太陽)。見た目は変えずに、最も遠い天体や地形より奥へ押し出す
+    this.skybox.add(createStarShell(), this.nebulas, createSunSprite(LIGHT_DIR));
+    this.skybox.scale.setScalar(2);
     this.scene.add(this.skybox);
     this.scene.add(this.dust.points);
 
@@ -133,11 +137,6 @@ class App {
     // 世界B: 火星(ツアー軌道)
     const mars = createMars(MARS_RADIUS, this.shared);
     this.worldB.add(mars.group);
-    this.worldB.visible = false;
-    // 世界C: 火星地表(ツアー/フリー共用のソアリン型地表: FR-47/48)
-    this.surface = createMarsSurface();
-    this.worldC.add(this.surface.group);
-    this.worldC.visible = false;
     this.planets.push(earth, moon, mars);
 
     // フリーフライト用の太陽系(1座標空間に地球・月・火星を配置)
@@ -150,9 +149,8 @@ class App {
       this.freeWorld.add(p.group);
       this.planets.push(p);
     }
-    this.freeWorld.visible = false;
 
-    this.scene.add(this.worldA, this.worldB, this.worldC, this.freeWorld);
+    this.scene.add(this.worldA, this.worldB, this.freeWorld, this.mars.group, this.moon.group);
 
     this.hud = new Hud({
       onStart: () => this.beginTour(),
@@ -174,13 +172,18 @@ class App {
       start: () => this.beginTour(),
       free: () => this.beginFree(),
       seek: (t: number) => this.seek(t),
-      approach: (kind: 'earth' | 'moon' | 'mars') => this.free.requestApproach(bodyByKind(kind)),
+      approach: (kind: BodyKind) => this.free.requestApproach(bodyByKind(kind)),
       descend: () => this.tryDescend(),
       ascend: () => this.tryAscend(),
       key: (code: string, down: boolean) => this.free.setKey(code, down),
       look: (dx: number, dy: number) => this.free.addLook(dx, dy),
       pos: () => this.free.pos.toArray().map((n) => Math.round(n)),
-      onSurface: () => this.free.onSurface,
+      surface: () => this.free.surface?.kind ?? null,
+      moonReady: () => this.moon.ready,
+      place: (pos: THREE.Vector3Tuple, look: THREE.Vector3Tuple) =>
+        this.free.reset({ pos: new THREE.Vector3(...pos), look: new THREE.Vector3(...look) }, this.free.surface),
+      ground: (x: number, z: number) => this.free.surface?.heightAt(x, z),
+      camera: () => this.rig.camera.position.toArray(),
       time: () => this.tourTime,
       mode: () => this.mode,
       fps: () => this.hud.currentFps,
@@ -188,9 +191,12 @@ class App {
   }
 
   run(): void {
-    this.renderer.setAnimationLoop(() => {
-      const dt = Math.min(this.clock.getDelta(), 0.05);
-      this.update(dt);
+    let last = performance.now();
+    this.renderer.setAnimationLoop((now) => {
+      const elapsed = Math.max(0, now - last) / 1000;
+      last = now;
+      this.hud.tickFps(elapsed); // 上限をかける前の実時間で数える(20fps未満も正しく表示するため)
+      this.update(Math.min(elapsed, 0.05));
     });
   }
 
@@ -198,7 +204,6 @@ class App {
   private beginTour(): void {
     this.mode = 'tour';
     this.started = true;
-    this.freeWorld.visible = false;
     this.hud.setFreeMode(false);
     this.hud.showStart(false);
     this.seek(0);
@@ -228,7 +233,8 @@ class App {
   private beginFree(): void {
     this.mode = 'free';
     this.started = true;
-    this.freeTrans = 'none';
+    this.transition = null;
+    this.moon.prepare();
     this.hud.showStart(false);
     this.hud.showEnd(false);
     this.hud.setFreeMode(true);
@@ -238,13 +244,7 @@ class App {
     this.warp.setIntensity(0);
     this.free.clearKeys();
     // 地球圏の外から太陽系を見渡す位置でスタート
-    const earth = bodyByKind('earth');
-    this.free.reset(
-      new THREE.Vector3(70, 60, 235),
-      earth.pos,
-      false,
-    );
-    this.setWorldVisibility('freeSpace');
+    this.free.reset({ pos: new THREE.Vector3(70, 60, 235), look: bodyByKind('earth').pos }, null);
   }
 
   private returnToMenu(): void {
@@ -252,7 +252,7 @@ class App {
     this.started = false;
     this.ended = false;
     this.paused = false;
-    this.freeTrans = 'none';
+    this.transition = null;
     this.free.clearKeys();
     this.hud.setFreeMode(false);
     this.hud.setPaused(false);
@@ -264,31 +264,65 @@ class App {
     this.seek(0);
   }
 
-  private setWorldVisibility(which: 'tourA' | 'tourB' | 'tourC' | 'freeSpace' | 'freeSurface'): void {
-    this.worldA.visible = which === 'tourA';
-    this.worldB.visible = which === 'tourB';
-    this.worldC.visible = which === 'tourC' || which === 'freeSurface';
-    this.freeWorld.visible = which === 'freeSpace';
-    this.skybox.visible = which !== 'tourC' && which !== 'freeSurface';
+  // 表示する世界を1つに絞り、空をそれに合わせる
+  private show(world: THREE.Group | Surface): void {
+    const surface = world instanceof THREE.Group ? null : world;
+    const group = surface ? surface.group : world;
+    for (const g of [this.worldA, this.worldB, this.freeWorld, this.mars.group, this.moon.group]) {
+      g.visible = g === group;
+    }
+    surface?.follow(this.rig.camera.position);
+
+    // 空気のない地表では、星空をそのまま使い、太陽の位置だけを地形の影の向きに合わせる
+    const sun = surface ? surface.sunDir : LIGHT_DIR;
+    this.skybox.visible = sun !== null;
+    if (sun) this.skybox.quaternion.setFromUnitVectors(LIGHT_DIR, sun);
+    this.nebulas.visible = !surface;
+    this.skybox.position.copy(this.rig.camera.position);
   }
 
-  // 火星地表へ降下(宇宙→地表)
+  // 降りられる距離にある天体の地表
+  private surfaceInRange(): Surface | null {
+    for (const surface of [this.moon, this.mars]) {
+      const body = bodyByKind(surface.kind);
+      if (this.free.pos.distanceTo(body.pos) < body.radius * (1 + DESCEND_RANGE)) return surface;
+    }
+    return null;
+  }
+
+  // 宇宙→地表
   private tryDescend(): void {
-    if (this.mode !== 'free' || this.free.onSurface || this.freeTrans !== 'none') return;
-    const mars = bodyByKind('mars');
-    const dist = this.free.pos.distanceTo(mars.pos) - mars.radius;
-    if (dist > 160) return; // 火星に十分近いときだけ
-    this.freeTrans = 'toSurface';
-    this.freeTransT = 0;
-    this.pendingSwap = true;
+    if (this.mode !== 'free' || this.free.surface || this.transition) return;
+    const surface = this.surfaceInRange();
+    if (!surface) return;
+    this.transition = { surface, down: true, cover: 0, swapped: false };
+    this.free.dive(bodyByKind(surface.kind));
   }
 
-  // 火星地表から離脱(地表→宇宙)
+  // 地表→宇宙
   private tryAscend(): void {
-    if (this.mode !== 'free' || !this.free.onSurface || this.freeTrans !== 'none') return;
-    this.freeTrans = 'toOrbit';
-    this.freeTransT = 0;
-    this.pendingSwap = true;
+    const surface = this.free.surface;
+    if (this.mode !== 'free' || !surface || this.transition) return;
+    this.transition = { surface, down: false, cover: 0, swapped: false };
+    this.free.climb();
+  }
+
+  private stepTransition(dt: number): void {
+    const tr = this.transition;
+    if (!tr) return;
+    if (tr.swapped) {
+      tr.cover = Math.max(0, tr.cover - dt / 0.7);
+      if (tr.cover === 0) this.transition = null;
+    } else {
+      tr.cover = Math.min(1, tr.cover + dt / 0.5);
+      if (tr.cover === 1 && tr.surface.ready) {
+        tr.swapped = true;
+        const body = bodyByKind(tr.surface.kind);
+        if (tr.down) this.free.reset(tr.surface.spawn(), tr.surface, 140);
+        else this.free.reset(orbitSpawn(body), null, -body.radius);
+      }
+    }
+    this.hud.setHaze(tr.cover, tr.surface.kind);
   }
 
   private setQuality(q: 'high' | 'low'): void {
@@ -327,10 +361,10 @@ class App {
     window.addEventListener('keydown', (e) => {
       if (this.mode === 'free') {
         if (e.code === 'Escape' || e.code === 'KeyM') { this.returnToMenu(); return; }
-        if (e.code === 'KeyG') { this.free.onSurface ? this.tryAscend() : this.tryDescend(); return; }
+        if (e.code === 'KeyG') { this.free.surface ? this.tryAscend() : this.tryDescend(); return; }
         if (e.code === 'KeyQ') { this.setQuality(this.quality === 'high' ? 'low' : 'high'); return; }
         if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
-        if (this.freeTrans === 'none') this.free.setKey(e.code, true);
+        this.free.setKey(e.code, true);
         return;
       }
       // ツアーモード
@@ -370,84 +404,50 @@ class App {
       this.applyTour(dt);
     }
 
-    this.skybox.position.copy(this.rig.camera.position);
-    if (this.worldC.visible) this.surface.skyDome.position.copy(this.rig.camera.position);
     this.dust.update(this.rig.camera.position);
     this.warp.update(dt);
-    this.hud.tickFps(dt);
     this.renderer.render(this.scene, this.rig.camera);
   }
 
   // ---- フリーフライトの毎フレーム更新 ------------------------------------
   private updateFree(dt: number): void {
-    // 降下/上昇トランジション中はヘイズで覆い、ピークで世界を差し替える
-    if (this.freeTrans !== 'none') {
-      this.freeTransT += dt;
-      const h = transHaze(this.freeTransT);
-      this.hud.setHaze(h);
-      if (this.freeTransT >= 0.5 && this.pendingSwap) {
-        this.pendingSwap = false;
-        if (this.freeTrans === 'toSurface') {
-          const s = surfaceSpawn();
-          this.free.reset(s.pos, s.look, true);
-          this.setWorldVisibility('freeSurface');
-        } else {
-          const mars = bodyByKind('mars');
-          const o = orbitSpawn(mars);
-          this.free.reset(o.pos, o.look, false);
-          this.setWorldVisibility('freeSpace');
-        }
-      }
-      if (this.freeTransT >= 1.1) {
-        this.freeTrans = 'none';
-        this.hud.setHaze(0);
-      }
-      // トランジション中はカメラ位置だけ固定描画(入力は無効)
-      this.hud.setFreeHud(null);
-      return;
-    }
-
+    this.stepTransition(dt);
     const tele = this.free.update(dt, this.rig.camera, this.comfort);
-    if (this.free.onSurface) this.surface.skyDome.position.copy(this.rig.camera.position);
+    const surface = this.free.surface;
+    this.show(surface ?? this.freeWorld);
+    this.dust.points.visible = this.quality === 'high' && !surface;
 
-    // 近接による降下プロンプト(FR-22: 近い天体の情報/操作ガイド)
-    const mars = bodyByKind('mars');
+    // 降下/上昇の操作ガイド(FR-22)
     let prompt: string | null = null;
-    if (!this.free.onSurface) {
-      const dMars = this.free.pos.distanceTo(mars.pos) - mars.radius;
-      if (dMars < 160) prompt = 'G ─ 火星の地表へ降下';
-    } else {
-      prompt = tele.altitude > SURFACE_CEILING * 0.72
-        ? 'G ─ 上昇して軌道へ(高度上昇中)'
-        : 'G ─ 上昇して軌道へ';
+    if (surface) {
+      prompt = 'G ─ 上昇して軌道へ';
       // 高く昇りすぎたら自動で離脱
       if (tele.altitude > SURFACE_CEILING) this.tryAscend();
+    } else {
+      const below = this.surfaceInRange();
+      if (below) prompt = `G ─ ${below.label}へ降下`;
     }
 
     // HUDテレメトリ
+    this.hud.setPhase(surface ? `${surface.label} 飛行中` : '自由飛行');
     this.hud.setFreeHud({
-      speedText: this.free.onSurface
-        ? `${Math.round(tele.speed * 3.6)}`
-        : `${(tele.speed * 0.1).toFixed(1)}`,
-      speedUnit: this.free.onSurface ? 'km/h(対地)' : 'km/s',
-      targetName: this.free.onSurface ? '火星地表' : tele.nearest.name,
-      targetDist: this.free.onSurface
-        ? `対地高度 ${Math.round(tele.altitude)}`
-        : `${this.fmtDist(tele.nearestDist)}`,
+      speedText: surface ? `${Math.round(tele.speed * 3.6)}` : `${(tele.speed * 0.1).toFixed(1)}`,
+      speedUnit: surface ? 'km/h(対地)' : 'km/s',
+      targetName: surface ? surface.label : tele.body.name,
+      targetDist: surface ? `対地高度 ${Math.round(tele.altitude)} m` : this.fmtDist(tele.bodyDist),
       boosting: tele.boosting,
       approaching: tele.approaching ? tele.approaching.name : null,
-      prompt,
+      prompt: this.transition ? null : prompt,
     });
     this.hud.setStatusText(
-      tele.approaching ? 'AUTO' : tele.boosting ? 'BOOST' : this.free.onSurface ? 'TERRAIN' : 'FREE',
+      tele.approaching ? 'AUTO' : tele.boosting ? 'BOOST' : surface ? 'TERRAIN' : 'FREE',
     );
     // 近い天体を航路ストリップでハイライト
-    const idx = FREE_BODIES.indexOf(tele.nearest);
-    this.hud.setRouteLeg((this.free.onSurface ? 2 : idx) as 0 | 1 | 2);
+    this.hud.setRouteLeg(FREE_BODIES.indexOf(tele.body) as 0 | 1 | 2);
 
     // 惑星マーカーを画面へ投影(宇宙のみ)
-    if (!this.free.onSurface) this.projectMarkers();
-    else this.hud.hideMarkers();
+    if (surface) this.hud.hideMarkers();
+    else this.projectMarkers();
   }
 
   private fmtDist(u: number): string {
@@ -486,11 +486,6 @@ class App {
 
     // 世界の切替(ワープの光/大気圏のヘイズに隠れて行う)
     const seg = segmentAt(t);
-    this.worldA.visible = seg.world === 'A';
-    this.worldB.visible = seg.world === 'B';
-    this.worldC.visible = seg.world === 'C';
-    this.freeWorld.visible = false;
-    this.skybox.visible = seg.world !== 'C'; // 地表では空ドームが星空を覆う
 
     // レール上の位置と注視点
     const rail = this.rails[seg.rail];
@@ -539,6 +534,7 @@ class App {
       fovKick,
       idleDrift: !this.started,
     });
+    this.show(seg.world === 'A' ? this.worldA : seg.world === 'B' ? this.worldB : this.mars);
 
     // ワープ突入時に視点を正面へ戻す/出口の閃光
     const crossed = (mark: number) => this.prevTourTime < mark && t >= mark && t - this.prevTourTime < 0.5;
