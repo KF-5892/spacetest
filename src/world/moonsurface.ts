@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Heightfield } from './heightfield';
 import { buildMoonTerrain, MOON_SLOPE_RANGE, MOON_SUN_ELEVATION } from './moonscape';
 import type { MoonTerrain } from './moonscape';
+import { createNestedGrid, MORPH_GLSL } from './nestedgrid';
 import { createEarth } from './planets';
 import type { SharedUniforms } from './planets';
 import type { Surface } from './surface';
@@ -24,38 +25,6 @@ const EARTH_APPARENT_RADIUS = 293;
 
 const LEVELS = 5;
 const HALF = 96; // 1段あたりの半径(セル数)
-
-// カメラを中心に、外側ほど粗い格子を入れ子にする。y には格子の間隔を入れ、頂点シェーダで使う
-function createNestedGrid(cell: number): THREE.BufferGeometry {
-  const side = HALF * 2 + 1;
-  const position = new Float32Array(LEVELS * side * side * 3);
-  const index: number[] = [];
-  let p = 0;
-  for (let level = 0; level < LEVELS; level++) {
-    const s = cell * 2 ** level;
-    const first = p / 3;
-    for (let j = -HALF; j <= HALF; j++) {
-      for (let i = -HALF; i <= HALF; i++) {
-        position[p++] = i * s;
-        position[p++] = s;
-        position[p++] = j * s;
-      }
-    }
-    // 段どうしは最大1セルずれるので、穴を2セル小さくして重ね、継ぎ目に隙間を作らない
-    const hole = level === 0 ? 0 : HALF / 2 - 2;
-    for (let j = -HALF; j < HALF; j++) {
-      for (let i = -HALF; i < HALF; i++) {
-        if (i >= -hole && i < hole && j >= -hole && j < hole) continue;
-        const a = first + (j + HALF) * side + (i + HALF);
-        index.push(a, a + side, a + 1, a + 1, a + side, a + side + 1);
-      }
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
-  geo.setIndex(index);
-  return geo;
-}
 
 function createGround(t: MoonTerrain): THREE.Mesh {
   const height = new THREE.DataTexture(t.height, t.n, t.n, THREE.RedFormat, THREE.FloatType);
@@ -84,13 +53,21 @@ function createGround(t: MoonTerrain): THREE.Mesh {
       uniform float uBend;
       varying vec2 vGround;
       varying vec3 vWorldPos;
+      int stride; // この段の格子間隔(高さテクスチャの画素数)
+      float gridHeight(ivec2 g) {
+        int n = textureSize(uHeight, 0).x;
+        return texelFetch(uHeight, (g * stride) & (n - 1), 0).r;
+      }
+      ${MORPH_GLSL}
       void main() {
+        stride = 1 << int(position.y);
+        float cell = uSize / float(textureSize(uHeight, 0).x) * float(stride);
         // 格子の2倍きざみでカメラに追従させ、頂点が地形の同じ場所に乗り続けるようにする(波打ち防止)
-        float snap = position.y * 2.0;
-        vGround = position.xz + floor(cameraPosition.xz / snap) * snap;
-        float n = float(textureSize(uHeight, 0).x);
-        float h = texelFetch(uHeight, ivec2(mod(vGround / uSize * n + 0.5, n)), 0).r;
-        float d = distance(vGround, cameraPosition.xz);
+        ivec2 g = ivec2(position.xz) + ivec2(floor(cameraPosition.xz / (cell * 2.0))) * 2;
+        vGround = vec2(g) * cell;
+        vec2 fromCamera = vGround - cameraPosition.xz;
+        float h = morphedHeight(g, morphAmount(fromCamera, cell * ${HALF.toFixed(1)}));
+        float d = length(fromCamera);
         h *= 1.0 - smoothstep(4800.0, 6000.0, d); // 最外周に近い山頂が地平線から切れて見えないよう低くする
         vWorldPos = vec3(vGround.x, h - d * d * uBend, vGround.y);
         gl_Position = projectionMatrix * viewMatrix * vec4(vWorldPos, 1.0);
@@ -172,7 +149,7 @@ function createGround(t: MoonTerrain): THREE.Mesh {
       }
     `,
   });
-  const mesh = new THREE.Mesh(createNestedGrid(t.size / t.n), mat);
+  const mesh = new THREE.Mesh(createNestedGrid(LEVELS, HALF), mat);
   mesh.frustumCulled = false; // 頂点はシェーダで動かすので、元の位置による判定は使えない
   return mesh;
 }
@@ -214,7 +191,7 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
     heightAt(x, z) {
       return field ? field.at(x, z) : 0;
     },
-    confine(pos) {
+    wrap(pos) {
       if (!field) return;
       pos.x -= field.size * Math.round(pos.x / field.size);
       pos.z -= field.size * Math.round(pos.z / field.size);

@@ -17,7 +17,7 @@ export interface Surface {
   readonly ready: boolean;
   prepare(): void;
   heightAt(x: number, z: number): number;
-  confine(pos: THREE.Vector3): void;
+  wrap(pos: THREE.Vector3): void; // 同じ地形が繰り返す地表では、座標を1周期の範囲へ折り返す
   spawn(): Pose;
   follow(camera: THREE.Vector3): void;
 }

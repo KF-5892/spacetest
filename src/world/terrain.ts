@@ -1,10 +1,13 @@
 import * as THREE from 'three';
+import { HeightWindow } from './heightwindow';
+import { createNestedGrid, MORPH_GLSL } from './nestedgrid';
 import { NOISE_GLSL } from './noise';
 import type { Surface } from './surface';
 
 // ============================================================
 // 火星地表シーン(ソアリン型の地表飛行: FR-47/48)
 //  - 地形はJS側の高さ関数で生成(レールのクリアランス計算と共有するため)
+//  - 高さ関数はどの座標でも計算できるので、カメラの周りだけを随時計算して端をなくす
 //  - 峡谷(マリネリス風)が x 方向に蛇行し、レールはその中を縫って飛ぶ
 // ============================================================
 
@@ -47,20 +50,29 @@ function sstep(edge0: number, edge1: number, v: number): number {
   return t * t * (3 - 2 * t);
 }
 
+// 峡谷は z 方向に一定間隔で並び、1本ごとに曲がり方が違う。ツアーが通るのは 0 番
+const CANYON_SPACING = 3200;
+
 // 峡谷の中心線(xに対するz)
-export function canyonCenter(x: number): number {
-  return 260 * Math.sin(x * 0.0011) + 90 * Math.sin(x * 0.0037 + 1.7);
+export function canyonCenter(x: number, index = 0): number {
+  const s = x + index * 5300;
+  return index * CANYON_SPACING + 260 * Math.sin(s * 0.0011) + 90 * Math.sin(s * 0.0037 + 1.7);
 }
 
-// 地形の高さ関数: 砂丘 + 台地(メサ) を峡谷が切り裂く
+const CANYON_REACH = 193; // これより離れると峡谷の影響がない(下の halfW の最大値)
+
+// 地形の高さ関数: 砂丘 + 台地(メサ) を峡谷が切り裂く。
+// 飛びながら毎フレーム呼ぶので、結果に効かないノイズは計算しない
 export function terrainHeight(x: number, z: number): number {
   const dunes = fbm2(x * 0.004, z * 0.004) * 14;
   const m = fbm2(x * 0.0015 + 10, z * 0.0015 - 5);
   const mesaMask = sstep(0.05, 0.45, m);
-  const mesa = mesaMask * (58 + 22 * fbm2(x * 0.006 - 3, z * 0.006 + 8));
+  const mesa = mesaMask > 0 ? mesaMask * (58 + 22 * fbm2(x * 0.006 - 3, z * 0.006 + 8)) : 0;
   let h = dunes + mesa + 14;
-  const d = Math.abs(z - canyonCenter(x));
-  const halfW = 150 + 45 * fbm2(x * 0.0021, 3.7);
+  const index = Math.round(z / CANYON_SPACING);
+  const d = Math.abs(z - canyonCenter(x, index));
+  if (d > CANYON_REACH) return h;
+  const halfW = 150 + 45 * fbm2(x * 0.0021 + index * 17.3, 3.7);
   const wall = sstep(halfW, halfW * 0.42, d); // 峡谷内で1
   const floor = -85 + fbm2(x * 0.008, z * 0.008) * 6;
   h = h + (floor - h) * wall;
@@ -103,37 +115,60 @@ export function buildSurfaceRailPoints(): [number, number, number][] {
 const SURFACE_LIGHT = new THREE.Vector3(0.35, 0.5, 0.79).normalize();
 const FOG_COLOR = new THREE.Color(0.85, 0.63, 0.42); // バタースコッチの地平
 
-const TERRAIN_VERT = /* glsl */ `
+const DOME_VERT = /* glsl */ `
 varying vec3 vWorldPos;
-varying vec3 vNormalW;
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorldPos = wp.xyz;
-  vNormalW = normalize(mat3(modelMatrix) * normal);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
 
-const TERRAIN_WIDTH = 4400;
-const TERRAIN_DEPTH = 2200;
+const CELL = 10;   // 最も細かい段の格子間隔
+const LEVELS = 4;  // 最外周(±7360)は霞に完全に溶ける
+const HALF = 92;   // 1段あたりの半径(セル数)
+const WINDOW = 192; // 高さを持つ範囲(セル数)。法線の計算に使う両端2セルぶん広い
 
-function createTerrainMesh(): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(TERRAIN_WIDTH, TERRAIN_DEPTH, 440, 220);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    pos.setY(i, terrainHeight(pos.getX(i), pos.getZ(i)));
-  }
-  pos.needsUpdate = true;
-  geo.computeVertexNormals();
-
+function createTerrainMesh(heights: HeightWindow): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
     uniforms: {
+      uHeights: { value: heights.texture },
+      uPlacement: { value: heights.placement },
+      uCell: { value: CELL },
       uLightDir: { value: SURFACE_LIGHT },
       uFogColor: { value: FOG_COLOR },
       uFogDensity: { value: 0.00085 },
     },
-    vertexShader: TERRAIN_VERT,
+    vertexShader: /* glsl */ `
+      uniform highp sampler2DArray uHeights;
+      uniform vec4 uPlacement[${LEVELS}];
+      uniform float uCell;
+      varying vec3 vWorldPos;
+      varying vec3 vNormalW;
+      int level;
+      float gridHeight(ivec2 g) {
+        int n = textureSize(uHeights, 0).x;
+        return texelFetch(uHeights, ivec3((g + ivec2(uPlacement[level].zw) + n) % n, level), 0).r;
+      }
+      ${MORPH_GLSL}
+      vec2 slopeOver(ivec2 g, int reach, float s) {
+        ivec2 e = ivec2(reach, 0);
+        return vec2(gridHeight(g + e.xy) - gridHeight(g - e.xy), gridHeight(g + e.yx) - gridHeight(g - e.yx)) / (2.0 * float(reach) * s);
+      }
+      void main() {
+        level = int(position.y);
+        float s = uCell * float(1 << level);
+        ivec2 g = ivec2(position.xz);
+        vec2 fromCamera = uPlacement[level].xy + position.xz * s;
+        float morph = morphAmount(fromCamera, s * ${HALF.toFixed(1)});
+        float y = morphedHeight(g, morph);
+        vec2 slope = slopeOver(g, 1, s);
+        if (morph > 0.0) slope = mix(slope, slopeOver(g, 2, s), morph);
+        vNormalW = normalize(vec3(-slope.x, 1.0, -slope.y));
+        vWorldPos = vec3(cameraPosition.x + fromCamera.x, y, cameraPosition.z + fromCamera.y);
+        gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * vec3(fromCamera.x, y - cameraPosition.y, fromCamera.y), 1.0);
+      }
+    `,
     fragmentShader: /* glsl */ `
       uniform vec3 uLightDir;
       uniform vec3 uFogColor;
@@ -145,12 +180,17 @@ function createTerrainMesh(): THREE.Mesh {
         vec3 N = normalize(vNormalW);
         float slope = 1.0 - N.y;
 
-        // 斜面(峡谷の壁)は地層の縞、平地は砂
-        float band = sin(vWorldPos.y * 0.35 + fbm(vWorldPos * 0.02) * 2.5) * 0.5 + 0.5;
-        vec3 strata = mix(vec3(0.42, 0.18, 0.10), vec3(0.72, 0.42, 0.24), band);
-        float dust = fbm(vec3(vWorldPos.x * 0.012, 0.0, vWorldPos.z * 0.012)) * 0.5 + 0.5;
-        vec3 dustCol = mix(vec3(0.55, 0.28, 0.16), vec3(0.80, 0.55, 0.36), dust);
-        vec3 col = mix(dustCol, strata, smoothstep(0.22, 0.55, slope));
+        // 斜面(峡谷の壁)は地層の縞、平地は砂。ノイズは重いので、見える方だけ計算する
+        float rock = smoothstep(0.22, 0.55, slope);
+        vec3 col = vec3(0.0);
+        if (rock > 0.0) {
+          float band = sin(vWorldPos.y * 0.35 + fbm(vWorldPos * 0.02) * 2.5) * 0.5 + 0.5;
+          col += rock * mix(vec3(0.42, 0.18, 0.10), vec3(0.72, 0.42, 0.24), band);
+        }
+        if (rock < 1.0) {
+          float dust = fbm(vec3(vWorldPos.x * 0.012, 0.0, vWorldPos.z * 0.012)) * 0.5 + 0.5;
+          col += (1.0 - rock) * mix(vec3(0.55, 0.28, 0.16), vec3(0.80, 0.55, 0.36), dust);
+        }
 
         float diff = max(dot(N, uLightDir), 0.0);
         col *= (0.30 + 0.95 * diff) * vec3(1.0, 0.93, 0.85);
@@ -162,7 +202,9 @@ function createTerrainMesh(): THREE.Mesh {
       }
     `,
   });
-  return new THREE.Mesh(geo, mat);
+  const mesh = new THREE.Mesh(createNestedGrid(LEVELS, HALF), mat);
+  mesh.frustumCulled = false; // 頂点はシェーダで動かすので、元の位置による判定は使えない
+  return mesh;
 }
 
 function createSkyDome(): THREE.Mesh {
@@ -172,7 +214,7 @@ function createSkyDome(): THREE.Mesh {
       uHorizon: { value: FOG_COLOR },
       uZenith: { value: new THREE.Color(0.30, 0.17, 0.12) },
     },
-    vertexShader: TERRAIN_VERT,
+    vertexShader: DOME_VERT,
     fragmentShader: /* glsl */ `
       uniform vec3 uLightDir;
       uniform vec3 uHorizon;
@@ -241,12 +283,10 @@ function createDustDeck(): THREE.Group {
 export function createMarsSurface(): Surface {
   const group = new THREE.Group();
   const skyDome = createSkyDome();
+  const heights = new HeightWindow(terrainHeight, CELL, LEVELS, WINDOW);
   group.add(skyDome);
-  group.add(createTerrainMesh());
+  group.add(createTerrainMesh(heights));
   group.add(createDustDeck());
-  // 地形の端が目の前に来ないよう、端から少し内側までで止める
-  const limitX = TERRAIN_WIDTH / 2 - 200;
-  const limitZ = TERRAIN_DEPTH / 2 - 100;
   return {
     kind: 'mars',
     label: '火星地表',
@@ -255,10 +295,7 @@ export function createMarsSurface(): Surface {
     ready: true,
     prepare() {},
     heightAt: terrainHeight,
-    confine(pos) {
-      pos.x = THREE.MathUtils.clamp(pos.x, -limitX, limitX);
-      pos.z = THREE.MathUtils.clamp(pos.z, -limitZ, limitZ);
-    },
+    wrap() {},
     spawn() {
       const x = -900;
       const y = terrainHeight(x, canyonCenter(x)) + 150;
@@ -269,6 +306,7 @@ export function createMarsSurface(): Surface {
     },
     follow(camera) {
       skyDome.position.copy(camera);
+      heights.follow(camera.x, camera.z);
     },
   };
 }

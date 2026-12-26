@@ -220,7 +220,7 @@ export class FreeFlight {
 
   // 地形に沿って飛ぶ。少し先の地面も見て早めに浮き上がり、起伏を拾った細かな揺れを抑える。戻り値は対地高度
   private skimGround(surface: Surface, dt: number): number {
-    surface.confine(this.pos);
+    surface.wrap(this.pos);
     const { pos, vel } = this;
     const ground = surface.heightAt(pos.x, pos.z);
     let rise = ground;
