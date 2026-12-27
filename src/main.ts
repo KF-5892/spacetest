@@ -271,7 +271,7 @@ class App {
     for (const g of [this.worldA, this.worldB, this.freeWorld, this.mars.group, this.moon.group]) {
       g.visible = g === group;
     }
-    surface?.follow(this.rig.camera.position);
+    surface?.follow(this.rig.camera.position, this.mode === 'tour');
 
     // 空気のない地表では、星空をそのまま使い、太陽の位置だけを地形の影の向きに合わせる
     const sun = surface ? surface.sunDir : LIGHT_DIR;

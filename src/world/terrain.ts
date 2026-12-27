@@ -115,6 +115,26 @@ export function buildSurfaceRailPoints(): [number, number, number][] {
 const SURFACE_LIGHT = new THREE.Vector3(0.35, 0.5, 0.79).normalize();
 const FOG_COLOR = new THREE.Color(0.85, 0.63, 0.42); // バタースコッチの地平
 
+const SKY_UNIFORMS = {
+  uLightDir: { value: SURFACE_LIGHT },
+  uHorizon: { value: FOG_COLOR },
+  uZenith: { value: new THREE.Color(0.30, 0.17, 0.12) },
+};
+
+const SKY_GLSL = /* glsl */ `
+uniform vec3 uLightDir;
+uniform vec3 uHorizon;
+uniform vec3 uZenith;
+vec3 skyColor(vec3 dir) {
+  float t = clamp(dir.y * 1.4, 0.0, 1.0);
+  vec3 col = mix(uHorizon, uZenith, pow(t, 0.7));
+  float sunD = max(dot(dir, uLightDir), 0.0);
+  col += vec3(1.0, 0.85, 0.65) * pow(sunD, 260.0) * 1.6; // 太陽
+  col += vec3(0.95, 0.70, 0.48) * pow(sunD, 10.0) * 0.30; // グレア
+  return col;
+}
+`;
+
 const DOME_VERT = /* glsl */ `
 varying vec3 vWorldPos;
 void main() {
@@ -129,15 +149,16 @@ const LEVELS = 4;  // 最外周(±7360)は霞に完全に溶ける
 const HALF = 92;   // 1段あたりの半径(セル数)
 const WINDOW = 192; // 高さを持つ範囲(セル数)。法線の計算に使う両端2セルぶん広い
 
-function createTerrainMesh(heights: HeightWindow): THREE.Mesh {
+// skyHaze が 1 のとき、遠くの霞をその向きの空の色に合わせる。0 なら霞は一色のまま
+function createTerrainMesh(heights: HeightWindow, skyHaze: THREE.IUniform<number>): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
     uniforms: {
+      ...SKY_UNIFORMS,
       uHeights: { value: heights.texture },
       uPlacement: { value: heights.placement },
       uCell: { value: CELL },
-      uLightDir: { value: SURFACE_LIGHT },
-      uFogColor: { value: FOG_COLOR },
       uFogDensity: { value: 0.00085 },
+      uSkyHaze: skyHaze,
     },
     vertexShader: /* glsl */ `
       uniform highp sampler2DArray uHeights;
@@ -170,11 +191,11 @@ function createTerrainMesh(heights: HeightWindow): THREE.Mesh {
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform vec3 uLightDir;
-      uniform vec3 uFogColor;
       uniform float uFogDensity;
+      uniform float uSkyHaze;
       varying vec3 vWorldPos;
       varying vec3 vNormalW;
+      ${SKY_GLSL}
       ${NOISE_GLSL}
       void main() {
         vec3 N = normalize(vNormalW);
@@ -195,10 +216,12 @@ function createTerrainMesh(heights: HeightWindow): THREE.Mesh {
         float diff = max(dot(N, uLightDir), 0.0);
         col *= (0.30 + 0.95 * diff) * vec3(1.0, 0.93, 0.85);
 
-        float dist = distance(cameraPosition, vWorldPos);
+        vec3 ray = vWorldPos - cameraPosition;
+        float dist = length(ray);
         float fog = 1.0 - exp(-dist * uFogDensity);
-        col = mix(col, uFogColor, fog);
-        gl_FragColor = vec4(col, 1.0);
+        // 霞が一色だと、太陽のまわりの明るい空を背に、大地の果てが暗い線になって見える
+        vec3 haze = mix(uHorizon, skyColor(ray / dist), uSkyHaze * smoothstep(0.90, 0.99, fog));
+        gl_FragColor = vec4(mix(col, haze, fog), 1.0);
       }
     `,
   });
@@ -209,25 +232,13 @@ function createTerrainMesh(heights: HeightWindow): THREE.Mesh {
 
 function createSkyDome(): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
-    uniforms: {
-      uLightDir: { value: SURFACE_LIGHT },
-      uHorizon: { value: FOG_COLOR },
-      uZenith: { value: new THREE.Color(0.30, 0.17, 0.12) },
-    },
+    uniforms: SKY_UNIFORMS,
     vertexShader: DOME_VERT,
     fragmentShader: /* glsl */ `
-      uniform vec3 uLightDir;
-      uniform vec3 uHorizon;
-      uniform vec3 uZenith;
       varying vec3 vWorldPos;
+      ${SKY_GLSL}
       void main() {
-        vec3 dir = normalize(vWorldPos - cameraPosition);
-        float t = clamp(dir.y * 1.4, 0.0, 1.0);
-        vec3 col = mix(uHorizon, uZenith, pow(t, 0.7));
-        float sunD = max(dot(dir, uLightDir), 0.0);
-        col += vec3(1.0, 0.85, 0.65) * pow(sunD, 260.0) * 1.6; // 太陽
-        col += vec3(0.95, 0.70, 0.48) * pow(sunD, 10.0) * 0.30; // グレア
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(skyColor(normalize(vWorldPos - cameraPosition)), 1.0);
       }
     `,
     side: THREE.BackSide,
@@ -284,8 +295,9 @@ export function createMarsSurface(): Surface {
   const group = new THREE.Group();
   const skyDome = createSkyDome();
   const heights = new HeightWindow(terrainHeight, CELL, LEVELS, WINDOW);
+  const skyHaze = { value: 0 };
   group.add(skyDome);
-  group.add(createTerrainMesh(heights));
+  group.add(createTerrainMesh(heights, skyHaze));
   group.add(createDustDeck());
   return {
     kind: 'mars',
@@ -304,9 +316,10 @@ export function createMarsSurface(): Surface {
         look: new THREE.Vector3(x + 300, y - 30, canyonCenter(x + 300)),
       };
     },
-    follow(camera) {
+    follow(camera, touring) {
       skyDome.position.copy(camera);
       heights.follow(camera.x, camera.z);
+      skyHaze.value = touring ? 0 : 1; // ツアーの景色は元のまま変えない
     },
   };
 }
