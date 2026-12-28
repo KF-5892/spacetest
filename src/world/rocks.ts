@@ -144,12 +144,22 @@ function ballOf(facets: number): Ball {
   return ball;
 }
 
-// 岩の、地面から出ている高さと、中心から横の端までの長さ(直径に対する割合)。大きな岩の当たり判定に使う。
-// 乱数の使い方は、下の VERTEX と同じ
-export function rockBulk(random: number): { top: number; reach: number } {
+// 岩の当たり判定。機体は地面から5mまで下がれるので、それに届く高さの岩は地面の盛り上がりとして扱い、上を越えさせる
+export interface Obstacle { top: number; reach: number } // 地面から出ている高さと、中心から横の端までの長さ
+export const ROCK_SKIRT = 12; // 岩の手前から持ち上がり始める距離
+
+// 直径 d の岩が機体に届くなら、その大きさ。乱数の使い方は、下の VERTEX と同じ
+export function obstacleOf(d: number, random: number): Obstacle | null {
   const shape = shapes[Math.min(Math.floor(random * SHAPES), SHAPES - 1)];
   const tall = 0.5 + 0.35 * ((random * 29) % 1);
-  return { top: 0.5 * tall * (shape.top + LIFT), reach: 0.5 * 1.12 * shape.reach };
+  const top = 0.5 * d * tall * (shape.top + LIFT);
+  return top < 3.5 ? null : { top, reach: 0.5 * d * 1.12 * shape.reach };
+}
+
+// 岩の中心から away 離れた所の、盛り上がりの高さ
+export function riseOver({ top, reach }: Obstacle, away: number): number {
+  const t = Math.min(1, Math.max(0, (away - reach) / ROCK_SKIRT));
+  return top * (1 - t * t * (3 - 2 * t));
 }
 
 // 岩1個の値は (x, z, 直径, 乱数 0..1)。乱数1つから、形・向き・高さの違いをすべて決める

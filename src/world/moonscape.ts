@@ -1,7 +1,7 @@
 import { Heightfield, periodicNoise, seededRandom, sunlitFraction } from './heightfield';
 import { PIT } from './moonpit';
 import { scatterBoulders } from './moonrocks';
-import type { Crater, MoonRocks } from './moonrocks';
+import type { Crater, MoonRocks, Ridge } from './moonrocks';
 
 // 月面の地形データを作る。Web Worker で動かすので、ここでは three.js や DOM に触れない。
 
@@ -19,6 +19,10 @@ function sstep(edge0: number, edge1: number, v: number): number {
 
 // 降下地点の正面に置く、中央丘のある大クレーター
 const LANDMARK: Crater = { x: 780, z: -40, r: 430, fresh: 0.9 };
+// 2024年の春にできた、直径222mのクレーター(マクゲッチン)。根拠は docs/03_surface-objects.md
+export const NEWEST: Crater = { x: 1080, z: 1130, r: 111, fresh: 1 };
+// 海の小さな尾根が集まっている所
+export const RIDGES = { x: 1950, z: 1960 };
 
 // 谷(蛇行する溝)の中心線。周期地形なので整数回の波だけで作る
 function rilleCenter(z: number): number {
@@ -30,13 +34,14 @@ function stampCrater(f: Heightfield, albedo: Float32Array, warpX: Float32Array, 
   const { n, cell, data } = f;
   const mask = n - 1;
   const { r, fresh } = c;
-  // 実物と同じく、大きいほど相対的に浅く、底が平らになり中央丘ができる
-  const complex = sstep(110, 260, r);
-  const depth = ((0.34 * r) / (1 + r / 260)) * (0.35 + 0.65 * fresh);
+  const peaked = c === LANDMARK; // 底が平らで中央丘がある。ほかはお椀形
+  // できたばかりのときの、縁から底までの深さと直径の比。小さいものは、崩れやすい砂の層だけを掘るので浅い
+  const share = peaked ? 0.08 : 0.12 + 0.05 * sstep(20, 130, r);
+  const depth = 1.61 * r * share * (0.35 + 0.65 * fresh);
   const rim = depth * 0.24 * (0.4 + 0.6 * fresh);
-  const flat = 0.66 * complex;
+  const flat = peaked ? 0.66 : 0;
   const big = r > 50;
-  const level = 0.35 + 0.5 * complex; // 元の起伏をどれだけ均してから掘るか
+  const level = peaked ? 0.85 : 0.35; // 元の起伏をどれだけ均してから掘るか
   const worn = (1 - fresh) ** 1.5;
 
   let ref = 0;
@@ -76,7 +81,7 @@ function stampCrater(f: Heightfield, albedo: Float32Array, warpX: Float32Array, 
       if (t < 1) {
         const s = Math.max(0, (t - flat) / (1 - flat));
         p = -depth + (depth + rim) * s * s;
-        if (complex > 0) p += complex * depth * 0.62 * Math.exp(-(t * t) / 0.022) * (1 + 0.35 * warpX[k]);
+        if (peaked) p += depth * 0.62 * Math.exp(-(t * t) / 0.022) * (1 + 0.35 * warpX[k]);
       } else {
         const s = 1 - (t - 1) / 1.3;
         p = rim * s * s * s;
@@ -88,6 +93,103 @@ function stampCrater(f: Heightfield, albedo: Float32Array, warpX: Float32Array, 
       albedo[k] += fresh * fresh * 0.12 * Math.exp(-(t * t) / 1.8);
     }
   }
+}
+
+// 不規則なむら(およそ -1..1)。x, z の1単位が、いちばん大きなむら1つぶん
+function createBlotches(seed: number): (x: number, z: number) => number {
+  const rand = seededRandom(seed);
+  const n = 128;
+  const lattice = Float32Array.from({ length: n * n }, () => rand() * 2 - 1);
+  const layer = (x: number, z: number) => {
+    const [i, j] = [Math.floor(x), Math.floor(z)];
+    const [u, v] = [sstep(0, 1, x - i), sstep(0, 1, z - j)];
+    const at = (p: number, q: number) => lattice[(q & (n - 1)) * n + (p & (n - 1))];
+    const near = at(i, j) + (at(i + 1, j) - at(i, j)) * u;
+    const far = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * u;
+    return near + (far - near) * v;
+  };
+  return (x, z) => 0.75 * layer(x, z) + 0.45 * layer(x * 2.3 + 17, z * 2.3 + 5) + 0.25 * layer(x * 5.1 + 41, z * 5.1 + 23);
+}
+
+// 真新しいクレーター。明るい岩くずが、中心から130〜360mまでをまだらに覆う。向きごとの違いも、探査機の画像に合わせてある
+function stampNewest(f: Heightfield, albedo: Float32Array, warpX: Float32Array, warpZ: Float32Array): void {
+  const { n, cell, data } = f;
+  const mask = n - 1;
+  const { x, z, r } = NEWEST;
+  const [below, rim] = [35, 7.7]; // まわりの地面から底までと、縁の盛り上がり
+  const blotches = createBlotches(222);
+  let ref = 0;
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2;
+    ref += f.at(x + Math.cos(a) * r * 1.6, z + Math.sin(a) * r * 1.6) / 12;
+  }
+  const reach = Math.ceil((r * 7) / cell);
+  const [ci, cj] = [Math.round(x / cell), Math.round(z / cell)];
+  for (let j = cj - reach; j <= cj + reach; j++) {
+    for (let i = ci - reach; i <= ci + reach; i++) {
+      const k = (j & mask) * n + (i & mask);
+      const dx = i * cell - x + warpX[k] * 5;
+      const dz = j * cell - z + warpZ[k] * 5;
+      const t = Math.hypot(dx, dz) / r;
+      const a = Math.atan2(dz, dx); // 0=東, π/2=南
+      const toward = (to: number, wide: number) => Math.exp(-(((a - to) / wide) ** 2));
+      const lumps = blotches(dx / 34, dz / 34);
+      const splash = blotches(a * 7 + 60, Math.sqrt(t) * 2.2); // 外へ流れる向きに伸びたむら
+      data[k] += (ref - data[k]) * 0.8 * (1 - sstep(0.9, 1.9, t));
+      if (t < 1) data[k] += (below + rim) * t ** 1.6 - below + 2.4 * lumps * (1 - sstep(0.35, 0.75, t));
+      else data[k] += rim * Math.max(0, 1 - (t - 1) / 1.8) ** 3 * (1 + 0.25 * splash);
+      data[k] += 5 * Math.exp(-(((dx - 94) / 8) ** 2) - (dz / 15) ** 2); // 東の壁を滑り落ちかけた、差し渡し32mの塊
+
+      const lobe = 0.55 * Math.sin(a * 3 + 1) + 0.3 * Math.sin(a * 5 + 2.2);
+      const edge = 2.3 + 0.6 * lobe + 0.5 * splash;
+      const streak = sstep(0.15, 0.9, splash + 0.35 * lobe) * (1 - sstep(edge, 6.5, t));
+      const cover = Math.max(1 - sstep(edge - 0.3, edge + 0.4, t), 0.55 * streak);
+      const tone = 0.62 + 0.12 * lumps + 0.12 * splash
+        + 0.16 * (toward(-1.72, 0.2) + toward(-0.93, 0.2) + toward(1.95, 0.25)) // 特に明るい所
+        - 0.2 * toward(-1.33, 0.14)                                             // 北へ伸びる、細く暗い舌
+        - 0.14 * toward(0.97, 0.45) * (1 - sstep(1.4, 2.2, t));                 // 南南東の縁のすぐ外
+      const dark = 1 - sstep(0.3, 0.62, t + 0.22 * lumps); // 底には、溶けて固まった暗い岩が混じる
+      albedo[k] += (tone + (0.28 - tone) * dark - albedo[k]) * cover;
+    }
+  }
+}
+
+// 海の小さな尾根。月が冷えて縮み、ここ数億年のうちに表面が押し上げられた。長さ1kmほどのものが何本も並ぶ
+function raiseRidges(f: Heightfield): Ridge[] {
+  const { n, cell, data } = f;
+  const mask = n - 1;
+  const rand = seededRandom(2026);
+  const turn = -0.42; // 群れの向き
+  return Array.from({ length: 8 }, (_, i) => {
+    const s = (rand() - 0.5) * 900;
+    const u = (i - 3.5) * 170 + (rand() - 0.5) * 70;
+    const height = 7 + 7 * rand();
+    const ridge = {
+      x: RIDGES.x + Math.cos(turn) * s - Math.sin(turn) * u,
+      z: RIDGES.z + Math.sin(turn) * s + Math.cos(turn) * u,
+      angle: turn + (rand() - 0.5) * 0.3,
+      half: 380 + 340 * rand(),
+      wide: 28 + 2.2 * height,
+      height,
+    };
+    const [c, d] = [Math.cos(ridge.angle), Math.sin(ridge.angle)];
+    const phase = rand() * 6.28;
+    const reach = Math.ceil((ridge.half + 60) / cell);
+    const [ci, cj] = [Math.round(ridge.x / cell), Math.round(ridge.z / cell)];
+    for (let q = cj - reach; q <= cj + reach; q++) {
+      for (let p = ci - reach; p <= ci + reach; p++) {
+        const [dx, dz] = [p * cell - ridge.x, q * cell - ridge.z];
+        const along = dx * c + dz * d;
+        const end = 1 - (along / ridge.half) ** 2;
+        if (end <= 0) continue;
+        const bend = 14 * Math.sin(along * 0.011 + phase) + 5 * Math.sin(along * 0.031 + phase * 3);
+        const across = (dz * c - dx * d - bend) / (ridge.wide * (0.55 + 0.45 * end));
+        if (Math.abs(across) >= 1) continue;
+        data[(q & mask) * n + (p & mask)] += height * (1 - across * across) ** 2 * end * (0.85 + 0.15 * Math.sin(along * 0.023 + phase * 5));
+      }
+    }
+    return ridge;
+  });
 }
 
 // 縦孔のまわりの、すり鉢状の部分だけを地形に彫る。その底から垂直に落ちる穴は、描画の側が別の形で受け持つ
@@ -246,6 +348,9 @@ export function buildMoonTerrain(): MoonTerrain {
     }
   }
   while (next < craters.length) stampCrater(f, albedo, a, b, craters[next++]);
+  const ridges = raiseRidges(f);
+  stampNewest(f, albedo, a, b);
+  craters.push(NEWEST);
   carvePit(f);
 
   return {
@@ -254,6 +359,6 @@ export function buildMoonTerrain(): MoonTerrain {
     height: h,
     texels: pack(f, albedo, rand),
     pits: bakePits(),
-    ...scatterBoulders(f, craters, LANDMARK, highland, rilleCenter),
+    ...scatterBoulders(f, craters, { landmark: LANDMARK, newest: NEWEST }, ridges, highland, rilleCenter),
   };
 }

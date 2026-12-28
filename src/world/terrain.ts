@@ -5,6 +5,7 @@ import { createNestedGrid, drawnGroundGlsl, MORPH_GLSL, nearReach } from './nest
 import { BAKED_NOISE_GLSL, bakedNoise, NOISE_GLSL } from './noise';
 import type { SharedUniforms } from './planets';
 import { ViewWedge } from './scatter';
+import { landmarkOn } from './surface';
 import type { Surface } from './surface';
 
 // ============================================================
@@ -63,6 +64,11 @@ export function canyonCenter(x: number, index = 0): number {
 }
 
 const CANYON_REACH = 193; // これより離れると峡谷の影響がない(下の halfW の最大値)
+
+// 暗い筋が並ぶ斜面。壁に沿って約1.2kmごとに、この式が0より大きい所へ現れる。side は谷の中心線のどちら側か(±1)
+const LINEAE_TURN = 0.0051;
+const LINEAE_SITE_GLSL = `sin(along * ${LINEAE_TURN} + 2.2 * side + 1.9 * index)`;
+const LINEAE_X = (Math.PI / 2 + 2.2 - 2 * Math.PI) / LINEAE_TURN; // 0番の谷の、日の当たる壁で、式が1になる所
 
 // 地形の高さ関数: 砂丘 + 台地(メサ) を峡谷が切り裂く。
 // 飛びながら毎フレーム呼ぶので、結果に効かないノイズは計算しない
@@ -191,7 +197,7 @@ vec3 hazed(vec3 col, vec3 ray) {
 // 地面の色。斜面(峡谷の壁)は地層の縞、平地は砂。ノイズは重いので、見える方だけ計算する。
 // 先に、むらを決める float strata(vec3 at) と float dunes(vec2 at) を定義しておくこと(-1..1 ほどの値)
 const COLOR_GLSL = /* glsl */ `
-vec3 groundColor(vec3 at, float slope) {
+vec3 plainColor(vec3 at, float slope) {
   float rock = smoothstep(0.22, 0.55, slope);
   vec3 col = vec3(0.0);
   if (rock > 0.0) {
@@ -212,26 +218,93 @@ ${NOISE_GLSL}
 float strata(vec3 at) { return fbm(at * 0.02); }
 float dunes(vec2 at) { return fbm(vec3(at.x * 0.012, 0.0, at.y * 0.012)); }
 ${COLOR_GLSL}
-vec3 surfaceColor(inout vec3 N) { return groundColor(vWorldPos, 1.0 - N.y); }
+vec3 surfaceColor(inout vec3 N) { return plainColor(vWorldPos, 1.0 - N.y); }
 `;
 
-// 自由に飛ぶときの地面。ノイズは焼いた画像から読む。地面と、その上に落ちる影で共有する
+// 自由に飛ぶときの地面。ノイズは焼いた画像から読む。地面と、その上に落ちる影で共有する。
+// 谷の壁に足した明るい地層と暗い筋の根拠は docs/03_surface-objects.md
 const FREE_COLOR_GLSL = /* glsl */ `
 ${BAKED_NOISE_GLSL}
 float strata(vec3 at) { return noises(at.xz * 0.02 + at.y * vec2(0.013, 0.009)).r; }
 float dunes(vec2 at) { return noises(at * 0.012).r; }
 ${COLOR_GLSL}
-`;
 
-// 低く飛んだときに見える、砂の細かな起伏と小石。1個ずつ形を持つ岩(20cm以上)より小さなものを受け持つ
-const FREE_GLSL = /* glsl */ `
-${FREE_COLOR_GLSL}
 vec3 hash3(ivec2 cell, uint salt) {
   uvec3 v = uvec3(uvec2(cell), salt) * 1664525u + 1013904223u;
   v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
   v ^= v >> 16u;
   v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
   return vec3(v) / 4294967295.0;
+}
+
+// 急な斜面に並ぶ、細く暗い筋(RSL)。暖かい季節に岩の露頭から下へ伸びる。1=筋の中
+float lineae(vec3 at, float pixel) {
+  float seen = 1.0 - smoothstep(1.0, 2.6, pixel);
+  if (seen <= 0.0 || at.y > -2.0) return 0.0;
+  // 筋が斜面をまっすぐ下るよう、最も近い谷の中心線の点で、壁に沿う位置を測る。中心線は canyonCenter() と同じ式
+  float index = floor(at.z / ${CANYON_SPACING.toFixed(1)} + 0.5);
+  float s = at.x + index * 5300.0;
+  vec2 turn = vec2(s * 0.0011, s * 0.0037 + 1.7);
+  float aside = at.z - index * ${CANYON_SPACING.toFixed(1)} - dot(vec2(260.0, 90.0), sin(turn));
+  float bend = dot(vec2(0.286, 0.333), cos(turn));
+  float along = s + aside * bend / (1.0 + bend * bend);
+  float side = sign(aside);
+  float site = smoothstep(0.0, 0.5, ${LINEAE_SITE_GLSL});
+  if (site <= 0.0 || abs(aside) > ${CANYON_REACH.toFixed(1)}) return 0.0;
+  float lane = along / 4.0 + 0.5 * noises(vec2(along * 0.006, at.y * 0.05)).g; // 4mおきに1本。わずかに曲がりながら下る
+  float id = floor(lane);
+  vec3 r = hash3(ivec2(int(id), int(index * 2.0 + side)), 7u);
+  float down = (-2.0 - 34.0 * r.x - at.y) / (14.0 + 52.0 * r.y); // 0=始まり, 1=先端
+  if (down < 0.0 || down > 1.0 || fract(r.z * 53.0) > site) return 0.0;
+  // 幅0.5〜3mの半分を、間隔4mで割った値。両端は細くなる
+  float most = mix(0.07, 0.36, r.z * r.z * r.z);
+  float wide = most * (0.3 + 0.7 * smoothstep(0.0, 0.3, down)) * (1.0 - 0.8 * smoothstep(0.55, 1.0, down));
+  float edge = 0.03 + 0.2 * pixel;
+  float middle = 0.5 + (0.5 - most) * (fract(r.x * 41.0) * 1.6 - 0.8);
+  return seen * (1.0 - smoothstep(wide - edge, wide + edge, abs(lane - id - middle))) * smoothstep(0.0, 0.05, down);
+}
+
+vec3 groundColor(vec3 at, float slope) {
+  float pixel = sqrt(length(dFdx(at)) * length(dFdy(at)));
+  vec3 col = plainColor(at, slope);
+  if (slope < 0.1) return col;
+  // 谷の縁のすぐ下に、1枚が厚さ1mほどの明るい地層が、合わせて約43m重なる。所々で崩れて途切れる
+  float cut = smoothstep(0.2, 0.45, slope);
+  if (cut > 0.0 && at.y > -37.0 && at.y < 23.0) {
+    vec4 uneven = noises(at.xz * 0.006);
+    float y = at.y + 10.0 * uneven.g;
+    float pale = cut * smoothstep(-30.0, -24.0, y) * (1.0 - smoothstep(10.0, 16.0, y))
+      * smoothstep(-0.32, 0.05, noises(at.xz * 0.0021).r + 0.35 * uneven.b);
+    if (pale > 0.0) {
+      float sheet = 0.5 + noises(vec2(at.y * 0.45, dot(at.xz, vec2(0.004, 0.003)))).b;
+      col = mix(col, mix(vec3(0.55, 0.36, 0.24), vec3(0.93, 0.76, 0.58), sheet), 0.75 * pale);
+    }
+  }
+  return col * (1.0 - 0.27 * smoothstep(0.1, 0.2, slope) * lineae(at, pixel));
+}
+`;
+
+// 低く飛んだときに見える、砂の細かな起伏と小石。1個ずつ形を持つ岩(20cm以上)より小さなものを受け持つ
+const FREE_GLSL = /* glsl */ `
+${FREE_COLOR_GLSL}
+// 平原にある、崩れて砂に埋まりかけた浅いクレーター。形は変えず、面の傾きだけで見せる。least は直径の最小で、最大はその2.5倍
+void addCrater(inout vec3 col, inout vec3 N, float cell, float least, uint salt, float amount, float pixel) {
+  if (amount <= 0.0 || pixel > 0.35 * least) return;
+  vec2 q = vWorldPos.xz / cell;
+  ivec2 id = ivec2(floor(q));
+  vec3 r = hash3(id, salt);
+  float radius = 0.5 * least / sqrt(1.0 - 0.84 * r.z);
+  vec2 d = ((q - vec2(id) - 0.5) * cell - (r.xy - 0.5) * (cell - 2.8 * radius)) / radius; // 中心から。縁までが1
+  float t = length(d);
+  float seen = amount * (1.0 - smoothstep(0.05, 0.14, 0.5 * pixel / radius));
+  if (t > 1.4 || seen <= 0.0) return;
+  float deep = fract(r.z * 71.0);
+  float share = 0.016 + 0.04 * deep * deep; // 深さと直径の比。できたばかりなら0.15
+  // 断面は、砂のたまった浅い皿と、わずかに盛り上がった縁
+  float rim = smoothstep(0.84, 1.04, t);
+  float tilt = 4.6 * share * (t * (1.0 - rim) - 0.4 * rim * (1.0 - smoothstep(1.04, 1.4, t)));
+  N = normalize(N - vec3(d.x, 0.0, d.y) * (tilt * seen / max(t, 0.01)));
+  col = mix(col, vec3(0.78, 0.53, 0.35), 0.45 * seen * (1.0 - smoothstep(0.35, 0.9, t)));
 }
 
 // 升目ごとに半球を1つ置く。升目の並びが見えないよう、層ごとに向きを変えて重ねる
@@ -263,6 +336,9 @@ vec3 surfaceColor(inout vec3 N) {
   float slope = 1.0 - N.y;
   vec3 col = groundColor(vWorldPos, slope);
   float pixel = sqrt(length(dFdx(vWorldPos)) * length(dFdy(vWorldPos)));
+  float level = (1.0 - smoothstep(0.02, 0.06, slope)) * smoothstep(-55.0, -40.0, vWorldPos.y); // 谷底にはない
+  addCrater(col, N, 380.0, 70.0, 11u, level, pixel);
+  addCrater(col, N, 100.0, 20.0, 12u, level, pixel);
   float soft = 1.0 - smoothstep(0.25, 1.4, pixel);
   if (soft <= 0.0) return col;
   // 風がならした砂の、1〜10mほどの起伏
@@ -342,7 +418,7 @@ function createSkyDome(): THREE.Mesh {
 }
 
 // 進入/離脱時に突き抜ける砂塵の層
-function createDustDeck(): THREE.Group {
+function createDustDeck(): { group: THREE.Group; follow(touring: boolean): void } {
   const size = 128;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -362,6 +438,7 @@ function createDustDeck(): THREE.Group {
   tex.colorSpace = THREE.SRGBColorSpace;
 
   const group = new THREE.Group();
+  const materials: THREE.SpriteMaterial[] = [];
   const place = (x0: number, x1: number, count: number, y0: number, y1: number, opacity: number) => {
     for (let i = 0; i < count; i++) {
       const mat = new THREE.SpriteMaterial({
@@ -370,6 +447,7 @@ function createDustDeck(): THREE.Group {
         opacity: opacity + Math.random() * 0.18,
         depthWrite: false,
       });
+      materials.push(mat);
       const s = new THREE.Sprite(mat);
       const x = x0 + Math.random() * (x1 - x0);
       s.position.set(x, y0 + Math.random() * (y1 - y0), canyonCenter(x) + (Math.random() - 0.5) * 320);
@@ -379,7 +457,27 @@ function createDustDeck(): THREE.Group {
   };
   place(-2100, -1450, 7, 250, 450, 0.45); // 進入側: 降下中に突き抜ける
   place(1780, 2350, 5, 430, 640, 0.32);   // 離脱側: 上昇の最後(ヘイズ直前)に抜ける。視界を塞がないよう高めに
-  return group;
+
+  // 円が絵の端で切れているので、近くを飛ぶとまっすぐな縁が見える。自由に飛ぶときは、端へ向けて薄くした絵に替える
+  const faded = document.createElement('canvas');
+  faded.width = size;
+  faded.height = size;
+  const thin = faded.getContext('2d')!;
+  thin.drawImage(canvas, 0, 0);
+  thin.globalCompositeOperation = 'destination-in';
+  const fade = thin.createRadialGradient(size / 2, size / 2, size * 0.2, size / 2, size / 2, size / 2);
+  for (let t = 0; t <= 1; t += 0.125) fade.addColorStop(t, `rgba(0, 0, 0, ${1 - t * t * (3 - 2 * t)})`);
+  thin.fillStyle = fade;
+  thin.fillRect(0, 0, size, size);
+  const softTex = new THREE.CanvasTexture(faded);
+  softTex.colorSpace = THREE.SRGBColorSpace;
+
+  return {
+    group,
+    follow(touring) {
+      for (const mat of materials) mat.map = touring ? tex : softTex;
+    },
+  };
 }
 
 export function createMarsSurface(shared: SharedUniforms): Surface {
@@ -415,7 +513,8 @@ export function createMarsSurface(shared: SharedUniforms): Surface {
   const ground = new THREE.Mesh(grid.geometry, tourGround);
   ground.frustumCulled = false; // 頂点はシェーダで動かすので、元の位置による判定は使えない
   group.add(ground);
-  group.add(createDustDeck());
+  const dustDeck = createDustDeck();
+  group.add(dustDeck.group);
   group.add(objects.group);
   const view = new ViewWedge();
   return {
@@ -424,10 +523,13 @@ export function createMarsSurface(shared: SharedUniforms): Surface {
     group,
     sunDir: null,
     sea: false,
-    landmarks: [],
+    landmarks: [
+      landmarkOn(terrainHeight, '斜面の暗い筋', { x: LINEAE_X, z: canyonCenter(LINEAE_X) - 105 }, -125, 65, 72),
+      landmarkOn(terrainHeight, '網目状の尾根', objects.boxwork, -260, 120, 95),
+    ],
     ready: true,
     prepare() {},
-    heightAt: terrainHeight,
+    heightAt: (x, z) => terrainHeight(x, z) + objects.riseAt(x, z),
     wrap() {},
     keepOffWalls() {},
     spawn() {
@@ -446,6 +548,7 @@ export function createMarsSurface(shared: SharedUniforms): Surface {
       grid.aim(view);
       // ツアーの景色は元のまま変えない
       ground.material = touring ? tourGround : freeGround;
+      dustDeck.follow(touring);
       skyHaze.value = touring ? 0 : 1;
       objects.group.visible = !touring;
       if (!touring) objects.follow(position, view, lite);

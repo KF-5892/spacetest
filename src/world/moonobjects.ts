@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { Heightfield } from './heightfield';
-import { fromPit, PIT, pitRadius } from './moonpit';
-import { SMALLEST_BOULDER } from './moonrocks';
+import { fromPit, PIT, pitFloor, pitRadius } from './moonpit';
+import { SMALL_POWER, SMALLEST_BOULDER } from './moonrocks';
 import type { MoonTerrain } from './moonscape';
 import { createShaft } from './moonshaft';
 import { NOISE_GLSL } from './noise';
-import { COVER_ORDER, createRocks, gatherRocks, rockBulk } from './rocks';
-import type { RockLayer, RockSetting } from './rocks';
+import { COVER_ORDER, createRocks, gatherRocks, obstacleOf, riseOver, ROCK_SKIRT } from './rocks';
+import type { Obstacle, RockLayer, RockSetting } from './rocks';
 import type { ViewWedge } from './scatter';
 
 // ============================================================
@@ -104,13 +104,12 @@ function createMoonRocks(moon: MoonGround): RockLayer[] {
     }
   }
 
-  const POWER = 2.1; // 2m未満では、個数の増え方がやや緩くなる
   const strewn = (d0: number, d1: number, tile: number, range: number, capacity: number, facets: number[], detail: number[], salt: number) =>
     createRocks(setting, {
       tile, range, capacity, facets, detail, salt, period: size, largest: d1,
       fill(x0, z0, rand, put) {
-        const most = (SMALLEST_BOULDER / d0) ** POWER;
-        const least = (SMALLEST_BOULDER / d1) ** POWER;
+        const most = (SMALLEST_BOULDER / d0) ** SMALL_POWER;
+        const least = (SMALLEST_BOULDER / d1) ** SMALL_POWER;
         const patch = 16; // 込み具合を調べる細かさ
         for (let z = 0; z < tile; z += patch) {
           for (let x = 0; x < tile; x += patch) {
@@ -120,7 +119,7 @@ function createMoonRocks(moon: MoonGround): RockLayer[] {
               const px = x + rand() * patch;
               const pz = z + rand() * patch;
               if (Math.hypot(...fromPit(x0 + px, z0 + pz, size)) < PIT.radius + 6) continue;
-              put(px, pz, SMALLEST_BOULDER / (most - rand() * (most - least)) ** (1 / POWER), rand());
+              put(px, pz, SMALLEST_BOULDER / (most - rand() * (most - least)) ** (1 / SMALL_POWER), rand());
             }
           }
         }
@@ -224,13 +223,13 @@ function createTracks(moon: MoonGround): THREE.Mesh {
         float u = vStrip.x + 0.10 * snoise(vec3(ground * 0.22, vStrip.w));
         float t = abs(u);
         float half_ = vSide.z;
-        float depth = 0.26 * half_ * dent(vStrip.y);
+        float depth = 0.16 * half_ * dent(vStrip.y); // 溝の幅の1割ほど
         // 断面: 中央がくぼみ、両脇に押しのけられた砂が盛り上がる
         float steep = t < 0.62 ? 2.0 * t / (0.62 * 0.62) : 0.95 * cos((min(t, 1.0) - 0.62) * 8.267);
         float hollow = t < 0.62 ? t * t / (0.62 * 0.62) - 1.0 : 0.0;
         vec2 along = vec2(vSide.y, -vSide.x);
         vec2 cut = vSide.xy * sign(u) * steep * depth / half_
-          + along * hollow * 0.26 * half_ * (dent(vStrip.y + 0.5) - dent(vStrip.y - 0.5));
+          + along * hollow * 0.16 * half_ * (dent(vStrip.y + 0.5) - dent(vStrip.y - 0.5));
         float seen = (1.0 - smoothstep(0.86, 1.0, t)) * smoothstep(0.0, 14.0, vStrip.y) * (1.0 - smoothstep(1800.0, 2600.0, length(vRel)));
         vec3 V = normalize(-vRel);
         vec3 before = moonLight(normalize(vec3(-slope.x, 1.0, -slope.y)), V, relief.b);
@@ -253,39 +252,31 @@ function createTracks(moon: MoonGround): THREE.Mesh {
 }
 
 // ---- 当たり判定 -----------------------------------------------------------
-// 機体は地面から5mまで下がれるので、それに届く高さの岩は地面の盛り上がりとして扱い、上を越えさせる
 function createObstacles(moon: MoonGround): (x: number, z: number) => number {
   const { boulders } = moon.terrain;
   const { size } = moon.field;
   const cell = 64;
   const side = size / cell;
-  const skirt = 12; // 岩の手前から持ち上がり始める距離
-  const near = new Map<number, number[]>();
+  const near = new Map<number, (Obstacle & { x: number; z: number })[]>();
   for (let i = 0; i < boulders.length; i += 4) {
     const [x, z, d, random] = boulders.subarray(i, i + 4);
-    const bulk = rockBulk(random);
-    const top = bulk.top * d;
-    if (top < 3.5) continue;
-    const reach = bulk.reach * d;
-    const outer = reach + skirt;
+    const obstacle = obstacleOf(d, random);
+    if (!obstacle) continue;
+    const outer = obstacle.reach + ROCK_SKIRT;
     for (let j = Math.floor((z - outer) / cell); j * cell <= z + outer; j++) {
       for (let k = Math.floor((x - outer) / cell); k * cell <= x + outer; k++) {
         const key = ((j + side) % side) * side + ((k + side) % side);
         if (!near.has(key)) near.set(key, []);
-        near.get(key)!.push(x, z, reach, top);
+        near.get(key)!.push({ ...obstacle, x, z });
       }
     }
   }
   const mod = (v: number) => ((v % size) + size) % size;
   const apart = (a: number, b: number) => a - b - size * Math.round((a - b) / size);
   return (x, z) => {
-    const list = near.get(Math.floor(mod(z) / cell) * side + Math.floor(mod(x) / cell));
     let rise = 0;
-    if (list) {
-      for (let i = 0; i < list.length; i += 4) {
-        const away = Math.hypot(apart(x, list[i]), apart(z, list[i + 1]));
-        rise = Math.max(rise, list[i + 3] * (1 - sstep(list[i + 2], list[i + 2] + skirt, away)));
-      }
+    for (const rock of near.get(Math.floor(mod(z) / cell) * side + Math.floor(mod(x) / cell)) ?? []) {
+      rise = Math.max(rise, riseOver(rock, Math.hypot(apart(x, rock.x), apart(z, rock.z))));
     }
     return rise;
   };
@@ -309,7 +300,7 @@ export function createMoonObjects(moon: MoonGround): MoonObjects {
     },
     heightAt(x, z) {
       const [dx, dz] = fromPit(x, z, field.size);
-      if (Math.hypot(dx, dz) < pitRadius(Math.atan2(dz, dx))) return rim - PIT.depth;
+      if (Math.hypot(dx, dz) < pitRadius(Math.atan2(dz, dx))) return rim + pitFloor(dx, dz);
       return field.at(x, z) + obstacleAt(x, z);
     },
     keepOffWalls(pos) {

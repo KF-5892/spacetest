@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { seededRandom } from './heightfield';
 import type { MoonGround } from './moonobjects';
-import { PIT, pitRadius, PIT_RADIUS_GLSL } from './moonpit';
+import { PIT, PIT_GLSL, pitFloor, pitRadius } from './moonpit';
 import { NOISE_GLSL } from './noise';
 import { createRocks } from './rocks';
 
@@ -16,37 +16,48 @@ const SHAFT_ORDER = -4;
 const FLOOR_ROCK_ORDER = -3;
 const LID_ORDER = -2;
 const VISIBLE = 3000;
-const CAVE = Math.atan2(-1, -0.4); // 横穴の向き。日の当たる壁の真下で、上からも見つけやすい
+const CAVE = { angle: Math.PI + 0.25, floor: -110 }; // 横穴の口。西の壁の奥にある
 
 function sstep(edge0: number, edge1: number, v: number): number {
   const t = Math.min(1, Math.max(0, (v - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
 }
 
-// 縁を高さ0とする壁の断面。上から下へ、深さ・外への広がり・地層の明るさを並べる
-function createProfile(): { y: number; out: number; tone: number }[] {
+// 縁を高さ0とする壁の断面。上から下へ、深さ・外への広がり・地層の明るさを並べる。notch は深くえぐれた段
+function createProfile(): { y: number; out: number; tone: number; notch: boolean }[] {
   const rand = seededRandom(105);
-  const profile = [{ y: 0, out: 0, tone: 0.33 }];
-  // 壁には、厚さ1〜13mの溶岩の層が重なって見える
-  for (let y = 0; y > -64;) {
-    const thick = Math.min(1 + 12 * rand() ** 1.7, 64 + y);
-    const recess = y > -24 && y - thick < -18; // 地表から約40mの深さに、壁を一周するくぼみがある
-    const out = recess ? 4.5 : 1.7 * rand();
-    const tone = 0.21 + 0.13 * rand();
-    for (const k of [0, 0.5, 1]) profile.push({ y: y - thick * k, out: out + 0.3 * k, tone });
-    y -= Math.max(thick, 0.5);
+  const profile: { y: number; out: number; tone: number; notch: boolean }[] = [];
+  // 固い溶岩の層が、高さ1〜3mの明るい帯になって4〜11mおきに張り出し、その間は少し引っ込む
+  for (let y = 0; y > -116;) {
+    const next = y - 4 - 7 * rand() ** 1.4;
+    const band = y - 1 - 2 * rand();
+    const notch = y > -30 && next < -30; // まわりの地面から約50mの深さ
+    const [out, back] = [0.5 * rand(), 1.2 + 0.8 * rand()];
+    const [light, dark] = [0.36 + 0.05 * rand(), 0.21 + 0.05 * rand()];
+    for (const at of [y, band]) profile.push({ y: at, out, tone: light, notch: false });
+    for (const at of [band - 0.3, (band + next) / 2, next + 0.3]) profile.push({ y: at, out: back, tone: dark, notch });
+    y = next;
   }
-  for (const y of [-68, -72, -76, -79, -82, -84, -86, -88, -90, -92.5, -95.5, -99, -102, -PIT.depth]) profile.push({ y, out: 1.5, tone: 0.24 });
   return profile;
 }
 
-// 深い所では、天井がせり出して壁が奥へ引っ込む(南側だけは浅い)。その一角が横穴へ続く
+// 深い所では、天井がせり出して壁が奥へ引っ込む。西側が最も深く、その一角が横穴へ続く
 function undercut(angle: number, y: number): number {
-  const wide = 13 * (1 - 0.8 * sstep(0.35, 0.95, Math.sin(angle)));
   // 横穴の口は、底から高さ約20m・幅約45mの弧
-  const turn = Math.atan2(Math.sin(angle - CAVE), Math.cos(angle - CAVE)) + 0.03 * Math.sin(y * 0.6);
-  const arch = (turn / 0.4) ** 2 + ((y + PIT.depth) / 22) ** 2;
-  return wide * sstep(-62, -78, y) + 46 * (1 - sstep(0.7, 1.05, arch));
+  const turn = Math.atan2(Math.sin(angle - CAVE.angle), Math.cos(angle - CAVE.angle)) + 0.03 * Math.sin(y * 0.6);
+  const arch = (turn / 0.32) ** 2 + ((y - CAVE.floor) / 22) ** 2;
+  return (8 + 17 * west(angle)) * sstep(-60, -70, y) + 40 * (1 - sstep(0.7, 1.05, arch));
+}
+
+function west(angle: number): number {
+  return Math.max(0, -Math.cos(angle));
+}
+
+// 壁の底が床に着く所までの、中心からの距離
+function floorEdge(angle: number): number {
+  const rim = pitRadius(angle) + 1.5;
+  const reach = rim + undercut(angle, pitFloor(Math.cos(angle) * rim, Math.sin(angle) * rim));
+  return rim + undercut(angle, pitFloor(Math.cos(angle) * reach, Math.sin(angle) * reach));
 }
 
 function createWall(): THREE.BufferGeometry {
@@ -60,22 +71,25 @@ function createWall(): THREE.BufferGeometry {
     for (let i = 0; i <= SEGMENTS; i++) {
       const a = ((i % SEGMENTS) / SEGMENTS) * Math.PI * 2;
       const rim = pitRadius(a);
-      let r: number;
-      let y: number;
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      const edgeOfFloor = floorEdge(a);
+      let r = 0;
+      let y = -Infinity;
       if (row < profile.length) {
         const p = profile[row];
         const rough = row === 0 ? 0 : 0.9 * Math.sin(a * 13 + p.y * 0.4) + 0.6 * Math.sin(a * 29 - p.y * 0.9) + (rand() - 0.5) * 0.9;
-        r = rim + p.out + undercut(a, p.y) + rough;
         y = p.y;
+        r = rim + (row === 0 ? 0 : p.out) + (p.notch ? 2 + 4.5 * west(a) : 0) + undercut(a, y) + rough;
         tone.push(p.tone);
       } else {
-        // 底。壁ぎわには崩れた岩くずがたまる
-        const k = 1 - (row - profile.length + 1) / 9;
-        r = (rim + 1.8 + undercut(a, -PIT.depth)) * k;
-        y = -PIT.depth + 3.2 * sstep(0.72, 1, k) * (1 - sstep(rim + 16, rim + 26, r));
         tone.push(0.31);
       }
-      position.push(Math.cos(a) * r, y, Math.sin(a) * r);
+      // 底と、底より下に入る壁
+      if (y < pitFloor(c * r, s * r)) {
+        r = edgeOfFloor * (1 - Math.max(0, row - profile.length + 1) / 9);
+        y = pitFloor(c * r, s * r);
+      }
+      position.push(c * r, y, s * r);
       edge.push(Math.cos(a) * rim, Math.sin(a) * rim);
     }
   }
@@ -134,7 +148,7 @@ function createLid(): THREE.BufferGeometry {
 // 縦孔の中の明るさ。at は穴の縁の高さを0とした、穴の中心からの位置
 const PIT_LIGHT_GLSL = /* glsl */ `
 uniform vec3 uPit; // 穴の中心のカメラから見た水平位置と、縁の高さ
-${PIT_RADIUS_GLSL}
+${PIT_GLSL}
 vec3 pitLight(vec3 at, vec3 N, vec3 V) {
   // 日の方へたどり、垂直な穴の縁と、すり鉢の縁の両方をくぐり抜ければ日が当たる
   vec2 run = uSun.xz / uSun.y;
@@ -144,9 +158,9 @@ vec3 pitLight(vec3 at, vec3 N, vec3 V) {
   // 日の当たった壁からの照り返しが、壁や底で何度も跳ね返って中を照らす。飛びながら形が読み取れるよう、実際より明るくしてある
   vec3 wall = vec3(0.0, -10.0, -${PIT.radius.toFixed(1)}) - at;
   float reach = dot(wall, wall);
-  float glow = 0.8 * max(dot(N, wall) / sqrt(reach), 0.0) / (1.0 + reach / 12000.0) + 0.3 * (0.75 + 0.25 * N.y);
+  float glow = 0.8 * max(dot(N, wall) / sqrt(reach), 0.0) / (1.0 + reach / 12000.0) + 0.36 * (0.75 + 0.25 * N.y);
   // 奥へ引っ込んだ所ほど、光は届かない
-  float open = mix(0.75, 1.0, smoothstep(-80.0, 0.0, at.y)) * exp(-max(length(at.xz) - ${(PIT.radius + 6).toFixed(1)}, 0.0) / 12.0);
+  float open = mix(0.75, 1.0, smoothstep(-80.0, 0.0, at.y)) * exp(-max(length(at.xz) - ${(PIT.radius + 6).toFixed(1)}, 0.0) / 16.0);
   return (moonLight(N, V, 1.0) - moonLight(N, V, 0.0)) * sun + glow * vec3(0.97, 0.98, 1.0) * open;
 }
 `;
@@ -206,9 +220,7 @@ export function createShaft(moon: MoonGround): { group: THREE.Group; follow(x: n
         }
         N = normalize(N + rough);
         float crack = smoothstep(0.5, 0.85, snoise(vAt * vec3(0.36, 0.035, 0.36) + 7.0)) * steep;
-        // 層の境は、溶岩が冷え固まったあとに積もった砂の、薄く明るい筋になる
-        float seam = smoothstep(0.55, 0.9, snoise(vAt * vec3(0.02, 0.5, 0.02) + 3.0)) * steep;
-        float albedo = vTone * (1.0 + 0.14 * snoise(vAt * 0.11)) * (1.0 - 0.28 * crack) + 0.07 * seam;
+        float albedo = vTone * (1.0 + 0.14 * snoise(vAt * 0.11)) * (1.0 - 0.28 * crack);
         gl_FragColor = vec4(albedo * pitLight(vAt, N, V), 1.0);
       }
     `,
@@ -231,12 +243,13 @@ export function createShaft(moon: MoonGround): { group: THREE.Group; follow(x: n
   }));
   lid.renderOrder = LID_ORDER;
 
-  // 日の差し込む部分の底は、落ちてきた岩で覆われている
+  // 底には、落ちてきた岩が散らばる。上から砂が降ってこない、せり出した天井の下ほど多く残っている
   const rand = seededRandom(9);
   const fallen: number[] = [];
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 900; i++) {
     const a = rand() * Math.PI * 2;
-    const r = (PIT.radius + 6) * Math.sqrt(rand()) * (0.75 + 0.25 * rand());
+    const r = (floorEdge(a) - 2) * Math.sqrt(rand());
+    if (r < PIT.radius && rand() < 0.6) continue;
     fallen.push(Math.cos(a) * r, Math.sin(a) * r, 0.7 / (1 - rand() * 0.985) ** (1 / 2.1), rand());
   }
   const span = 256;
@@ -248,7 +261,12 @@ export function createShaft(moon: MoonGround): { group: THREE.Group; follow(x: n
     ground: /* glsl */ `
       uniform vec3 uPit;
       uniform float uBend;
-      vec3 drawnGround(vec2 p) { return vec3(uPit.z - dot(p, p) * uBend - ${PIT.depth.toFixed(1)}, 0.0, 0.0); }
+      ${PIT_GLSL}
+      vec3 drawnGround(vec2 p) {
+        vec2 at = p - uPit.xy;
+        float y = pitFloor(at);
+        return vec3(uPit.z - dot(p, p) * uBend + y, pitFloor(at + vec2(1.0, 0.0)) - y, pitFloor(at + vec2(0.0, 1.0)) - y);
+      }
       bool offscreen(vec2 p, float size) { return false; }
       vec2 rockSite(vec2 p) { return vec2(0.0); }
     `,
@@ -284,7 +302,7 @@ export function createShaft(moon: MoonGround): { group: THREE.Group; follow(x: n
       if (group.visible) rocks.scatter.follow(px - x, pz - z);
       // 底の岩は、中にいるときか、手前の縁越しに底まで見下ろせる高さと近さのときだけ描く
       const away = Math.max(0, Math.hypot(x, z) - PIT.radius - 6);
-      floorRocks.visible = eye < rim || away * (PIT.depth - 6) <= (eye - rim) * 2 * (PIT.radius + 6);
+      floorRocks.visible = eye < rim || away * 86 <= (eye - rim) * (2 * PIT.radius + 40);
     },
   };
 }

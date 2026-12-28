@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Heightfield } from './heightfield';
-import { buildMoonTerrain, MOON_SLOPE_RANGE, MOON_SUN_ELEVATION } from './moonscape';
+import { PIT } from './moonpit';
+import { buildMoonTerrain, MOON_SLOPE_RANGE, MOON_SUN_ELEVATION, NEWEST, RIDGES } from './moonscape';
 import type { MoonTerrain } from './moonscape';
 import { createMoonObjects } from './moonobjects';
 import type { MoonObjects } from './moonobjects';
@@ -9,7 +10,8 @@ import { createNestedGrid, drawnGroundGlsl, nearReach, periodicGridGlsl, placeLe
 import { createEarth } from './planets';
 import type { SharedUniforms } from './planets';
 import { ViewWedge } from './scatter';
-import type { Surface } from './surface';
+import { landmarkOn } from './surface';
+import type { Landmark, Surface } from './surface';
 
 // ============================================================
 // 月面シーン(フリーフライトの地表: FR-25)
@@ -59,6 +61,7 @@ uniform sampler2D uRelief;
 uniform sampler2D uPits;
 uniform float uSize;
 uniform float uSlopeRange;
+uniform vec3 uFresh; // できたばかりのクレーターの中心と半径
 
 // 格子(4m)より細かい小クレーター。xy=傾き, z=明るさの増減。1枚の画像を、縮尺と向きを変えて重ねる。
 // 画像は 地形の周期 ÷ length(turn) ごとに繰り返す。地形の継ぎ目でずれないよう、turn は整数に限る
@@ -79,11 +82,14 @@ vec3 groundColor(vec2 at, vec3 V, float open, bool pitted) {
   float px = max(length(dFdx(at)), length(dFdy(at)));
   float wide = 1.0 - smoothstep(1.6, 6.0, px);
   if (pitted && wide > 0.0) {
-    vec3 g = pits(at, vec2(15.0, 6.0)) * wide;
+    // できたばかりのクレーターの周りには、まだ小クレーターがない。最も細かいものだけを裏返し、積もった岩くずに見せる
+    vec2 away = at - uFresh.xy;
+    float old = smoothstep(uFresh.z * 1.3, uFresh.z * 2.8, length(away - uSize * round(away / uSize)));
+    vec3 g = pits(at, vec2(15.0, 6.0)) * wide * old;
     float fine = 1.0 - smoothstep(0.4, 1.6, px);
-    if (fine > 0.0) g += pits(at, vec2(-22.0, 60.0)) * fine * 0.8;
+    if (fine > 0.0) g += pits(at, vec2(-22.0, 60.0)) * fine * 0.8 * old;
     float grain = 1.0 - smoothstep(0.1, 0.4, px);
-    if (grain > 0.0) g += pits(at, vec2(239.0, 93.0)) * grain * 0.6;
+    if (grain > 0.0) g += pits(at, vec2(239.0, 93.0)) * grain * 0.6 * mix(-1.0, 1.0, old);
     slope += g.xy;
     albedo += g.z;
   }
@@ -103,6 +109,7 @@ function createUniforms(t: MoonTerrain, placement: THREE.Vector4[]): Record<stri
     uSize: { value: t.size },
     uBend: { value: 0.5 / GROUND_RADIUS },
     uSlopeRange: { value: MOON_SLOPE_RANGE },
+    uFresh: { value: new THREE.Vector3(NEWEST.x, NEWEST.z, NEWEST.r) },
   };
 }
 
@@ -148,9 +155,16 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
   const placement = Array.from({ length: LEVELS }, () => new THREE.Vector4());
   let field: Heightfield | null = null;
   let objects: MoonObjects | null = null;
+  const landmarks: Landmark[] = [];
   let loading = false;
   const receive = (t: MoonTerrain) => {
     field = new Heightfield(t.n, t.size, t.height);
+    const heightAt = field.at.bind(field);
+    landmarks.push(
+      landmarkOn(heightAt, 'できたてのクレーター', NEWEST, -300, 330, 190),
+      landmarkOn(heightAt, '縦孔', PIT, 40, 170, 150),
+      landmarkOn(heightAt, '若い尾根', RIDGES, -900, -250, 260),
+    );
     const uniforms = createUniforms(t, placement);
     objects = createMoonObjects({
       field,
@@ -173,7 +187,7 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
     group,
     sunDir: SUN_DIR,
     sea: false,
-    landmarks: [],
+    landmarks,
     get ready() {
       return field !== null;
     },

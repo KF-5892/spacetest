@@ -31,9 +31,9 @@ function devilsOf(row: number, spacing: number): Devil[] {
       speed: 6 + 38 * rand() ** 2.4,
       drift: (rand() - 0.5) * 120,
       radius,
-      height: radius * (13 + 12 * rand()), // 高さは直径の5〜20倍
+      height: 2 * radius * (4 + 8 * rand() ** 1.4), // 高さは直径の7倍前後
       phase: rand() * 100,
-      life: 170 + 160 * rand(),
+      life: 40 * (2 * radius) ** 0.66, // 太いほど長く続く。直径40mで約8分
     };
   });
 }

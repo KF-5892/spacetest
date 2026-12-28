@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createDustDevils } from './dustdevils';
 import { seededRandom } from './heightfield';
-import { COVER_ORDER, createRocks, gatherRocks, NUDGE } from './rocks';
+import { COVER_ORDER, createRocks, gatherRocks, NUDGE, obstacleOf, riseOver } from './rocks';
 import type { RockLayer, RockSetting } from './rocks';
 import { Scatter } from './scatter';
 import type { ViewWedge } from './scatter';
@@ -44,21 +44,28 @@ function patches(x: number, z: number, size: number): number {
   return sum / 4;
 }
 
-// 一辺 size の区画ごとに、尾根の砂の高さを調べる関数を作る。返す関数は、(x, z) から半径 r の中で最も高い所を答える
-type SandIn = (x0: number, z0: number, size: number) => (x: number, z: number, r: number) => number;
+// 一辺 size の区画ごとに、尾根の砂の高さを調べる関数を作る。largest は置く岩の直径の最大。
+// 返す関数は、(x, z) から半径 r の中で最も高い所を答える
+type SandIn = (x0: number, z0: number, size: number, largest: number) => (x: number, z: number, r: number) => number;
 
 function createMarsRocks(mars: MarsGround, rubble: (x: number, z: number) => number, sandIn: SandIn): RockLayer[] {
-  const { heightAt, toSun } = mars;
+  const { heightAt, canyonCenter, canyonSpacing, toSun } = mars;
 
-  // 岩が地面を覆う割合。着陸機が降りた平地で2〜5%、崖の下では落石が積もって20%を超える
-  const rockCover = (x: number, z: number): number => {
+  // その場所の傾きと、周りに見上げる崖の急さ
+  const lie = (x: number, z: number): { slope: number; cliff: number } => {
     const h = heightAt(x, z);
     const near = [heightAt(x + 28, z), heightAt(x - 28, z), heightAt(x, z + 28), heightAt(x, z - 28)];
     const far = [heightAt(x + 60, z), heightAt(x - 60, z), heightAt(x, z + 60), heightAt(x, z - 60)];
-    const cliff = Math.max((Math.max(...near) - h) / 28, (Math.max(...far) - h) / 60); // 見上げる崖の急さ
-    const slope = Math.hypot(near[0] - near[1], near[2] - near[3]) / 56;
+    return {
+      slope: Math.hypot(near[0] - near[1], near[2] - near[3]) / 56,
+      cliff: Math.max((Math.max(...near) - h) / 28, (Math.max(...far) - h) / 60),
+    };
+  };
+  // 岩が地面を覆う割合。着陸機が降りた平地で1〜7%、崖の下では落石が積もって20%を超える
+  const rockCover = (x: number, z: number): number => {
+    const { slope, cliff } = lie(x, z);
     const field = sstep(0.1, 0.9, patches(x, z, 260));
-    const cover = 0.022 + 0.055 * field + 0.2 * sstep(0.3, 0.8, cliff) + 0.07 * rubble(x, z);
+    const cover = 0.015 + 0.055 * field + 0.2 * sstep(0.3, 0.8, cliff) + 0.07 * rubble(x, z);
     return cover * (1 - sstep(0.6, 0.95, slope)); // 急な崖の面には積もらない
   };
 
@@ -94,12 +101,19 @@ function createMarsRocks(mars: MarsGround, rubble: (x: number, z: number) => num
     `,
   };
 
+  // 砂の尾根に埋もれる岩と、影が尾根に掛かる岩は置かない
+  const clear = (sand: ReturnType<SandIn>, x: number, z: number, d: number): boolean => {
+    const r = 0.5 * d;
+    const shade = r / toSun.y;
+    return Math.max(sand(x, z, r), sand(x - toSun.x * shade, z - toSun.z * shade, r)) <= 0.1 + 0.1 * d;
+  };
+
   const layer = (d0: number, d1: number, tile: number, cells: number, range: number, capacity: number, facets: number[], detail: number[], salt: number) =>
     createRocks(setting, {
       tile, range, capacity, facets, detail, salt, largest: d1,
       fill(x0, z0, rand, put) {
         const cell = tile / cells;
-        const sand = sandIn(x0, z0, tile);
+        const sand = sandIn(x0, z0, tile, d1);
         for (let j = 0; j < cells; j++) {
           for (let i = 0; i < cells; i++) {
             const k = rockCover(x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell);
@@ -114,23 +128,66 @@ function createMarsRocks(mars: MarsGround, rubble: (x: number, z: number) => num
               const x = x0 + (i + rand()) * cell;
               const z = z0 + (j + rand()) * cell;
               const random = rand();
-              // 砂の尾根に埋もれる岩と、影が尾根に掛かる岩は置かない
-              const r = 0.5 * d;
-              const shade = r / toSun.y;
-              if (Math.max(sand(x, z, r), sand(x - toSun.x * shade, z - toSun.z * shade, r)) > 0.1 + 0.1 * d) continue;
-              put(x - x0, z - z0, d, random);
+              if (clear(sand, x, z, d)) put(x - x0, z - z0, d, random);
             }
           }
         }
       },
     });
 
+  // 谷の壁から落ちた、ひときわ大きな岩。軌道からの画像では、崖の下の岩の多い所で、直径5m以上の岩が地面の0.1〜3%を覆い、
+  // 最大は20mほど
+  const fallen = createRocks(setting, {
+    tile: BOULDER_TILE, range: 2000, capacity: 500, facets: [6, 4, 2, 1], detail: [128, 384, 1024], salt: 5, largest: 20,
+    fill(x0, z0, rand, put) {
+      const index = Math.round((z0 + BOULDER_TILE / 2) / canyonSpacing);
+      const cell = 32;
+      const sand = sandIn(x0, z0, BOULDER_TILE, 20);
+      for (let dz = 0; dz < BOULDER_TILE; dz += cell) {
+        for (let dx = 0; dx < BOULDER_TILE; dx += cell) {
+          const [x, z] = [x0 + dx + cell / 2, z0 + dz + cell / 2];
+          if (Math.abs(z - canyonCenter(x, index)) > 230) continue;
+          const crowd = 0.0011 * sstep(0.3, 0.8, lie(x, z).cliff) * sstep(-0.3, 0.5, patches(x, z, 110));
+          for (let n = Math.floor(crowd * cell * cell + rand()); n > 0; n--) {
+            const [px, pz] = [dx + rand() * cell, dz + rand() * cell];
+            const d = 4 / (1 - rand() * (1 - 0.2 ** 4.5)) ** (1 / 4.5);
+            const random = rand();
+            const [ax, az] = [x0 + px, z0 + pz];
+            if (Math.hypot(heightAt(ax + 5, az) - heightAt(ax - 5, az), heightAt(ax, az + 5) - heightAt(ax, az - 5)) > 6) continue;
+            if (clear(sand, ax, az, d)) put(px, pz, d, random);
+          }
+        }
+      }
+    },
+  });
+
   return [
     layer(0.2, 0.4, 16, 2, 60, 14000, [1, 0], [32], 4),
     layer(0.4, 0.8, 16, 1, 130, 12000, [2, 1, 0], [16, 64], 1),
     layer(0.8, 1.7, 32, 1, 340, 12000, [3, 2, 0], [32, 128], 2),
-    layer(1.7, 4.0, 64, 2, 900, 6000, [4, 2, 1, 0], [64, 128, 320], 3), // 谷壁から落ちた岩は、軌道からの撮影で最大4mほど
+    layer(1.7, 4.0, 64, 2, 900, 6000, [4, 2, 1, 0], [64, 128, 320], 3),
+    fallen,
   ];
+}
+
+const BOULDER_TILE = 128;
+
+// 大きな岩を越えるために、地面をどれだけ持ち上げて扱うか
+function createObstacles(boulders: Scatter): (x: number, z: number) => number {
+  const reach = 24; // 最も大きな岩の端から、持ち上がり始める所まで
+  return (x, z) => {
+    let rise = 0;
+    for (let tz = Math.floor((z - reach) / BOULDER_TILE); tz * BOULDER_TILE < z + reach; tz++) {
+      for (let tx = Math.floor((x - reach) / BOULDER_TILE); tx * BOULDER_TILE < x + reach; tx++) {
+        const items = boulders.itemsIn(tx, tz);
+        for (let k = 0; k < items.length; k += 4) {
+          const rock = obstacleOf(items[k + 2], items[k + 3]);
+          if (rock) rise = Math.max(rise, riseOver(rock, Math.hypot(tx * BOULDER_TILE + items[k] - x, tz * BOULDER_TILE + items[k + 1] - z)));
+        }
+      }
+    }
+    return rise;
+  };
 }
 
 // 地面にかぶせて、縁を地面の色に溶け込ませる物。頂点側は cover(位置, 地面からの高さ) を、
@@ -196,9 +253,9 @@ function createRipples(mars: MarsGround, boxwork: (x: number, z: number) => numb
   const scatter = new Scatter(strips, 8, {
     tile, range: RIPPLE_RANGE, detail: [160, 640], capacity: 5000, bulk: 60, salt: 21,
     fill(x0, z0, rand, put) {
-      // 谷底: 約24mおきに、谷を横切って並べる
+      // 谷底: 15mおきに、谷を横切って並べる
       const index = Math.round((z0 + tile / 2) / canyonSpacing);
-      const step = 24;
+      const step = 15;
       for (let i = Math.ceil(x0 / step); i * step < x0 + tile; i++) {
         const x = i * step;
         const z = canyonCenter(x, index);
@@ -215,9 +272,9 @@ function createRipples(mars: MarsGround, boxwork: (x: number, z: number) => numb
         for (let s = from + rand() * 12; s < to - 18;) {
           const length = Math.min(38 + rand() * 62, to - s);
           const mid = s + length / 2;
-          const shift = (rand() - 0.5) * 9;
-          const height = 0.9 + 1.5 * rand();
-          put(x + ax * mid - az * shift - x0, z + az * mid + ax * shift - z0, length, rand(), ax, az, 9 + height * 2.2, height);
+          const shift = (rand() - 0.5) * 6;
+          const height = 0.7 + 1.1 * rand();
+          put(x + ax * mid - az * shift - x0, z + az * mid + ax * shift - z0, length, rand(), ax, az, 6.5 + height * 2, height);
           s += length * (0.86 + 0.2 * rand());
         }
       }
@@ -282,8 +339,8 @@ function createRipples(mars: MarsGround, boxwork: (x: number, z: number) => numb
         paint(sand, steep * across, smoothstep(0.02, 0.42, edge) * smoothstep(0.0, 0.5, vStrip.y));
       }
     `);
-  const sandIn: SandIn = (x0, z0, size) => {
-    const spare = 20; // 尾根の曲がりと幅の半分に、岩と影の広がりを足した余裕
+  const sandIn: SandIn = (x0, z0, size, largest) => {
+    const spare = 14 + 1.5 * largest; // 尾根の曲がりと幅の半分に、岩と影の広がりを足した余裕
     const reach = 50 + spare; // 最も長い尾根の半分に、余裕を足した長さ
     const near: number[] = [];
     for (let tz = Math.floor((z0 - reach) / tile); tz * tile < z0 + size + reach; tz++) {
@@ -321,11 +378,12 @@ function createRipples(mars: MarsGround, boxwork: (x: number, z: number) => numb
 
 // ---- 網目状の尾根(ボックスワーク) ----------------------------------------
 // 地下水が割れ目に残した鉱物が、周りの岩より硬かったために削り残された尾根。くぼみには暗い砂がたまる
-const BOX_PITCH = 21;      // 尾根から尾根まで。くぼみの幅は10〜20m、尾根の幅は5mほど
+const BOX_PITCH = 17;      // 尾根から尾根まで。くぼみの幅は12m、尾根の幅は5mほど
 const BOX_RANGE = 1300;
 const BOX_SPACING = 2800;  // 網目の一帯を探す間隔
 
 interface BoxField { x: number; z: number; radius: number; seed: number }
+type Boxwork = { meshes: THREE.Mesh[]; scatter: Scatter; at(x: number, z: number): number; fieldAt(x: number, z: number): BoxField | null };
 
 // 六角形の区画1つぶん。x=辺に沿う位置0..1, y=中心0..縁1, z=何番目の辺か
 function createCell(rings: number[], steps: number): THREE.BufferGeometry {
@@ -348,7 +406,7 @@ function createCell(rings: number[], steps: number): THREE.BufferGeometry {
   return shape;
 }
 
-function createBoxwork(mars: MarsGround): { meshes: THREE.Mesh[]; scatter: Scatter; at(x: number, z: number): number } {
+function createBoxwork(mars: MarsGround): Boxwork {
   const { heightAt, canyonCenter, canyonSpacing } = mars;
   // 広い区画ごとに、谷から離れた平らな所を1か所選ぶ
   const fields = new Map<string, BoxField | null>();
@@ -382,9 +440,9 @@ function createBoxwork(mars: MarsGround): { meshes: THREE.Mesh[]; scatter: Scatt
   const fieldAt = (x: number, z: number) => fieldIn(Math.floor(x / BOX_SPACING), Math.floor(z / BOX_SPACING));
 
   const tile = 168;
-  const cells = [createCell([0, 0.42, 0.62, 0.74, 0.86, 1], 4), createCell([0, 0.62, 0.81, 1], 2), createCell([0, 0.66, 1], 1)];
+  const cells = [createCell([0, 0.45, 0.7, 0.8, 0.9, 1], 3), createCell([0, 0.7, 0.85, 1], 2), createCell([0, 0.73, 1], 1)];
   const scatter = new Scatter(cells, 8, {
-    tile, range: BOX_RANGE, detail: [168, 504], capacity: 3000, bulk: BOX_PITCH, salt: 31,
+    tile, range: BOX_RANGE, detail: [168, 504], capacity: 6500, bulk: BOX_PITCH, salt: 31, // 最も広い一帯4つぶんの数
     fill(x0, z0, _rand, put) {
       // 一帯は区画の境から離れているので、タイルの四隅が入る区画だけを調べれば足りる
       const near = new Set([fieldAt(x0, z0), fieldAt(x0 + tile, z0), fieldAt(x0, z0 + tile), fieldAt(x0 + tile, z0 + tile)]);
@@ -438,7 +496,7 @@ function createBoxwork(mars: MarsGround): { meshes: THREE.Mesh[]; scatter: Scatt
 
         // 尾根の高さは角ごとに違い、所々で崩れて途切れる
         float worn = smoothstep(0.45, 0.95, hash(idA + idB, 3.0));
-        float crest = mix(0.6 + hash(idA, 4.0), 0.6 + hash(idB, 4.0), position.x) * (1.0 - 3.4 * position.x * (1.0 - position.x) * worn);
+        float crest = mix(0.4 + 0.9 * hash(idA, 4.0), 0.4 + 0.9 * hash(idB, 4.0), position.x) * (1.0 - 3.4 * position.x * (1.0 - position.x) * worn);
 
         vec2 fromField = detail.xy + inner;
         float wobble = 1.0 + 0.16 * sin(atan(fromField.y, fromField.x) * 3.0 + detail.w * 6.0);
@@ -469,13 +527,14 @@ function createBoxwork(mars: MarsGround): { meshes: THREE.Mesh[]; scatter: Scatt
     `, /* glsl */ `
       // 尾根の断面。x は区画の中心0..尾根の中央1
       float ridge(float x) {
-        float t = clamp((x - 0.62) / 0.38, 0.0, 1.0);
+        float t = clamp((x - 0.70) / 0.30, 0.0, 1.0);
         return t * t * (3.0 - 2.0 * t);
       }
     `);
   return {
     meshes,
     scatter,
+    fieldAt,
     // その場所が網目の一帯の中なら1、外なら0
     at(x, z) {
       const f = fieldAt(x, z);
@@ -484,11 +543,19 @@ function createBoxwork(mars: MarsGround): { meshes: THREE.Mesh[]; scatter: Scatt
   };
 }
 
-export function createMarsObjects(mars: MarsGround): { group: THREE.Group; follow(position: THREE.Vector3, view: ViewWedge, lite: boolean): void } {
+export interface MarsObjects {
+  group: THREE.Group;
+  follow(position: THREE.Vector3, view: ViewWedge, lite: boolean): void;
+  riseAt(x: number, z: number): number; // 機体より高い岩の上を越えるために、地面をどれだけ持ち上げて扱うか
+  boxwork: { x: number; z: number };    // 降り立つ所に近い、網目状の尾根の一帯の中心
+}
+
+export function createMarsObjects(mars: MarsGround): MarsObjects {
   const group = new THREE.Group();
   const boxwork = createBoxwork(mars);
   const ripples = createRipples(mars, boxwork.at);
-  const rocks = gatherRocks(createMarsRocks(mars, boxwork.at, ripples.sandIn), 2);
+  const layers = createMarsRocks(mars, boxwork.at, ripples.sandIn);
+  const rocks = gatherRocks(layers, 2);
   const devils = createDustDevils(mars);
   group.add(...ripples.meshes, ...boxwork.meshes, rocks.group, devils.group);
   return {
@@ -498,5 +565,7 @@ export function createMarsObjects(mars: MarsGround): { group: THREE.Group; follo
       rocks.follow(position, view, lite);
       devils.follow(position);
     },
+    riseAt: createObstacles(layers[layers.length - 1].scatter),
+    boxwork: boxwork.fieldAt(0, 0)!,
   };
 }

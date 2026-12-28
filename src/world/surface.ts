@@ -1,4 +1,4 @@
-import type * as THREE from 'three';
+import * as THREE from 'three';
 
 export interface Pose {
   pos: THREE.Vector3;
@@ -10,6 +10,12 @@ export interface Landmark {
   name: string;
   pos: THREE.Vector3;
   from: THREE.Vector3;
+}
+
+// 地面の上の見どころ。(dx, dz) は、そこから見渡せる場所までの隔たりで、up はその場所の、地面からの高さ
+export function landmarkOn(heightAt: (x: number, z: number) => number, name: string, { x, z }: { x: number; z: number }, dx: number, dz: number, up: number): Landmark {
+  const point = (px: number, pz: number, h: number) => new THREE.Vector3(px, heightAt(px, pz) + h, pz);
+  return { name, pos: point(x, z, 0), from: point(x + dx, z + dz, up) };
 }
 
 // 降下して自由に飛べる地表。操縦側は地形の中身を知らず、この形だけに依存する。
