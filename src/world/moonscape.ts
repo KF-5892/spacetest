@@ -113,6 +113,7 @@ export interface MoonTerrain extends MoonRocks {
   size: number;
   height: Float32Array<ArrayBuffer>;
   texels: Uint8Array<ArrayBuffer>; // RG=勾配(dx, dz), B=日照率, A=反射率
+  pits: Uint8Array<ArrayBuffer>; // 小クレーターの画像。正方形の RGBA。RG=傾き(±1), B=明るさの増減(±0.1)
 }
 
 // 8bitに丸めると、低い太陽の下では平地に明暗の段差が出る。丸める前に1段分のむらを混ぜて散らす
@@ -136,6 +137,44 @@ function pack(f: Heightfield, albedo: Float32Array, rand: () => number): Uint8Ar
     }
   }
   return new Uint8Array(out.buffer);
+}
+
+// 地形の格子(4m)より細かい小クレーター。画素ごとに計算すると重いので、端と端がつながる1枚の画像に焼いておく
+function bakePits(): Uint8Array<ArrayBuffer> {
+  const n = 1024;
+  const cells = 16; // 1ますに1つずつ
+  const cell = n / cells;
+  const rand = seededRandom(99);
+  const sum = new Float32Array(n * n * 3);
+  for (let k = 0; k < cells * cells; k++) {
+    const cx = ((k % cells) + 0.1 + 0.8 * rand()) * cell;
+    const cz = (Math.floor(k / cells) + 0.1 + 0.8 * rand()) * cell;
+    const radius = (0.05 + 0.3 * rand() ** 3) * cell;
+    const age = rand(); // 0=新しく鋭い, 1=崩れて浅い
+    const worn = sstep(0, 0.6, age);
+    const reach = 1.7 * radius;
+    for (let j = Math.floor(cz - reach); j <= cz + reach; j++) {
+      for (let i = Math.floor(cx - reach); i <= cx + reach; i++) {
+        const [dx, dz] = [i + 0.5 - cx, j + 0.5 - cz];
+        const away = Math.hypot(dx, dz);
+        const t = away / radius;
+        if (t >= 1.7) continue;
+        const s = (1.7 - t) / 0.7;
+        const sharp = t < 1 ? 0.62 * t : -0.26 * s * s;
+        const soft = 0.34 * Math.sin(Math.min(t * 0.6, 1) * Math.PI);
+        const slope = (sharp + (soft - sharp) * worn) / (away + 1e-4);
+        const o = ((j & (n - 1)) * n + (i & (n - 1))) * 3;
+        sum[o] += dx * slope;
+        sum[o + 1] += dz * slope;
+        sum[o + 2] += (1 - age) * (t < 1 ? -0.3 : 0.5 * s);
+      }
+    }
+  }
+  const texels = new Uint8Array(n * n * 4);
+  for (let k = 0; k < n * n; k++) {
+    for (let c = 0; c < 3; c++) texels[k * 4 + c] = Math.min(255, Math.max(0, sum[k * 3 + c] * 127.5 + 128));
+  }
+  return texels;
 }
 
 export function buildMoonTerrain(): MoonTerrain {
@@ -214,6 +253,7 @@ export function buildMoonTerrain(): MoonTerrain {
     size: SIZE,
     height: h,
     texels: pack(f, albedo, rand),
+    pits: bakePits(),
     ...scatterBoulders(f, craters, LANDMARK, highland, rilleCenter),
   };
 }

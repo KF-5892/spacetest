@@ -7,7 +7,7 @@ import { createShaft } from './moonshaft';
 import { NOISE_GLSL } from './noise';
 import { COVER_ORDER, createRocks, gatherRocks, rockBulk } from './rocks';
 import type { RockLayer, RockSetting } from './rocks';
-import { ViewWedge } from './scatter';
+import type { ViewWedge } from './scatter';
 
 // ============================================================
 // 月の地面にある物。根拠は docs/03_surface-objects.md
@@ -20,13 +20,14 @@ export interface MoonGround {
   toSun: THREE.Vector3;
   uniforms: Record<string, THREE.IUniform>;
   ground: string; // 頂点シェーダ: drawnGroundGlsl()
+  near: number;   // nearReach()
   light: string;  // 画素シェーダ: vec3 moonLight(vec3 N, vec3 V, float sunlit)
   color: string;  // 画素シェーダ: vec3 groundColor(vec2 at, vec3 V, float open, bool pitted)
 }
 
 export interface MoonObjects {
   group: THREE.Group;
-  follow(camera: THREE.PerspectiveCamera, lite: boolean): void;
+  follow(position: THREE.Vector3, view: ViewWedge, lite: boolean): void;
   heightAt(x: number, z: number): number; // 地面に、機体より高い岩と縦孔を合わせた高さ
   keepOffWalls(pos: THREE.Vector3): void; // 縦孔の中では、壁の手前まで押し戻す
 }
@@ -43,6 +44,7 @@ function createMoonRocks(moon: MoonGround): RockLayer[] {
   const setting: RockSetting = {
     uniforms: moon.uniforms,
     toSun: moon.toSun,
+    near: moon.near,
     ground: /* glsl */ `
       ${moon.ground}
       uniform sampler2D uRelief;
@@ -112,7 +114,8 @@ function createMoonRocks(moon: MoonGround): RockLayer[] {
         const patch = 16; // 込み具合を調べる細かさ
         for (let z = 0; z < tile; z += patch) {
           for (let x = 0; x < tile; x += patch) {
-            const density = crowd.at(x0 + x + patch / 2, z0 + z + patch / 2) + 0.00007;
+            // 岩だらけの所では、細かな岩が多くなりすぎて重くなるので頭打ちにする
+            const density = Math.min(crowd.at(x0 + x + patch / 2, z0 + z + patch / 2), 0.012) + 0.00007;
             for (let n = Math.floor(density * patch * patch * (most - least) + rand()); n > 0; n--) {
               const px = x + rand() * patch;
               const pz = z + rand() * patch;
@@ -125,12 +128,12 @@ function createMoonRocks(moon: MoonGround): RockLayer[] {
     });
 
   return [
-    strewn(0.25, 0.5, 16, 60, 24000, [1, 0], [48], 11),
-    strewn(0.5, 1, 32, 150, 24000, [2, 1, 0], [32, 96], 12),
-    strewn(1, 2, 32, 400, 24000, [3, 2, 1, 0], [64, 96, 160], 13),
-    listed(2, 4, 64, 900, 9000, [4, 2, 1, 0], [64, 192, 320]),
-    listed(4, 8, 128, 2000, 5000, [6, 3, 1, 0], [128, 384, 640]),
-    listed(8, 25, 256, 4000, 2000, [10, 4, 2, 1], [256, 768, 1280]),
+    strewn(0.25, 0.5, 16, 60, 24000, [1, 0], [32], 11),
+    strewn(0.5, 1, 16, 150, 24000, [2, 1, 0], [16, 96], 12),
+    strewn(1, 2, 32, 400, 24000, [3, 2, 1, 0], [32, 64, 160], 13),
+    listed(2, 4, 64, 900, 9000, [3, 2, 1, 0], [64, 128, 320]),
+    listed(4, 8, 128, 2000, 5000, [5, 3, 1, 0], [128, 256, 640]),
+    listed(8, 25, 256, 4000, 2000, [8, 4, 2, 1], [256, 768, 1280]),
   ];
 }
 
@@ -296,16 +299,13 @@ export function createMoonObjects(moon: MoonGround): MoonObjects {
   group.add(rocks.group, createTracks(moon), shaft.group);
   const obstacleAt = createObstacles(moon);
   const rim = field.at(PIT.x, PIT.z); // 垂直な穴の縁の高さ
-  const view = new ViewWedge();
 
   return {
     group,
-    follow(camera, lite) {
-      const { position } = camera;
-      view.update(camera);
+    follow(position, view, lite) {
       rocks.follow(position, view, lite);
       const [x, z] = fromPit(position.x, position.z, field.size);
-      shaft.follow(-x, -z, rim);
+      shaft.follow(-x, -z, rim, position.y);
     },
     heightAt(x, z) {
       const [dx, dz] = fromPit(x, z, field.size);

@@ -1,3 +1,6 @@
+import * as THREE from 'three';
+import { periodicNoise, seededRandom } from './heightfield';
+
 // GLSL simplex noise (Ashima Arts / Stefan Gustavson, MIT) + fbm。
 // 各プロシージャルシェーダの先頭に連結して使う。
 export const NOISE_GLSL = /* glsl */ `
@@ -59,4 +62,42 @@ float fbm(vec3 p){
   }
   return f;
 }
+`;
+
+// 上の式は1画素に何度も呼ぶと重い。自由に飛ぶ地表では、端と端がつながる1枚の画像に焼いたものを使う。
+// 成分ごとに別の乱数で、大きさと細かさは fbm() を3段で打ち切ったものとほぼ同じ
+const BAKED_SIZE = 512;
+const BAKED_UNITS = 32; // 画像1枚に入る、いちばん大きな模様の数
+const BAKED_RANGE = 0.7; // 値の範囲(±)
+
+let baked: THREE.DataTexture | null = null;
+
+export function bakedNoise(): THREE.DataTexture {
+  if (baked) return baked;
+  const n = BAKED_SIZE;
+  const rand = seededRandom(31);
+  const layer = new Float32Array(n * n);
+  const texels = new Uint8Array(n * n * 4);
+  for (let c = 0; c < 4; c++) {
+    const sum = new Float32Array(n * n);
+    for (let octave = 0; octave < 3; octave++) {
+      periodicNoise(n, 3.5 * BAKED_UNITS * 2 ** octave, rand, layer);
+      const amount = 0.28 * 0.5 ** octave;
+      for (let k = 0; k < sum.length; k++) sum[k] += amount * layer[k];
+    }
+    for (let k = 0; k < sum.length; k++) texels[k * 4 + c] = Math.min(255, Math.max(0, (sum[k] / BAKED_RANGE) * 127.5 + 128));
+  }
+  baked = new THREE.DataTexture(texels, n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
+  baked.wrapS = baked.wrapT = THREE.RepeatWrapping;
+  baked.magFilter = THREE.LinearFilter;
+  baked.minFilter = THREE.LinearMipmapLinearFilter;
+  baked.generateMipmaps = true;
+  baked.needsUpdate = true;
+  return baked;
+}
+
+export const BAKED_NOISE_GLSL = /* glsl */ `
+uniform sampler2D uNoise;
+// p の1単位が、いちばん大きな模様1つぶん
+vec4 noises(vec2 p) { return (texture2D(uNoise, p / ${BAKED_UNITS.toFixed(1)}) * 2.0 - 1.0) * ${BAKED_RANGE.toFixed(1)}; }
 `;

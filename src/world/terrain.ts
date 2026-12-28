@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { HeightWindow } from './heightwindow';
 import { createMarsObjects } from './marsobjects';
-import { createNestedGrid, drawnGroundGlsl, MORPH_GLSL } from './nestedgrid';
-import { NOISE_GLSL } from './noise';
+import { createNestedGrid, drawnGroundGlsl, MORPH_GLSL, nearReach } from './nestedgrid';
+import { BAKED_NOISE_GLSL, bakedNoise, NOISE_GLSL } from './noise';
 import type { SharedUniforms } from './planets';
+import { ViewWedge } from './scatter';
 import type { Surface } from './surface';
 
 // ============================================================
@@ -160,8 +161,11 @@ int level;
 float gridSpacing() { return uCell * float(1 << level); }
 vec2 gridOrigin() { return uPlacement[level].xy; }
 float gridHeight(ivec2 g) {
-  int n = textureSize(uHeights, 0).x;
-  return texelFetch(uHeights, ivec3((g + ivec2(uPlacement[level].zw) + n) % n, level), 0).r;
+  // 輪のように使う配列なので、はみ出した番号は反対の端へ折り返す。余りを求める命令は遅いので使わない
+  const int n = ${WINDOW};
+  ivec2 i = g + ivec2(uPlacement[level].zw);
+  i += n * (ivec2(lessThan(i, ivec2(0))) - ivec2(greaterThanEqual(i, ivec2(n))));
+  return texelFetch(uHeights, ivec3(i, level), 0).r;
 }
 ${MORPH_GLSL}
 `;
@@ -177,32 +181,51 @@ vec3 sunlight(float diff) {
 vec3 hazed(vec3 col, vec3 ray) {
   float dist = length(ray);
   float fog = 1.0 - exp(-dist * uFogDensity);
+  vec3 haze = uHorizon;
   // 霞が一色だと、太陽のまわりの明るい空を背に、大地の果てが暗い線になって見える
-  vec3 haze = mix(uHorizon, skyColor(ray / dist), uSkyHaze * smoothstep(0.90, 0.99, fog));
+  if (uSkyHaze > 0.0 && fog > 0.90) haze = mix(haze, skyColor(ray / dist), uSkyHaze * smoothstep(0.90, 0.99, fog));
   return mix(col, haze, fog);
 }
 `;
 
-// 地面の色。これも地面と、その上に落ちる影で共有する。先に NOISE_GLSL を置いておくこと
+// 地面の色。斜面(峡谷の壁)は地層の縞、平地は砂。ノイズは重いので、見える方だけ計算する。
+// 先に、むらを決める float strata(vec3 at) と float dunes(vec2 at) を定義しておくこと(-1..1 ほどの値)
 const COLOR_GLSL = /* glsl */ `
 vec3 groundColor(vec3 at, float slope) {
-  // 斜面(峡谷の壁)は地層の縞、平地は砂。ノイズは重いので、見える方だけ計算する
   float rock = smoothstep(0.22, 0.55, slope);
   vec3 col = vec3(0.0);
   if (rock > 0.0) {
-    float band = sin(at.y * 0.35 + fbm(at * 0.02) * 2.5) * 0.5 + 0.5;
+    float band = sin(at.y * 0.35 + strata(at) * 2.5) * 0.5 + 0.5;
     col += rock * mix(vec3(0.42, 0.18, 0.10), vec3(0.72, 0.42, 0.24), band);
   }
   if (rock < 1.0) {
-    float dust = fbm(vec3(at.x * 0.012, 0.0, at.z * 0.012)) * 0.5 + 0.5;
+    float dust = dunes(at.xz) * 0.5 + 0.5;
     col += (1.0 - rock) * mix(vec3(0.55, 0.28, 0.16), vec3(0.80, 0.55, 0.36), dust);
   }
   return col;
 }
 `;
 
+// ツアーの地面。景色を変えないよう、元の式のまま計算する
+const TOUR_GLSL = /* glsl */ `
+${NOISE_GLSL}
+float strata(vec3 at) { return fbm(at * 0.02); }
+float dunes(vec2 at) { return fbm(vec3(at.x * 0.012, 0.0, at.y * 0.012)); }
+${COLOR_GLSL}
+vec3 surfaceColor(inout vec3 N) { return groundColor(vWorldPos, 1.0 - N.y); }
+`;
+
+// 自由に飛ぶときの地面。ノイズは焼いた画像から読む。地面と、その上に落ちる影で共有する
+const FREE_COLOR_GLSL = /* glsl */ `
+${BAKED_NOISE_GLSL}
+float strata(vec3 at) { return noises(at.xz * 0.02 + at.y * vec2(0.013, 0.009)).r; }
+float dunes(vec2 at) { return noises(at * 0.012).r; }
+${COLOR_GLSL}
+`;
+
 // 低く飛んだときに見える、砂の細かな起伏と小石。1個ずつ形を持つ岩(20cm以上)より小さなものを受け持つ
-const PEBBLE_GLSL = /* glsl */ `
+const FREE_GLSL = /* glsl */ `
+${FREE_COLOR_GLSL}
 vec3 hash3(ivec2 cell, uint salt) {
   uvec3 v = uvec3(uvec2(cell), salt) * 1664525u + 1013904223u;
   v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
@@ -236,29 +259,31 @@ void addPebbles(inout vec3 col, inout vec3 N, float cell, float angle, uint salt
   }
 }
 
-void addNearDetail(inout vec3 col, inout vec3 N, float slope) {
-  vec3 px = dFdx(vWorldPos);
-  vec3 py = dFdy(vWorldPos);
-  float pixel = sqrt(length(px) * length(py));
-  vec2 at = vWorldPos.xz;
+vec3 surfaceColor(inout vec3 N) {
+  float slope = 1.0 - N.y;
+  vec3 col = groundColor(vWorldPos, slope);
+  float pixel = sqrt(length(dFdx(vWorldPos)) * length(dFdy(vWorldPos)));
   float soft = 1.0 - smoothstep(0.25, 1.4, pixel);
-  if (soft <= 0.0) return;
+  if (soft <= 0.0) return col;
   // 風がならした砂の、1〜10mほどの起伏
-  float broad = snoise(vec3(at * 0.11, 2.0));
-  vec2 bump = vec2(snoise(vec3(at * 0.23, 7.0)), snoise(vec3(at * 0.23, 13.0))) * 0.10;
+  vec2 at = vWorldPos.xz;
+  vec4 wave = noises(at * 0.13);
+  float broad = 1.7 * wave.r;
+  vec2 bump = 0.17 * wave.gb;
   float fine = 1.0 - smoothstep(0.06, 0.35, pixel);
-  if (fine > 0.0) bump += vec2(snoise(vec3(at * 1.3, 21.0)), snoise(vec3(at * 1.3, 29.0))) * 0.07 * fine;
+  if (fine > 0.0) bump += 0.12 * fine * noises(at * 1.1).gb;
   N = normalize(N + vec3(bump.x, 0.0, bump.y) * soft);
   col *= 1.0 + 0.10 * broad * soft;
   // 砂に埋もれた所と、砂が吹き払われて小石が残った所
   float bare = (0.2 + 0.7 * smoothstep(-0.35, 0.6, broad)) * (1.0 - smoothstep(0.03, 0.12, slope));
   addPebbles(col, N, 0.75, 0.5, 1u, bare, pixel);
   addPebbles(col, N, 0.38, -0.9, 2u, bare, pixel);
+  return col;
 }
 `;
 
-function createTerrainMesh(uniforms: Record<string, THREE.IUniform>): THREE.Mesh {
-  const mat = new THREE.ShaderMaterial({
+function createTerrainMaterial(uniforms: Record<string, THREE.IUniform>, color: string): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
     uniforms,
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
@@ -285,24 +310,15 @@ function createTerrainMesh(uniforms: Record<string, THREE.IUniform>): THREE.Mesh
     fragmentShader: /* glsl */ `
       varying vec3 vWorldPos;
       varying vec3 vNormalW;
-      uniform float uNearDetail;
       ${LIGHT_GLSL}
-      ${NOISE_GLSL}
-      ${COLOR_GLSL}
-      ${PEBBLE_GLSL}
+      ${color}
       void main() {
         vec3 N = normalize(vNormalW);
-        float slope = 1.0 - N.y;
-        vec3 col = groundColor(vWorldPos, slope);
-        if (uNearDetail > 0.0) addNearDetail(col, N, slope);
-        col *= sunlight(max(dot(N, uLightDir), 0.0));
+        vec3 col = surfaceColor(N) * sunlight(max(dot(N, uLightDir), 0.0));
         gl_FragColor = vec4(hazed(col, vWorldPos - cameraPosition), 1.0);
       }
     `,
   });
-  const mesh = new THREE.Mesh(createNestedGrid(LEVELS, HALF), mat);
-  mesh.frustumCulled = false; // 頂点はシェーダで動かすので、元の位置による判定は使えない
-  return mesh;
 }
 
 function createSkyDome(): THREE.Mesh {
@@ -371,7 +387,6 @@ export function createMarsSurface(shared: SharedUniforms): Surface {
   const skyDome = createSkyDome();
   const heights = new HeightWindow(terrainHeight, CELL, LEVELS, WINDOW);
   const skyHaze = { value: 0 };
-  const nearDetail = { value: 0 };
   const uniforms = {
     ...SKY_UNIFORMS,
     uHeights: { value: heights.texture },
@@ -379,7 +394,7 @@ export function createMarsSurface(shared: SharedUniforms): Surface {
     uCell: { value: CELL },
     uFogDensity: { value: 0.00085 },
     uSkyHaze: skyHaze,
-    uNearDetail: nearDetail,
+    uNoise: { value: bakedNoise() },
   };
   const objects = createMarsObjects({
     heightAt: terrainHeight,
@@ -389,13 +404,20 @@ export function createMarsSurface(shared: SharedUniforms): Surface {
     time: shared.uTime,
     uniforms,
     ground: GRID_GLSL + drawnGroundGlsl(LEVELS, HALF),
+    near: nearReach(HALF, CELL),
     light: LIGHT_GLSL,
-    color: COLOR_GLSL,
+    color: FREE_COLOR_GLSL,
   });
   group.add(skyDome);
-  group.add(createTerrainMesh(uniforms));
+  const grid = createNestedGrid(LEVELS, HALF);
+  const tourGround = [createTerrainMaterial(uniforms, TOUR_GLSL)];
+  const freeGround = [createTerrainMaterial(uniforms, FREE_GLSL)];
+  const ground = new THREE.Mesh(grid.geometry, tourGround);
+  ground.frustumCulled = false; // 頂点はシェーダで動かすので、元の位置による判定は使えない
+  group.add(ground);
   group.add(createDustDeck());
   group.add(objects.group);
+  const view = new ViewWedge();
   return {
     kind: 'mars',
     label: '火星地表',
@@ -415,12 +437,16 @@ export function createMarsSurface(shared: SharedUniforms): Surface {
       };
     },
     follow(camera, touring, lite) {
-      skyDome.position.copy(camera.position);
-      heights.follow(camera.position.x, camera.position.z);
+      const { position } = camera;
+      skyDome.position.copy(position);
+      heights.follow(position.x, position.z);
+      view.update(camera);
+      grid.aim(view);
       // ツアーの景色は元のまま変えない
-      skyHaze.value = nearDetail.value = touring ? 0 : 1;
+      ground.material = touring ? tourGround : freeGround;
+      skyHaze.value = touring ? 0 : 1;
       objects.group.visible = !touring;
-      if (!touring) objects.follow(camera, lite);
+      if (!touring) objects.follow(position, view, lite);
     },
   };
 }

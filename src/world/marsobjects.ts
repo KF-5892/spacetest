@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { createDustDevils } from './dustdevils';
 import { seededRandom } from './heightfield';
-import { NOISE_GLSL } from './noise';
 import { COVER_ORDER, createRocks, gatherRocks, NUDGE } from './rocks';
 import type { RockLayer, RockSetting } from './rocks';
-import { Scatter, ViewWedge } from './scatter';
+import { Scatter } from './scatter';
+import type { ViewWedge } from './scatter';
 
 // ============================================================
 // 火星の地面にある物(自由飛行だけで表示する)。根拠は docs/03_surface-objects.md
@@ -19,8 +19,9 @@ export interface MarsGround {
   time: THREE.IUniform<number>;
   uniforms: Record<string, THREE.IUniform>;
   ground: string; // 頂点シェーダ: drawnGroundGlsl()
+  near: number;   // nearReach()
   light: string;  // 画素シェーダ: vec3 sunlight(float diff), vec3 hazed(vec3 col, vec3 ray)
-  color: string;  // 画素シェーダ: vec3 groundColor(vec3 at, float slope)
+  color: string;  // 画素シェーダ: vec3 groundColor(vec3 at, float slope)。noises() も使えるようになる
 }
 
 function sstep(edge0: number, edge1: number, v: number): number {
@@ -64,6 +65,7 @@ function createMarsRocks(mars: MarsGround, rubble: (x: number, z: number) => num
   const setting: RockSetting = {
     uniforms: mars.uniforms,
     toSun: mars.toSun,
+    near: mars.near,
     ground: /* glsl */ `
       ${mars.ground}
       vec2 rockSite(vec2 p) { return vec2(0.0); }
@@ -84,7 +86,6 @@ function createMarsRocks(mars: MarsGround, rubble: (x: number, z: number) => num
     `,
     shade: /* glsl */ `
       ${mars.light}
-      ${NOISE_GLSL}
       ${mars.color}
       vec3 shadedGround() {
         float slope = 1.0 - inversesqrt(1.0 + dot(vSlope, vSlope));
@@ -125,10 +126,10 @@ function createMarsRocks(mars: MarsGround, rubble: (x: number, z: number) => num
     });
 
   return [
-    layer(0.2, 0.4, 16, 2, 60, 14000, [1, 0], [48], 4),
-    layer(0.4, 0.8, 32, 2, 130, 12000, [2, 1, 0], [32, 64], 1),
-    layer(0.8, 1.7, 64, 2, 340, 12000, [3, 2, 0], [64, 128], 2),
-    layer(1.7, 4.0, 64, 2, 900, 6000, [5, 3, 1, 0], [64, 192, 320], 3), // 谷壁から落ちた岩は、軌道からの撮影で最大4mほど
+    layer(0.2, 0.4, 16, 2, 60, 14000, [1, 0], [32], 4),
+    layer(0.4, 0.8, 16, 1, 130, 12000, [2, 1, 0], [16, 64], 1),
+    layer(0.8, 1.7, 32, 1, 340, 12000, [3, 2, 0], [32, 128], 2),
+    layer(1.7, 4.0, 64, 2, 900, 6000, [4, 2, 1, 0], [64, 128, 320], 3), // 谷壁から落ちた岩は、軌道からの撮影で最大4mほど
   ];
 }
 
@@ -154,8 +155,8 @@ function createCover(scatter: Scatter, mars: MarsGround, vertex: string, fragmen
     fragmentShader: /* glsl */ `
       varying vec3 vRel;
       varying vec2 vSlope;
-      ${NOISE_GLSL}
       ${mars.light}
+      ${mars.color}
       ${shared}
       void paint(vec3 col, vec2 slope, float amount) {
         vec2 s = vSlope + slope;
@@ -184,7 +185,7 @@ const RIPPLE_RANGE = 1700;
 
 function createRipples(mars: MarsGround, boxwork: (x: number, z: number) => number): { meshes: THREE.Mesh[]; scatter: Scatter; sandIn: SandIn } {
   const { heightAt, canyonCenter, canyonSpacing } = mars;
-  const strips = [[28, 10], [14, 4]].map(([along, across]) => new THREE.PlaneGeometry(2, 2, along, across).rotateX(-Math.PI / 2));
+  const strips = [[28, 10], [14, 4], [6, 2]].map(([along, across]) => new THREE.PlaneGeometry(2, 2, along, across).rotateX(-Math.PI / 2));
   // 谷の軸を横切る向き(cos, sin)
   const acrossCanyon = (x: number, index: number): [number, number] => {
     const slope = (canyonCenter(x + 5, index) - canyonCenter(x - 5, index)) / 10;
@@ -193,7 +194,7 @@ function createRipples(mars: MarsGround, boxwork: (x: number, z: number) => numb
   };
   const tile = 160;
   const scatter = new Scatter(strips, 8, {
-    tile, range: RIPPLE_RANGE, detail: [160], capacity: 5000, bulk: 60, salt: 21,
+    tile, range: RIPPLE_RANGE, detail: [160, 640], capacity: 5000, bulk: 60, salt: 21,
     fill(x0, z0, rand, put) {
       // 谷底: 約24mおきに、谷を横切って並べる
       const index = Math.round((z0 + tile / 2) / canyonSpacing);
@@ -276,7 +277,7 @@ function createRipples(mars: MarsGround, boxwork: (x: number, z: number) => numb
         // 斜面には、さらに細かな風紋が刻まれる
         vec2 at = vRel.xz + cameraPosition.xz;
         float fine = 1.0 - smoothstep(0.12, 0.5, max(length(dFdx(vRel)), length(dFdy(vRel))));
-        if (fine > 0.0) steep += 0.12 * fine * sin(dot(at, across) * 7.0 + 1.6 * snoise(vec3(at * 0.35, 1.0)));
+        if (fine > 0.0) steep += 0.12 * fine * sin(dot(at, across) * 7.0 + 2.8 * noises(at * 0.3).r);
         vec3 sand = mix(vec3(0.76, 0.52, 0.35), vec3(0.93, 0.69, 0.48), smoothstep(0.25, 1.0, edge));
         paint(sand, steep * across, smoothstep(0.02, 0.42, edge) * smoothstep(0.0, 0.5, vStrip.y));
       }
@@ -381,9 +382,9 @@ function createBoxwork(mars: MarsGround): { meshes: THREE.Mesh[]; scatter: Scatt
   const fieldAt = (x: number, z: number) => fieldIn(Math.floor(x / BOX_SPACING), Math.floor(z / BOX_SPACING));
 
   const tile = 168;
-  const cells = [createCell([0, 0.42, 0.62, 0.74, 0.86, 1], 4), createCell([0, 0.62, 0.81, 1], 2)];
+  const cells = [createCell([0, 0.42, 0.62, 0.74, 0.86, 1], 4), createCell([0, 0.62, 0.81, 1], 2), createCell([0, 0.66, 1], 1)];
   const scatter = new Scatter(cells, 8, {
-    tile, range: BOX_RANGE, detail: [168], capacity: 3000, bulk: BOX_PITCH, salt: 31,
+    tile, range: BOX_RANGE, detail: [168, 504], capacity: 3000, bulk: BOX_PITCH, salt: 31,
     fill(x0, z0, _rand, put) {
       // 一帯は区画の境から離れているので、タイルの四隅が入る区画だけを調べれば足りる
       const near = new Set([fieldAt(x0, z0), fieldAt(x0 + tile, z0), fieldAt(x0, z0 + tile), fieldAt(x0 + tile, z0 + tile)]);
@@ -452,18 +453,18 @@ function createBoxwork(mars: MarsGround): { meshes: THREE.Mesh[]; scatter: Scatt
       void main() {
         vec2 at = vRel.xz + cameraPosition.xz;
         float fine = 1.0 - smoothstep(0.25, 1.1, max(length(dFdx(vRel)), length(dFdy(vRel))));
-        float lumps = snoise(vec3(at * 0.16, 5.0)); // 尾根の幅と崩れ方のむら
-        float grain = fine > 0.0 ? snoise(vec3(at * 1.1, 3.0)) * fine : 0.0;
+        float lumps = 1.7 * noises(at * 0.14).r; // 尾根の幅と崩れ方のむら
+        vec3 rough = fine > 0.0 ? 1.7 * fine * noises(at * 0.85).rgb : vec3(0.0);
+        float grain = rough.r;
         float x = clamp(vCell.x + 0.05 * lumps + 0.018 * grain, 0.0, 1.0);
         // 丸みのある尾根の断面。頂点の粗さが見えないよう、傾きは画素ごとに求める
         float steep = (ridge(x + 0.01) - ridge(x - 0.01)) / 0.02 * vCell.y / vEdge.z;
-        vec2 bump = fine > 0.0 ? 0.16 * fine * vec2(snoise(vec3(at * 0.8, 11.0)), snoise(vec3(at * 0.8, 17.0))) : vec2(0.0);
         float rock = smoothstep(0.12, 0.6, ridge(x) * min(vCell.y * 1.6, 1.0));
         vec3 sand = mix(vec3(0.37, 0.215, 0.145), vec3(0.47, 0.28, 0.185), 0.5 + 0.5 * lumps);
         vec3 bedrock = mix(vec3(0.60, 0.37, 0.24), vec3(0.79, 0.54, 0.37), 0.5 + 0.32 * lumps + 0.3 * grain);
         // 尾根の中央には、割れ目だった所が暗い筋になって残る
         bedrock *= 1.0 - 0.3 * smoothstep(0.975, 0.998, x + 0.014 * grain) * fine;
-        paint(mix(sand, bedrock, rock), vEdge.xy * steep + bump * (0.25 + rock), smoothstep(0.0, 0.45, vCell.z) * mix(0.82, 1.0, rock));
+        paint(mix(sand, bedrock, rock), vEdge.xy * steep + 0.16 * rough.gb * (0.25 + rock), smoothstep(0.0, 0.45, vCell.z) * mix(0.82, 1.0, rock));
       }
     `, /* glsl */ `
       // 尾根の断面。x は区画の中心0..尾根の中央1
@@ -483,19 +484,16 @@ function createBoxwork(mars: MarsGround): { meshes: THREE.Mesh[]; scatter: Scatt
   };
 }
 
-export function createMarsObjects(mars: MarsGround): { group: THREE.Group; follow(camera: THREE.PerspectiveCamera, lite: boolean): void } {
+export function createMarsObjects(mars: MarsGround): { group: THREE.Group; follow(position: THREE.Vector3, view: ViewWedge, lite: boolean): void } {
   const group = new THREE.Group();
   const boxwork = createBoxwork(mars);
   const ripples = createRipples(mars, boxwork.at);
   const rocks = gatherRocks(createMarsRocks(mars, boxwork.at, ripples.sandIn), 2);
   const devils = createDustDevils(mars);
   group.add(...ripples.meshes, ...boxwork.meshes, rocks.group, devils.group);
-  const view = new ViewWedge();
   return {
     group,
-    follow(camera, lite) {
-      const { position } = camera;
-      view.update(camera);
+    follow(position, view, lite) {
       for (const { scatter } of [ripples, boxwork]) scatter.follow(position.x, position.z, view);
       rocks.follow(position, view, lite);
       devils.follow(position);

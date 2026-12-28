@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { CameraRig, Rail } from './rail';
 import { Hud } from './ui/hud';
+import { Pace } from './pace';
 import { WarpEffect } from './effects/warp';
 import { createStarShell, DustField } from './world/stars';
 import { createNebulas, createSunSprite } from './world/nebula';
@@ -96,6 +97,8 @@ class App {
 
   private comfort = false;
   private quality: 'high' | 'low' = 'high';
+  private pace: Pace | null = new Pace(); // 自由飛行の解像度の自動調整
+  private pixelRatio = 0;
 
   private speedSm = 0;
   private prevRailPos: THREE.Vector3 | null = null;
@@ -187,6 +190,8 @@ class App {
       time: () => this.tourTime,
       mode: () => this.mode,
       fps: () => this.hud.currentFps,
+      resolution: () => this.pixelRatio,
+      fixResolution: () => { this.pace = null; }, // 画像を比べるときに、解像度が変わらないようにする
     };
   }
 
@@ -196,6 +201,8 @@ class App {
       const elapsed = Math.max(0, now - last) / 1000;
       last = now;
       this.hud.tickFps(elapsed); // 上限をかける前の実時間で数える(20fps未満も正しく表示するため)
+      if (this.mode === 'free') this.pace?.tick(elapsed);
+      this.fitResolution();
       this.update(Math.min(elapsed, 0.05));
     });
   }
@@ -327,8 +334,19 @@ class App {
 
   private setQuality(q: 'high' | 'low'): void {
     this.quality = q;
-    this.renderer.setPixelRatio(q === 'high' ? Math.min(window.devicePixelRatio, 2) : 1);
+    this.pace?.reset();
+    this.fitResolution();
     this.hud.setQualityLabel(q.toUpperCase());
+  }
+
+  // 自動で下げるのは自由飛行だけ。ツアーの景色は、遅い機器でも変えない
+  private fitResolution(): void {
+    const full = this.quality === 'high' ? Math.min(window.devicePixelRatio, 2) : 1;
+    const scale = this.mode === 'free' ? this.pace?.scale ?? 1 : 1;
+    const ratio = Math.max(Math.min(full, 0.6), full * scale);
+    if (ratio === this.pixelRatio) return;
+    this.pixelRatio = ratio;
+    this.renderer.setPixelRatio(ratio);
   }
 
   private togglePause(): void {

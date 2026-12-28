@@ -77,17 +77,50 @@ function createTable(columns: number, format: THREE.PixelFormat, data: Float32Ar
   return texture;
 }
 
-// 行=形の種類, 列=平面
-const planeTable = createTable(PLANES, THREE.RGBAFormat, Float32Array.from(shapes.flatMap(({ planes }) => planes.flatMap((p) => [...p.toArray(), 0]))));
+// 岩の中心から見た向きごとの、そこにある面の向き。画素ごとに12枚の平面を調べる代わりに、1回読むだけで済ませる。
+// 全方向を正八面体に写して正方形に広げ、形の種類ごとに1ますずつ並べてある
+const FACE_TILE = 64; // 1ますの一辺(画素)。隣のますの色が混ざらないよう、外側の1画素は続きの向きを重ねて持つ
+const FACE_SIDE = Math.sqrt(SHAPES);
+function createFaceTable(): THREE.DataTexture {
+  const width = FACE_TILE * FACE_SIDE;
+  const texels = new Uint8Array(width * width * 4);
+  const n = new THREE.Vector3();
+  const d = new THREE.Vector3();
+  for (let row = 0; row < width; row++) {
+    for (let col = 0; col < width; col++) {
+      const { planes } = shapes[Math.floor(row / FACE_TILE) * FACE_SIDE + Math.floor(col / FACE_TILE)];
+      let u = ((col % FACE_TILE) - 0.5) / (FACE_TILE / 2 - 1) - 1;
+      let v = ((row % FACE_TILE) - 0.5) / (FACE_TILE / 2 - 1) - 1;
+      // 正方形の外は、辺の中点で裏返した所につながる
+      if (Math.abs(u) > 1) [u, v] = [Math.sign(u) * 2 - u, -v];
+      if (Math.abs(v) > 1) [u, v] = [-u, Math.sign(v) * 2 - v];
+      const y = 1 - Math.abs(u) - Math.abs(v);
+      if (y < 0) [u, v] = [(1 - Math.abs(v)) * (u < 0 ? -1 : 1), (1 - Math.abs(u)) * (v < 0 ? -1 : 1)];
+      d.set(u, y, v).normalize();
+      n.set(0, 0, 0);
+      for (const p of planes) n.addScaledVector(p, Math.max(0, d.dot(p)) ** 11); // surfaceAt() の式の傾き
+      n.normalize();
+      const k = (row * width + col) * 4;
+      texels[k] = n.x * 127.5 + 127.5;
+      texels[k + 1] = n.y * 127.5 + 127.5;
+      texels[k + 2] = n.z * 127.5 + 127.5;
+    }
+  }
+  const texture = new THREE.DataTexture(texels, width, width, THREE.RGBAFormat, THREE.UnsignedByteType);
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+const faceTable = createFaceTable();
 
 // 岩のもとになる球に近い多面体。細かさ0は八面体、1は正二十面体で、2からは面をさらに分ける
 interface Ball {
   geometry: THREE.BufferGeometry;
   reach: THREE.DataTexture; // 中心から、削ったあとの表面までの距離。行=形の種類, 列=多面体の頂点
 }
-const balls = new Map<number, Ball>();
+const knownBalls = new Map<number, Ball>();
 function ballOf(facets: number): Ball {
-  const known = balls.get(facets);
+  const known = knownBalls.get(facets);
   if (known) return known;
   const solid = facets === 0 ? new THREE.OctahedronGeometry() : new THREE.IcosahedronGeometry(1, facets - 1);
   solid.deleteAttribute('normal');
@@ -107,7 +140,7 @@ function ballOf(facets: number): Ball {
     for (let i = 0; i < corner.count; i++) reach[s * corner.count + i] = swell * surfaceAt(planes, d.fromBufferAttribute(corner, i));
   });
   const ball = { geometry, reach: createTable(corner.count, THREE.RedFormat, reach) };
-  balls.set(facets, ball);
+  knownBalls.set(facets, ball);
   return ball;
 }
 
@@ -187,24 +220,20 @@ flat varying vec3 vStretch;
 flat varying vec2 vTurn;
 flat varying vec2 vSlope;
 flat varying vec2 vSite;
-uniform highp sampler2D uPlanes;
+uniform sampler2D uFaces;
 ${NOISE_GLSL}
 ${light}
-// 岩の中心から d の向きにある面の向き。surfaceAt() の式の傾きにあたる
+// 岩の中心から d の向きにある面の向き
 vec3 faceAt(int kind, vec3 d) {
-  vec3 n = vec3(0.0);
-  for (int i = 0; i < ${PLANES}; i++) {
-    vec3 a = texelFetch(uPlanes, ivec2(i, kind), 0).xyz;
-    float t = max(dot(d, a), 0.0);
-    float t2 = t * t;
-    float t4 = t2 * t2;
-    n += t4 * t4 * t2 * t * a;
-  }
-  return normalize(n);
+  d /= abs(d.x) + abs(d.y) + abs(d.z);
+  vec2 p = d.y >= 0.0 ? d.xz : (1.0 - abs(d.zx)) * vec2(d.x < 0.0 ? -1.0 : 1.0, d.z < 0.0 ? -1.0 : 1.0);
+  vec2 tile = vec2(kind % ${FACE_SIDE}, kind / ${FACE_SIDE});
+  vec2 at = (tile + 0.5 + p * ${(0.5 - 1 / FACE_TILE).toFixed(6)}) / ${FACE_SIDE}.0;
+  return textureLod(uFaces, at, 0.0).xyz * 2.0 - 1.0;
 }
 void main() {
   // 岩の形の上で求めた面の向きを、伸び縮み・回転・地面の傾きに合わせて直す
-  vec3 N = faceAt(vKind, normalize(vShape)) / vStretch;
+  vec3 N = faceAt(vKind, vShape) / vStretch;
   N.xz = mat2(vTurn.x, vTurn.y, -vTurn.y, vTurn.x) * N.xz;
   N = normalize(vec3(N.xz - vSlope * N.y, N.y).xzy);
 
@@ -241,6 +270,7 @@ export interface RockSetting {
   toSun: THREE.Vector3;
   // 頂点シェーダ: drawnGroundGlsl() と、岩の場所の性質を返す vec2 rockSite(vec2 p)
   ground: string;
+  near: number;   // 地面の nearReach()
   light: string;  // 岩の画素シェーダ: vec3 rockColor(vec3 N, float grain)
   // 影の画素シェーダ: 影の中の地面の色 vec3 shadedGround()。LARGEST は岩の直径の最大。影が要らなければ省く
   shade?: string;
@@ -262,19 +292,24 @@ export const NUDGE = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffs
 export interface RockLayer { rocks: THREE.Mesh[]; shadows: THREE.Mesh[]; scatter: Scatter }
 
 export function createRocks(setting: RockSetting, options: RockOptions): RockLayer {
-  const shapesByDetail = options.facets.map(ballOf);
-  const scatter = new Scatter(shapesByDetail.map((ball) => ball.geometry), 4, { ...options, bulk: BULK * options.largest });
+  const bulk = BULK * options.largest;
+  const balls = options.facets.map(ballOf);
+  const scatter = new Scatter(balls.map((ball) => ball.geometry), 4, { ...options, bulk });
+  // 影は輪郭しか見えないので、粗い形で足りる
+  const shadowBalls = options.facets.map((facets) => ballOf(Math.ceil(facets / 2)));
   const uniforms = {
     ...setting.uniforms,
-    uPlanes: { value: planeTable },
+    uFaces: { value: faceTable },
     uOrigin: scatter.origin,
     uRange: { value: options.range },
     uToSun: { value: setting.toSun },
   };
-  const meshes = (order: number, material: THREE.ShaderMaterialParameters) => scatter.geometries.map((geometry, i) => {
+  const near = options.range + bulk < setting.near ? { NEAR: '' } : {};
+  const meshes = (order: number, from: Ball[], geometries: THREE.BufferGeometry[], { defines, ...material }: THREE.ShaderMaterialParameters) => geometries.map((geometry, i) => {
     const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
-      uniforms: { ...uniforms, uReach: { value: shapesByDetail[i].reach } },
+      uniforms: { ...uniforms, uReach: { value: from[i].reach } },
       vertexShader: VERTEX(setting.ground),
+      defines: { ...near, ...defines },
       ...material,
     }));
     mesh.renderOrder = order;
@@ -283,9 +318,9 @@ export function createRocks(setting: RockSetting, options: RockOptions): RockLay
   });
   return {
     scatter,
-    rocks: meshes(ROCK_ORDER, { fragmentShader: ROCK_FRAGMENT(setting.light) }),
+    rocks: meshes(ROCK_ORDER, balls, scatter.geometries, { fragmentShader: ROCK_FRAGMENT(setting.light) }),
     // 下の色と影の中の色の、暗い方を残す。岩が込み合って影が重なっても、1つ分より暗くならない
-    shadows: !setting.shade ? [] : meshes(SHADOW_ORDER, {
+    shadows: !setting.shade ? [] : meshes(SHADOW_ORDER, shadowBalls, scatter.instance(shadowBalls.map((ball) => ball.geometry)), {
       defines: { SHADOW: '', LARGEST: options.largest.toFixed(1) },
       fragmentShader: SHADOW_FRAGMENT(setting.shade),
       blending: THREE.CustomBlending,

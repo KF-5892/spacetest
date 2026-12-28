@@ -151,7 +151,7 @@ vec3 pitLight(vec3 at, vec3 N, vec3 V) {
 }
 `;
 
-export function createShaft(moon: MoonGround): { group: THREE.Group; follow(x: number, z: number, rim: number): void } {
+export function createShaft(moon: MoonGround): { group: THREE.Group; follow(x: number, z: number, rim: number, eye: number): void } {
   const group = new THREE.Group();
   const uniforms = { ...moon.uniforms, uPit: { value: new THREE.Vector3() } };
 
@@ -252,6 +252,7 @@ export function createShaft(moon: MoonGround): { group: THREE.Group; follow(x: n
       bool offscreen(vec2 p, float size) { return false; }
       vec2 rockSite(vec2 p) { return vec2(0.0); }
     `,
+    near: 0,
     light: /* glsl */ `
       ${moon.light}
       ${PIT_LIGHT_GLSL}
@@ -263,7 +264,7 @@ export function createShaft(moon: MoonGround): { group: THREE.Group; follow(x: n
     `,
     // 底には日が差さないので、影(shade)は付けない
   }, {
-    tile: span, range: 1200, capacity: fallen.length / 4, facets: [4], salt: 0, period: size, largest: 6,
+    tile: span, range: 1200, capacity: fallen.length / 4, facets: [3], salt: 0, period: size, largest: 6,
     fill(x0, z0, _rand, put) {
       if (px < x0 || px >= x0 + span || pz < z0 || pz >= z0 + span) return;
       for (let i = 0; i < fallen.length; i += 4) put(px + fallen[i] - x0, pz + fallen[i + 1] - z0, fallen[i + 2], fallen[i + 3]);
@@ -276,11 +277,14 @@ export function createShaft(moon: MoonGround): { group: THREE.Group; follow(x: n
   group.add(wall, floorRocks, lid);
   return {
     group,
-    follow(x, z, rim) {
+    follow(x, z, rim, eye) {
       group.visible = Math.hypot(x, z) < VISIBLE;
       uniforms.uPit.value.set(x, z, rim);
       // 岩の並びは縦孔のある1か所だけなので、カメラの位置は縦孔から逆算する
       if (group.visible) rocks.scatter.follow(px - x, pz - z);
+      // 底の岩は、中にいるときか、手前の縁越しに底まで見下ろせる高さと近さのときだけ描く
+      const away = Math.max(0, Math.hypot(x, z) - PIT.radius - 6);
+      floorRocks.visible = eye < rim || away * (PIT.depth - 6) <= (eye - rim) * 2 * (PIT.radius + 6);
     },
   };
 }

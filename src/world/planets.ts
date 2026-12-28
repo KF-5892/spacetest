@@ -77,11 +77,12 @@ export interface Planet {
 }
 
 // ---- 地球 ---------------------------------------------------------------
-export function createEarth(radius: number, shared: SharedUniforms): Planet {
+// detail は形の細かさ。小さく映るだけなら粗くする(1画素より小さな三角形は、同じ画素を何度も計算させて重い)
+export function createEarth(radius: number, shared: SharedUniforms, detail = 1): Planet {
   const group = new THREE.Group();
 
   const surface = new THREE.Mesh(
-    new THREE.SphereGeometry(radius, 96, 64),
+    new THREE.SphereGeometry(radius, 96 * detail, 64 * detail),
     planetMaterial(/* glsl */ `
       void main() {
         vec3 p = vObjPos;
@@ -121,7 +122,7 @@ export function createEarth(radius: number, shared: SharedUniforms): Planet {
 
   // 雲層
   const clouds = new THREE.Mesh(
-    new THREE.SphereGeometry(radius * 1.016, 72, 48),
+    new THREE.SphereGeometry(radius * 1.016, 72 * detail, 48 * detail),
     planetMaterial(/* glsl */ `
       void main() {
         vec3 p = vObjPos;

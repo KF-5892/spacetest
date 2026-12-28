@@ -4,9 +4,10 @@ import { buildMoonTerrain, MOON_SLOPE_RANGE, MOON_SUN_ELEVATION } from './moonsc
 import type { MoonTerrain } from './moonscape';
 import { createMoonObjects } from './moonobjects';
 import type { MoonObjects } from './moonobjects';
-import { createNestedGrid, drawnGroundGlsl, MORPH_GLSL } from './nestedgrid';
+import { createNestedGrid, drawnGroundGlsl, MORPH_GLSL, nearReach } from './nestedgrid';
 import { createEarth } from './planets';
 import type { SharedUniforms } from './planets';
+import { ViewWedge } from './scatter';
 import type { Surface } from './surface';
 
 // ============================================================
@@ -31,16 +32,16 @@ const HALF = 96; // 1段あたりの半径(セル数)
 // 地面の格子の読み方。地面のメッシュと、その上に置く物で共有する
 const GRID_GLSL = /* glsl */ `
 uniform sampler2D uHeight;
+uniform vec4 uPlacement[${LEVELS}]; // 段ごとの中心。xy=カメラから見た位置, zw=格子番号
+uniform float uCell;
 uniform float uSize;
 uniform float uBend;
 int level;
-float gridSpacing() { return uSize / float(textureSize(uHeight, 0).x) * float(1 << level); }
-// 格子の2倍きざみでカメラに追従させ、頂点が地形の同じ場所に乗り続けるようにする(波打ち防止)
-ivec2 gridCenter() { return ivec2(floor(cameraPosition.xz / (gridSpacing() * 2.0))) * 2; }
-vec2 gridOrigin() { return vec2(gridCenter()) * gridSpacing() - cameraPosition.xz; }
+float gridSpacing() { return uCell * float(1 << level); }
+vec2 gridOrigin() { return uPlacement[level].xy; }
+ivec2 gridCenter() { return ivec2(uPlacement[level].zw); }
 float gridHeight(ivec2 g) {
-  int n = textureSize(uHeight, 0).x;
-  return texelFetch(uHeight, ((g + gridCenter()) * (1 << level)) & (n - 1), 0).r;
+  return texelFetch(uHeight, ((g + gridCenter()) << level) & (textureSize(uHeight, 0).x - 1), 0).r;
 }
 ${MORPH_GLSL}
 `;
@@ -65,42 +66,16 @@ vec3 moonLight(vec3 N, vec3 V, float sunlit) {
 // 地面の色。これも地面と、その上に落ちる影で共有する
 const COLOR_GLSL = /* glsl */ `
 uniform sampler2D uRelief;
+uniform sampler2D uPits;
 uniform float uSize;
 uniform float uSlopeRange;
 
-// PCG3D (Jarzynski & Olano 2020)
-vec3 hash3(ivec2 c) {
-  uvec3 v = uvec3(c, c.x ^ c.y) * 1664525u + 1013904223u;
-  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-  v ^= v >> 16u;
-  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-  return vec3(v) / 4294967295.0;
-}
-
-// テクスチャ(4m)より細かい小クレーター。xy=勾配, z=明るさの増減
-vec3 pits(vec2 p, float count) {
-  float cell = uSize / count;
-  vec2 q = p / cell;
-  // 影響範囲を0.6セル以内に抑えてあるので、近い4セルだけ調べれば足りる
-  vec2 id = floor(q - 0.5);
-  vec3 sum = vec3(0.0);
-  for (int j = 0; j <= 1; j++) {
-    for (int i = 0; i <= 1; i++) {
-      vec2 c = id + vec2(i, j);
-      vec3 r = hash3(ivec2(mod(c, count)));
-      float age = fract(r.z * 17.0); // 0=新しく鋭い, 1=崩れて浅い
-      vec2 d = q - c - 0.1 - 0.8 * r.xy;
-      float radius = 0.05 + 0.3 * r.z * r.z * r.z;
-      float t = length(d) / radius;
-      if (t >= 1.7) continue;
-      float s = (1.7 - t) / 0.7;
-      float sharp = t < 1.0 ? 0.62 * t : -0.26 * s * s;
-      float soft = 0.34 * sin(min(t * 0.6, 1.0) * 3.14159);
-      vec2 dir = d / (length(d) + 1e-4);
-      sum += vec3(dir * mix(sharp, soft, smoothstep(0.0, 0.6, age)), (1.0 - age) * (t < 1.0 ? -0.03 : 0.05 * s));
-    }
-  }
-  return sum;
+// 格子(4m)より細かい小クレーター。xy=傾き, z=明るさの増減。1枚の画像を、縮尺と向きを変えて重ねる。
+// 画像は 地形の周期 ÷ length(turn) ごとに繰り返す。地形の継ぎ目でずれないよう、turn は整数に限る
+vec3 pits(vec2 at, vec2 turn) {
+  mat2 m = mat2(turn.x, turn.y, -turn.y, turn.x);
+  vec3 pit = (texture2D(uPits, m * (at / uSize)).rgb - 128.0 / 255.0) * 2.0;
+  return vec3(pit.xy * m / length(turn), pit.z * 0.1);
 }
 
 // 地点 at の色。V は視点への向き。open は日の光をさえぎる物がなければ1、物の影の中では0。
@@ -114,11 +89,11 @@ vec3 groundColor(vec2 at, vec3 V, float open, bool pitted) {
   float px = max(length(dFdx(at)), length(dFdy(at)));
   float wide = 1.0 - smoothstep(1.6, 6.0, px);
   if (pitted && wide > 0.0) {
-    vec3 g = pits(at, 256.0) * wide;
+    vec3 g = pits(at, vec2(15.0, 6.0)) * wide;
     float fine = 1.0 - smoothstep(0.4, 1.6, px);
-    if (fine > 0.0) g += pits(at + 3.7, 1024.0) * fine * 0.8;
+    if (fine > 0.0) g += pits(at, vec2(-22.0, 60.0)) * fine * 0.8;
     float grain = 1.0 - smoothstep(0.1, 0.4, px);
-    if (grain > 0.0) g += pits(at - 9.1, 4096.0) * grain * 0.6;
+    if (grain > 0.0) g += pits(at, vec2(239.0, 93.0)) * grain * 0.6;
     slope += g.xy;
     albedo += g.z;
   }
@@ -126,19 +101,27 @@ vec3 groundColor(vec2 at, vec3 V, float open, bool pitted) {
 }
 `;
 
-function createUniforms(t: MoonTerrain): Record<string, THREE.IUniform> {
+function createImage(texels: Uint8Array<ArrayBuffer>, anisotropy: number): THREE.DataTexture {
+  const n = Math.sqrt(texels.length / 4);
+  const image = new THREE.DataTexture(texels, n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
+  image.wrapS = image.wrapT = THREE.RepeatWrapping;
+  image.magFilter = THREE.LinearFilter;
+  image.minFilter = THREE.LinearMipmapLinearFilter;
+  image.generateMipmaps = true;
+  image.anisotropy = anisotropy;
+  image.needsUpdate = true;
+  return image;
+}
+
+function createUniforms(t: MoonTerrain, placement: THREE.Vector4[]): Record<string, THREE.IUniform> {
   const height = new THREE.DataTexture(t.height, t.n, t.n, THREE.RedFormat, THREE.FloatType);
   height.needsUpdate = true;
-  const relief = new THREE.DataTexture(t.texels, t.n, t.n, THREE.RGBAFormat, THREE.UnsignedByteType);
-  relief.wrapS = relief.wrapT = THREE.RepeatWrapping;
-  relief.magFilter = THREE.LinearFilter;
-  relief.minFilter = THREE.LinearMipmapLinearFilter;
-  relief.generateMipmaps = true;
-  relief.anisotropy = 8;
-  relief.needsUpdate = true;
   return {
     uHeight: { value: height },
-    uRelief: { value: relief },
+    uPlacement: { value: placement },
+    uCell: { value: t.size / t.n },
+    uRelief: { value: createImage(t.texels, 4) },
+    uPits: { value: createImage(t.pits, 2) },
     uSun: { value: SUN_DIR },
     uEarth: { value: EARTH_DIR },
     uSize: { value: t.size },
@@ -147,8 +130,8 @@ function createUniforms(t: MoonTerrain): Record<string, THREE.IUniform> {
   };
 }
 
-function createGround(uniforms: Record<string, THREE.IUniform>): THREE.Mesh {
-  const mat = new THREE.ShaderMaterial({
+function createGroundMaterial(uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
     uniforms,
     vertexShader: /* glsl */ `
       varying vec2 vGround;
@@ -177,32 +160,35 @@ function createGround(uniforms: Record<string, THREE.IUniform>): THREE.Mesh {
       }
     `,
   });
-  const mesh = new THREE.Mesh(createNestedGrid(LEVELS, HALF), mat);
-  mesh.frustumCulled = false; // 頂点はシェーダで動かすので、元の位置による判定は使えない
-  return mesh;
 }
 
 export function createMoonSurface(shared: SharedUniforms): Surface {
   const group = new THREE.Group();
-  const earth = createEarth(EARTH_APPARENT_RADIUS, { uTime: shared.uTime, uLightDir: { value: SUN_DIR } });
+  const earth = createEarth(EARTH_APPARENT_RADIUS, { uTime: shared.uTime, uLightDir: { value: SUN_DIR } }, 0.5);
   group.add(earth.group);
 
+  const grid = createNestedGrid(LEVELS, HALF);
+  const view = new ViewWedge();
+  const placement = Array.from({ length: LEVELS }, () => new THREE.Vector4());
   let field: Heightfield | null = null;
   let objects: MoonObjects | null = null;
   let loading = false;
   const receive = (t: MoonTerrain) => {
     field = new Heightfield(t.n, t.size, t.height);
-    const uniforms = createUniforms(t);
+    const uniforms = createUniforms(t, placement);
     objects = createMoonObjects({
       field,
       terrain: t,
       toSun: SUN_DIR,
       uniforms,
       ground: GRID_GLSL + drawnGroundGlsl(LEVELS, HALF, 'dot(at, at) * uBend'),
+      near: nearReach(HALF, field.cell),
       light: LIGHT_GLSL,
       color: COLOR_GLSL,
     });
-    group.add(createGround(uniforms), objects.group);
+    const ground = new THREE.Mesh(grid.geometry, [createGroundMaterial(uniforms)]);
+    ground.frustumCulled = false; // 頂点はシェーダで動かすので、元の位置による判定は使えない
+    group.add(ground, objects.group);
   };
 
   return {
@@ -244,8 +230,20 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
       return { pos: new THREE.Vector3(60, y, 60), look: new THREE.Vector3(1060, y - 170, -60) };
     },
     follow(camera, _touring, lite) {
-      objects?.follow(camera, lite);
-      earth.group.position.copy(camera.position).addScaledVector(EARTH_DIR, EARTH_DISTANCE);
+      const { position } = camera;
+      view.update(camera);
+      grid.aim(view);
+      if (field) {
+        // 格子の2倍きざみでカメラに追従させ、頂点が地形の同じ場所に乗り続けるようにする(波打ち防止)
+        placement.forEach((place, level) => {
+          const s = field!.cell * 2 ** level;
+          const i = Math.floor(position.x / (s * 2)) * 2;
+          const j = Math.floor(position.z / (s * 2)) * 2;
+          place.set(i * s - position.x, j * s - position.z, i, j);
+        });
+      }
+      objects?.follow(position, view, lite);
+      earth.group.position.copy(position).addScaledVector(EARTH_DIR, EARTH_DISTANCE);
     },
   };
 }
