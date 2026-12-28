@@ -21,6 +21,7 @@ export interface MoonGround {
   uniforms: Record<string, THREE.IUniform>;
   ground: string; // 頂点シェーダ: drawnGroundGlsl()
   light: string;  // 画素シェーダ: vec3 moonLight(vec3 N, vec3 V, float sunlit)
+  color: string;  // 画素シェーダ: vec3 groundColor(vec2 at, vec3 V, float open, bool pitted)
 }
 
 export interface MoonObjects {
@@ -58,10 +59,12 @@ function createMoonRocks(moon: MoonGround): RockLayer[] {
         float dust = 0.6 * smoothstep(0.6, 0.97, N.y + 0.2 * grain) + 0.4 * (1.0 - smoothstep(0.0, 0.3, vAbove));
         return mix(stone, vSite.y, dust) * moonLight(N, normalize(-vRel), vSite.x) * (0.7 + 0.3 * smoothstep(-0.1, 0.4, vAbove));
       }
-      vec3 shadowTint(vec3 N) {
-        vec3 V = normalize(-vRel);
-        return moonLight(N, V, 0.0) / moonLight(N, V, vSite.x);
-      }
+    `,
+    shade: /* glsl */ `
+      ${moon.light}
+      ${moon.color}
+      // 影の中の小クレーターまで見えるのは、大きな岩の広い影だけ
+      vec3 shadedGround() { return groundColor(cameraPosition.xz + vRel.xz, normalize(-vRel), 0.0, LARGEST > 4.0); }
     `,
   };
 

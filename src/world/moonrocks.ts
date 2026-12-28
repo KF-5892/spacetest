@@ -21,6 +21,8 @@ export interface MoonRocks {
 export const SMALLEST_BOULDER = 2;
 // 直径 D 以上の個数は D の -2.75 乗に比例させる。4.5m以上の岩の平均が、全球地図の約6.5mに近くなる傾き
 const SIZE_POWER = 2.75;
+// 転がり落ちた岩の形。平たい岩は転がりにくいので、丸みのある形になる乱数だけを選んである
+const ROUND = [0.9301, 0.0624, 0.5172, 0.2067, 0.2655, 0.4823, 0.651, 0.89];
 
 // 岩は微小な隕石に砕かれて減っていく。縁の岩の半分が消えるまでに約6千万年、99%が消えるまでに約2億年
 function survival(fresh: number): number {
@@ -132,7 +134,7 @@ export function scatterBoulders(
     }
     if (path.length < 16 * 4 || Math.hypot(...slopeAt(x, z)) > 0.5) return false;
     tracks.push(...path);
-    boulders.push(mod(x), mod(z), d, rand());
+    boulders.push(mod(x), mod(z), d, ROUND[Math.floor(rand() * ROUND.length)]);
     return true;
   };
   // 転がった岩の多くは直径7〜10m

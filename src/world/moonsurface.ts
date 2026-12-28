@@ -62,6 +62,70 @@ vec3 moonLight(vec3 N, vec3 V, float sunlit) {
 }
 `;
 
+// 地面の色。これも地面と、その上に落ちる影で共有する
+const COLOR_GLSL = /* glsl */ `
+uniform sampler2D uRelief;
+uniform float uSize;
+uniform float uSlopeRange;
+
+// PCG3D (Jarzynski & Olano 2020)
+vec3 hash3(ivec2 c) {
+  uvec3 v = uvec3(c, c.x ^ c.y) * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  v ^= v >> 16u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return vec3(v) / 4294967295.0;
+}
+
+// テクスチャ(4m)より細かい小クレーター。xy=勾配, z=明るさの増減
+vec3 pits(vec2 p, float count) {
+  float cell = uSize / count;
+  vec2 q = p / cell;
+  // 影響範囲を0.6セル以内に抑えてあるので、近い4セルだけ調べれば足りる
+  vec2 id = floor(q - 0.5);
+  vec3 sum = vec3(0.0);
+  for (int j = 0; j <= 1; j++) {
+    for (int i = 0; i <= 1; i++) {
+      vec2 c = id + vec2(i, j);
+      vec3 r = hash3(ivec2(mod(c, count)));
+      float age = fract(r.z * 17.0); // 0=新しく鋭い, 1=崩れて浅い
+      vec2 d = q - c - 0.1 - 0.8 * r.xy;
+      float radius = 0.05 + 0.3 * r.z * r.z * r.z;
+      float t = length(d) / radius;
+      if (t >= 1.7) continue;
+      float s = (1.7 - t) / 0.7;
+      float sharp = t < 1.0 ? 0.62 * t : -0.26 * s * s;
+      float soft = 0.34 * sin(min(t * 0.6, 1.0) * 3.14159);
+      vec2 dir = d / (length(d) + 1e-4);
+      sum += vec3(dir * mix(sharp, soft, smoothstep(0.0, 0.6, age)), (1.0 - age) * (t < 1.0 ? -0.03 : 0.05 * s));
+    }
+  }
+  return sum;
+}
+
+// 地点 at の色。V は視点への向き。open は日の光をさえぎる物がなければ1、物の影の中では0。
+// pitted が false なら、小クレーターを省いて軽くする
+vec3 groundColor(vec2 at, vec3 V, float open, bool pitted) {
+  vec4 relief = texture2D(uRelief, at / uSize + 0.5 / vec2(textureSize(uRelief, 0)));
+  vec2 slope = (relief.rg * 2.0 - 1.0) * uSlopeRange;
+  float albedo = relief.a;
+
+  // 1画素の幅が模様の大きさに近づいたら消す(遠景のちらつき防止)
+  float px = max(length(dFdx(at)), length(dFdy(at)));
+  float wide = 1.0 - smoothstep(1.6, 6.0, px);
+  if (pitted && wide > 0.0) {
+    vec3 g = pits(at, 256.0) * wide;
+    float fine = 1.0 - smoothstep(0.4, 1.6, px);
+    if (fine > 0.0) g += pits(at + 3.7, 1024.0) * fine * 0.8;
+    float grain = 1.0 - smoothstep(0.1, 0.4, px);
+    if (grain > 0.0) g += pits(at - 9.1, 4096.0) * grain * 0.6;
+    slope += g.xy;
+    albedo += g.z;
+  }
+  return albedo * moonLight(normalize(vec3(-slope.x, 1.0, -slope.y)), V, relief.b * open);
+}
+`;
+
 function createUniforms(t: MoonTerrain): Record<string, THREE.IUniform> {
   const height = new THREE.DataTexture(t.height, t.n, t.n, THREE.RedFormat, THREE.FloatType);
   height.needsUpdate = true;
@@ -104,69 +168,12 @@ function createGround(uniforms: Record<string, THREE.IUniform>): THREE.Mesh {
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform sampler2D uRelief;
-      uniform float uSize;
-      uniform float uSlopeRange;
       varying vec2 vGround;
       varying vec3 vWorldPos;
       ${LIGHT_GLSL}
-
-      // PCG3D (Jarzynski & Olano 2020)
-      vec3 hash3(ivec2 c) {
-        uvec3 v = uvec3(c, c.x ^ c.y) * 1664525u + 1013904223u;
-        v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-        v ^= v >> 16u;
-        v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-        return vec3(v) / 4294967295.0;
-      }
-
-      // テクスチャ(4m)より細かい小クレーター。xy=勾配, z=明るさの増減
-      vec3 pits(vec2 p, float count) {
-        float cell = uSize / count;
-        vec2 q = p / cell;
-        // 影響範囲を0.6セル以内に抑えてあるので、近い4セルだけ調べれば足りる
-        vec2 id = floor(q - 0.5);
-        vec3 sum = vec3(0.0);
-        for (int j = 0; j <= 1; j++) {
-          for (int i = 0; i <= 1; i++) {
-            vec2 c = id + vec2(i, j);
-            vec3 r = hash3(ivec2(mod(c, count)));
-            float age = fract(r.z * 17.0); // 0=新しく鋭い, 1=崩れて浅い
-            vec2 d = q - c - 0.1 - 0.8 * r.xy;
-            float radius = 0.05 + 0.3 * r.z * r.z * r.z;
-            float t = length(d) / radius;
-            if (t >= 1.7) continue;
-            float s = (1.7 - t) / 0.7;
-            float sharp = t < 1.0 ? 0.62 * t : -0.26 * s * s;
-            float soft = 0.34 * sin(min(t * 0.6, 1.0) * 3.14159);
-            vec2 dir = d / (length(d) + 1e-4);
-            sum += vec3(dir * mix(sharp, soft, smoothstep(0.0, 0.6, age)), (1.0 - age) * (t < 1.0 ? -0.03 : 0.05 * s));
-          }
-        }
-        return sum;
-      }
-
+      ${COLOR_GLSL}
       void main() {
-        vec4 relief = texture2D(uRelief, vGround / uSize + 0.5 / vec2(textureSize(uRelief, 0)));
-        vec2 slope = (relief.rg * 2.0 - 1.0) * uSlopeRange;
-        float albedo = relief.a;
-
-        // 1画素の幅が模様の大きさに近づいたら消す(遠景のちらつき防止)
-        float px = max(length(dFdx(vGround)), length(dFdy(vGround)));
-        float wide = 1.0 - smoothstep(1.6, 6.0, px);
-        if (wide > 0.0) {
-          vec3 g = pits(vGround, 256.0) * wide;
-          float fine = 1.0 - smoothstep(0.4, 1.6, px);
-          if (fine > 0.0) g += pits(vGround + 3.7, 1024.0) * fine * 0.8;
-          float grain = 1.0 - smoothstep(0.1, 0.4, px);
-          if (grain > 0.0) g += pits(vGround - 9.1, 4096.0) * grain * 0.6;
-          slope += g.xy;
-          albedo += g.z;
-        }
-
-        vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
-        vec3 V = normalize(cameraPosition - vWorldPos);
-        gl_FragColor = vec4(albedo * moonLight(N, V, relief.b), 1.0);
+        gl_FragColor = vec4(groundColor(vGround, normalize(cameraPosition - vWorldPos), 1.0, true), 1.0);
       }
     `,
   });
@@ -193,6 +200,7 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
       uniforms,
       ground: GRID_GLSL + drawnGroundGlsl(LEVELS, HALF, 'dot(at, at) * uBend'),
       light: LIGHT_GLSL,
+      color: COLOR_GLSL,
     });
     group.add(createGround(uniforms), objects.group);
   };

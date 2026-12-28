@@ -260,8 +260,8 @@ export function createShaft(moon: MoonGround): { group: THREE.Group; follow(x: n
         float stone = mix(0.30, 0.50, fract(vRandom * 91.0)) * (1.0 + 0.3 * grain);
         return stone * pitLight(at, N, normalize(-vRel)) * (0.55 + 0.45 * smoothstep(-0.1, 0.5, vAbove));
       }
-      vec3 shadowTint(vec3 N) { return vec3(1.0); }
     `,
+    // 底には日が差さないので、影(shade)は付けない
   }, {
     tile: span, range: 1200, capacity: fallen.length / 4, facets: [4], salt: 0, period: size, largest: 6,
     fill(x0, z0, _rand, put) {
@@ -269,7 +269,7 @@ export function createShaft(moon: MoonGround): { group: THREE.Group; follow(x: n
       for (let i = 0; i < fallen.length; i += 4) put(px + fallen[i] - x0, pz + fallen[i + 1] - z0, fallen[i + 2], fallen[i + 3]);
     },
   });
-  const [floorRocks] = rocks.rocks; // 底には日が差さないので、影は要らない
+  const [floorRocks] = rocks.rocks;
   floorRocks.renderOrder = FLOOR_ROCK_ORDER;
 
   for (const mesh of [wall, lid]) mesh.frustumCulled = false; // 頂点はシェーダで動かす

@@ -22,7 +22,7 @@
 |---|---|---|
 | 岩 | 直径 D(m)以上の岩が地面を覆う割合は k·exp(−q·D)、q = 1.79 + 0.152/k で表せる([Golombek](https://marsoweb.nas.nasa.gov/landingsites/msl/workshops/4th_workshop/talks/Golombek_Rocks_4th_Wkshp.pdf))。k は着陸地点によって違い、フェニックス2%、インサイト約3%、スピリット5%([Golombek ほか 2021](https://resolver.caltech.edu/CaltechAUTHORS:20210823-183722868))、マーズ・パスファインダー19%([Golombek ほか](https://pure.psu.edu/en/publications/rock-size-frequency-distributions-on-mars-and-implications-for-ma/)) | 直径0.2〜4mの岩を同じ式で並べる。k は平地で2〜8%、崖の下で20%あまり |
 | 谷壁の落石 | マリネリス峡谷の東端(エオス谷)では、斜面を落ちた最大4mほどの岩が軌道から写っている([HiRISE](https://www.uahirise.org/ESP_046381_1665)) | 崖のふもとに集め、最大を4mにする。急な崖の面には置かない |
-| 砂の尾根 | 間隔1〜35m(平均5m)のメガリップルが、風で少しずつ動いている([Silvestro ほか 2020](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC7583471/))。より大きな横断砂丘列(TAR)の高さは平均約1.5m([Open University](https://oro.open.ac.uk/55458))。パーサヴィアランスも2025年末から調べている([Space.com](https://www.space.com/space-exploration/mars-rovers/nasa-perseverance-rover-sees-megaripples-on-mars-space-photo-of-the-day-for-jan-7-2026)) | 谷底では、谷に沿う風を横切る高さ0.9〜2.4mの尾根を約24mおきに並べる。平原では、砂の吹きだまりに低い尾根が群れる |
+| 砂の尾根 | 間隔1〜35m(平均5m)のメガリップルが、風で少しずつ動いている([Silvestro ほか 2020](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC7583471/))。より大きな横断砂丘列(TAR)の高さは平均約1.5m([Open University](https://oro.open.ac.uk/55458))。パーサヴィアランスも2025年末から調べている([Space.com](https://www.space.com/space-exploration/mars-rovers/nasa-perseverance-rover-sees-megaripples-on-mars-space-photo-of-the-day-for-jan-7-2026)) | 谷底では、谷に沿う風を横切る高さ0.9〜2.4mの尾根を約24mおきに並べる。平原では、砂の吹きだまりに低い尾根が群れる。岩は尾根を避けて置く |
 | 網目状の尾根(ボックスワーク) | キュリオシティが2025年から調べている。高さ約1〜2mの尾根が網目をなし、間のくぼみに砂がたまる。尾根の中央には、地下水の通った割れ目が暗い筋になって残る([JPL](https://www.jpl.nasa.gov/news/nasas-curiosity-rover-sees-martian-spiderwebs-up-close/))。尾根の幅は約5m、くぼみは10〜20m([GSA 2025](https://gsameetings.secure-platform.com/connects25/solicitations/103002/sessiongallery/schedule/items/95386/application/10634)) | 平原の平らな所に、差し渡し400〜600mほどの網目を約2.8kmおきに置く。尾根から尾根までは約21m、高さは1m前後で、所々崩れて途切れる |
 | 塵旋風 | 20年分の軌道画像から1,039個が見つかり、373個の動きが追跡された。風は最大で秒速44m(時速約160km)([Bickel ほか 2025](https://www.science.org/doi/10.1126/sciadv.adw5170)、[DLR](https://www.dlr.de/en/latest/news/2025/how-fast-winds-sweep-across-mars))。高さは直径の5〜20倍([Physics Today](https://physicstoday.aip.org/quick-study/dust-devils-on-mars))。軌道からは、明るい塵と暗い影の組で写る([Conway ほか 2025](https://experts.boisestate.edu/en/publications/a-global-survey-for-dust-devil-vortices-on-mars-using-mro-context/)) | 直径14〜66m、高さは直径の6〜12倍。秒速6〜44mで平原を横切り、地面に影を落とす |
 
@@ -48,6 +48,7 @@
 - **塵旋風は実際より多い**: 出会いやすいよう、常に18個を周りに置いている。
 - **縦孔の中は実際より明るい**: 飛びながら形が読み取れるようにした。横穴は入口だけで、奥へは進めない。
 - **資料に数値が見つからず、見た目で決めた値**: 火星の崖の下の岩の密度、月の岩が飛び散る範囲とクレーターの大きさごとの最大の岩、割れた岩の割合、跡の本数、塵旋風が消えるまでの時間(3〜5分ほど)。
+- **転がり落ちた月の岩の形**: 平たい岩は転がりにくいと考え、丸みのある形だけにした。
 
 ## 5. 再現しなかったもの
 

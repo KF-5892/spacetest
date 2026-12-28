@@ -111,6 +111,14 @@ export class Scatter {
     if (changed) this.pack();
   }
 
+  // タイルの中身。値が stride 個ずつ並び、位置はタイルの角から測ってある
+  itemsIn(tx: number, tz: number): number[] {
+    const key = this.key(tx, tz);
+    let items = this.tiles.get(key);
+    if (!items) this.tiles.set(key, (items = this.create(tx, tz)));
+    return items;
+  }
+
   private arrange(cx: number, cz: number): void {
     const { tile, range, detail = [] } = this.options;
     const reach = Math.ceil(range / tile);
@@ -121,9 +129,8 @@ export class Scatter {
         // カメラがタイルのどこにいても、これより近くはならない距離
         const nearest = Math.hypot(Math.max(0, Math.abs(dx) - 1), Math.max(0, Math.abs(dz) - 1)) * tile;
         if (nearest > range) continue;
-        const key = this.key(cx + dx, cz + dz);
-        const items = this.tiles.get(key) ?? tiles.get(key) ?? this.create(cx + dx, cz + dz);
-        tiles.set(key, items);
+        const items = this.itemsIn(cx + dx, cz + dz);
+        tiles.set(this.key(cx + dx, cz + dz), items);
         if (items.length === 0) continue;
         this.placed.push({ items, x: dx * tile, z: dz * tile, lod: detail.filter((d) => nearest >= d).length, seen: false });
       }

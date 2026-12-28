@@ -162,12 +162,16 @@ void main() {
 #ifdef SHADOW
   // 日の光に沿って地面まで下ろす。遠い側は、影が落ちた先の地面の高さに合わせる
   p.xz -= uToSun.xz * max(above, 0.0) / max(uToSun.y - dot(g.yz, uToSun.xz), 0.12);
-  p.y = drawnGround(p.xz).x;
+  g = drawnGround(p.xz);
+  p.y = g.x;
 #endif
   vRel = vec3(p.x, p.y - cameraPosition.y, p.z);
   vec3 seen = vRel;
 #ifdef SHADOW
-  seen *= 1.0 - min(0.02, 2.0 / length(vRel) + 0.002); // 地面と重なってちらつかないよう、わずかに手前で描く
+  // 地面と重なってちらつかないよう、わずかに手前で描く。地面からの高さにして岩の大きさ相応までに抑え、
+  // 網目状の尾根に埋もれた岩の影が、尾根の上に浮き出ないようにする
+  float lift = (0.1 + 0.1 * place.z) / abs(dot(vRel, vec3(-g.y, 1.0, -g.z)));
+  seen *= 1.0 - min(min(0.02, 2.0 / length(vRel) + 0.002), lift);
 #endif
   gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * seen, 1.0);
 }
@@ -222,15 +226,12 @@ void main() {
 }
 `;
 
-const SHADOW_FRAGMENT = (light: string) => /* glsl */ `
+const SHADOW_FRAGMENT = (shade: string) => /* glsl */ `
 varying vec3 vRel;
-flat varying float vRandom;
 flat varying vec2 vSlope;
-flat varying vec2 vSite;
-varying float vAbove;
-${light}
+${shade}
 void main() {
-  gl_FragColor = vec4(shadowTint(normalize(vec3(-vSlope.x, 1.0, -vSlope.y))), 1.0);
+  gl_FragColor = vec4(shadedGround(), 1.0);
 }
 `;
 
@@ -240,8 +241,9 @@ export interface RockSetting {
   toSun: THREE.Vector3;
   // 頂点シェーダ: drawnGroundGlsl() と、岩の場所の性質を返す vec2 rockSite(vec2 p)
   ground: string;
-  // 画素シェーダ: vec3 rockColor(vec3 N, float grain) と、影の中の地面の明るさの比 vec3 shadowTint(vec3 N)
-  light: string;
+  light: string;  // 岩の画素シェーダ: vec3 rockColor(vec3 N, float grain)
+  // 影の画素シェーダ: 影の中の地面の色 vec3 shadedGround()。LARGEST は岩の直径の最大。影が要らなければ省く
+  shade?: string;
 }
 
 export interface RockOptions extends Omit<ScatterOptions, 'bulk'> {
@@ -253,6 +255,9 @@ export interface RockOptions extends Omit<ScatterOptions, 'bulk'> {
 export const COVER_ORDER = 1;
 export const SHADOW_ORDER = 2;
 export const ROCK_ORDER = 3;
+
+// 地面にほぼ重ねて描く物は、奥行きだけをわずかに手前へずらし、地面とのちらつきを防ぐ
+export const NUDGE = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8 };
 
 export interface RockLayer { rocks: THREE.Mesh[]; shadows: THREE.Mesh[]; scatter: Scatter }
 
@@ -279,14 +284,14 @@ export function createRocks(setting: RockSetting, options: RockOptions): RockLay
   return {
     scatter,
     rocks: meshes(ROCK_ORDER, { fragmentShader: ROCK_FRAGMENT(setting.light) }),
-    // 平らにつぶした岩は、日の当たる側の面だけが表を向く。表だけを描けば、影が二重に掛からない
-    shadows: meshes(SHADOW_ORDER, {
-      defines: { SHADOW: '' },
-      fragmentShader: SHADOW_FRAGMENT(setting.light),
+    // 下の色と影の中の色の、暗い方を残す。岩が込み合って影が重なっても、1つ分より暗くならない
+    shadows: !setting.shade ? [] : meshes(SHADOW_ORDER, {
+      defines: { SHADOW: '', LARGEST: options.largest.toFixed(1) },
+      fragmentShader: SHADOW_FRAGMENT(setting.shade),
       blending: THREE.CustomBlending,
-      blendSrc: THREE.ZeroFactor,
-      blendDst: THREE.SrcColorFactor,
+      blendEquation: THREE.MinEquation,
       depthWrite: false,
+      ...NUDGE,
     }),
   };
 }

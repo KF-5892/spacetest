@@ -183,6 +183,24 @@ vec3 hazed(vec3 col, vec3 ray) {
 }
 `;
 
+// 地面の色。これも地面と、その上に落ちる影で共有する。先に NOISE_GLSL を置いておくこと
+const COLOR_GLSL = /* glsl */ `
+vec3 groundColor(vec3 at, float slope) {
+  // 斜面(峡谷の壁)は地層の縞、平地は砂。ノイズは重いので、見える方だけ計算する
+  float rock = smoothstep(0.22, 0.55, slope);
+  vec3 col = vec3(0.0);
+  if (rock > 0.0) {
+    float band = sin(at.y * 0.35 + fbm(at * 0.02) * 2.5) * 0.5 + 0.5;
+    col += rock * mix(vec3(0.42, 0.18, 0.10), vec3(0.72, 0.42, 0.24), band);
+  }
+  if (rock < 1.0) {
+    float dust = fbm(vec3(at.x * 0.012, 0.0, at.z * 0.012)) * 0.5 + 0.5;
+    col += (1.0 - rock) * mix(vec3(0.55, 0.28, 0.16), vec3(0.80, 0.55, 0.36), dust);
+  }
+  return col;
+}
+`;
+
 // 低く飛んだときに見える、砂の細かな起伏と小石。1個ずつ形を持つ岩(20cm以上)より小さなものを受け持つ
 const PEBBLE_GLSL = /* glsl */ `
 vec3 hash3(ivec2 cell, uint salt) {
@@ -270,23 +288,12 @@ function createTerrainMesh(uniforms: Record<string, THREE.IUniform>): THREE.Mesh
       uniform float uNearDetail;
       ${LIGHT_GLSL}
       ${NOISE_GLSL}
+      ${COLOR_GLSL}
       ${PEBBLE_GLSL}
       void main() {
         vec3 N = normalize(vNormalW);
         float slope = 1.0 - N.y;
-
-        // 斜面(峡谷の壁)は地層の縞、平地は砂。ノイズは重いので、見える方だけ計算する
-        float rock = smoothstep(0.22, 0.55, slope);
-        vec3 col = vec3(0.0);
-        if (rock > 0.0) {
-          float band = sin(vWorldPos.y * 0.35 + fbm(vWorldPos * 0.02) * 2.5) * 0.5 + 0.5;
-          col += rock * mix(vec3(0.42, 0.18, 0.10), vec3(0.72, 0.42, 0.24), band);
-        }
-        if (rock < 1.0) {
-          float dust = fbm(vec3(vWorldPos.x * 0.012, 0.0, vWorldPos.z * 0.012)) * 0.5 + 0.5;
-          col += (1.0 - rock) * mix(vec3(0.55, 0.28, 0.16), vec3(0.80, 0.55, 0.36), dust);
-        }
-
+        vec3 col = groundColor(vWorldPos, slope);
         if (uNearDetail > 0.0) addNearDetail(col, N, slope);
         col *= sunlight(max(dot(N, uLightDir), 0.0));
         gl_FragColor = vec4(hazed(col, vWorldPos - cameraPosition), 1.0);
@@ -383,6 +390,7 @@ export function createMarsSurface(shared: SharedUniforms): Surface {
     uniforms,
     ground: GRID_GLSL + drawnGroundGlsl(LEVELS, HALF),
     light: LIGHT_GLSL,
+    color: COLOR_GLSL,
   });
   group.add(skyDome);
   group.add(createTerrainMesh(uniforms));

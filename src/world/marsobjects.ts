@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createDustDevils } from './dustdevils';
 import { seededRandom } from './heightfield';
 import { NOISE_GLSL } from './noise';
-import { COVER_ORDER, createRocks, gatherRocks } from './rocks';
+import { COVER_ORDER, createRocks, gatherRocks, NUDGE } from './rocks';
 import type { RockLayer, RockSetting } from './rocks';
 import { Scatter, ViewWedge } from './scatter';
 
@@ -20,6 +20,7 @@ export interface MarsGround {
   uniforms: Record<string, THREE.IUniform>;
   ground: string; // 頂点シェーダ: drawnGroundGlsl()
   light: string;  // 画素シェーダ: vec3 sunlight(float diff), vec3 hazed(vec3 col, vec3 ray)
+  color: string;  // 画素シェーダ: vec3 groundColor(vec3 at, float slope)
 }
 
 function sstep(edge0: number, edge1: number, v: number): number {
@@ -42,8 +43,11 @@ function patches(x: number, z: number, size: number): number {
   return sum / 4;
 }
 
-function createMarsRocks(mars: MarsGround, rubble: (x: number, z: number) => number): RockLayer[] {
-  const { heightAt } = mars;
+// 一辺 size の区画ごとに、尾根の砂の高さを調べる関数を作る。返す関数は、(x, z) から半径 r の中で最も高い所を答える
+type SandIn = (x0: number, z0: number, size: number) => (x: number, z: number, r: number) => number;
+
+function createMarsRocks(mars: MarsGround, rubble: (x: number, z: number) => number, sandIn: SandIn): RockLayer[] {
+  const { heightAt, toSun } = mars;
 
   // 岩が地面を覆う割合。着陸機が降りた平地で2〜5%、崖の下では落石が積もって20%を超える
   const rockCover = (x: number, z: number): number => {
@@ -66,18 +70,25 @@ function createMarsRocks(mars: MarsGround, rubble: (x: number, z: number) => num
     `,
     light: /* glsl */ `
       ${mars.light}
-      // 玄武岩の暗い地肌に、上を向いた面ほど赤い塵が積もる
+      // 玄武岩の暗い地肌に、上を向いた面ほど赤い塵が積もる。積もり方は岩ごとに違う
       vec3 rockColor(vec3 N, float grain) {
-        vec3 stone = mix(vec3(0.33, 0.235, 0.19), vec3(0.52, 0.34, 0.235), fract(vRandom * 91.0)) * (1.0 + 0.35 * grain);
-        float dust = smoothstep(0.35, 0.95, N.y + 0.25 * grain) * 0.75 + 0.3 * (1.0 - smoothstep(0.0, 0.35, vAbove));
+        vec3 stone = mix(vec3(0.27, 0.205, 0.17), vec3(0.47, 0.325, 0.24), fract(vRandom * 91.0)) * (1.0 + 0.35 * grain);
+        float dust = smoothstep(0.35, 0.95, N.y + 0.25 * grain) * mix(0.1, 0.7, fract(vRandom * 57.0)) + 0.3 * (1.0 - smoothstep(0.0, 0.35, vAbove));
         vec3 col = mix(stone, vec3(0.70, 0.43, 0.27), dust);
-        float open = 0.6 + 0.4 * smoothstep(-0.1, 0.45, vAbove); // 地面に近い所ほど空からの光が届きにくい
+        vec3 sky = sunlight(0.0);
+        vec3 sun = sunlight(max(dot(N, uLightDir), 0.0)) - sky;
         vec3 bounce = vec3(0.24, 0.15, 0.10) * (0.5 - 0.5 * N.y); // 日の当たる地面からの照り返し
-        return hazed(col * (sunlight(max(dot(N, uLightDir), 0.0)) + bounce) * open, vRel);
+        float open = 0.5 + 0.5 * smoothstep(-0.1, 0.45, vAbove); // 地面に近い所ほど、空からの光は届きにくい
+        return hazed(col * (sun + (sky + bounce) * open), vRel);
       }
-      vec3 shadowTint(vec3 N) {
-        vec3 sand = vec3(0.66, 0.40, 0.25);
-        return hazed(sand * sunlight(0.0), vRel) / hazed(sand * sunlight(max(dot(N, uLightDir), 0.0)), vRel);
+    `,
+    shade: /* glsl */ `
+      ${mars.light}
+      ${NOISE_GLSL}
+      ${mars.color}
+      vec3 shadedGround() {
+        float slope = 1.0 - inversesqrt(1.0 + dot(vSlope, vSlope));
+        return hazed(groundColor(cameraPosition + vRel, slope) * sunlight(0.0), vRel);
       }
     `,
   };
@@ -87,6 +98,7 @@ function createMarsRocks(mars: MarsGround, rubble: (x: number, z: number) => num
       tile, range, capacity, facets, detail, salt, largest: d1,
       fill(x0, z0, rand, put) {
         const cell = tile / cells;
+        const sand = sandIn(x0, z0, tile);
         for (let j = 0; j < cells; j++) {
           for (let i = 0; i < cells; i++) {
             const k = rockCover(x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell);
@@ -97,7 +109,15 @@ function createMarsRocks(mars: MarsGround, rubble: (x: number, z: number) => num
             const tries = cell * cell * (4 / Math.PI) * k * q * spread * Math.exp(-q * d0);
             for (let n = Math.floor(tries + rand()); n > 0; n--) {
               const d = 1 / (1 / d0 - rand() * spread);
-              if (rand() < Math.exp(-q * (d - d0))) put((i + rand()) * cell, (j + rand()) * cell, d, rand());
+              if (rand() >= Math.exp(-q * (d - d0))) continue;
+              const x = x0 + (i + rand()) * cell;
+              const z = z0 + (j + rand()) * cell;
+              const random = rand();
+              // 砂の尾根に埋もれる岩と、影が尾根に掛かる岩は置かない
+              const r = 0.5 * d;
+              const shade = r / toSun.y;
+              if (Math.max(sand(x, z, r), sand(x - toSun.x * shade, z - toSun.z * shade, r)) > 0.1 + 0.1 * d) continue;
+              put(x - x0, z - z0, d, random);
             }
           }
         }
@@ -113,7 +133,7 @@ function createMarsRocks(mars: MarsGround, rubble: (x: number, z: number) => num
 }
 
 // 地面にかぶせて、縁を地面の色に溶け込ませる物。頂点側は cover(位置, 地面からの高さ) を、
-// 画素側は paint(色, 傾き, 濃さ) を最後に呼ぶ
+// 画素側は paint(色, 傾き, 濃さ) を最後に呼ぶ。縁は、地面に沈めると切り口が見えるので、わずかに浮かせたまま濃さを0にして消す
 function createCover(scatter: Scatter, mars: MarsGround, vertex: string, fragment: string, shared = ''): THREE.Mesh[] {
   const material = new THREE.ShaderMaterial({
     uniforms: { ...mars.uniforms, uOrigin: scatter.origin },
@@ -148,6 +168,7 @@ function createCover(scatter: Scatter, mars: MarsGround, vertex: string, fragmen
     blendSrc: THREE.SrcAlphaFactor,
     blendDst: THREE.OneMinusSrcAlphaFactor,
     blendSrcAlpha: THREE.OneFactor, // 画面の不透明度は1のまま保つ
+    ...NUDGE,
   });
   return scatter.geometries.map((geometry) => {
     const mesh = new THREE.Mesh(geometry, material);
@@ -161,7 +182,7 @@ function createCover(scatter: Scatter, mars: MarsGround, vertex: string, fragmen
 // 風で動く砂の尾根。谷底では、谷に沿って吹く風を横切る向きに、はしご段のように並ぶ
 const RIPPLE_RANGE = 1700;
 
-function createRipples(mars: MarsGround): { meshes: THREE.Mesh[]; scatter: Scatter } {
+function createRipples(mars: MarsGround, boxwork: (x: number, z: number) => number): { meshes: THREE.Mesh[]; scatter: Scatter; sandIn: SandIn } {
   const { heightAt, canyonCenter, canyonSpacing } = mars;
   const strips = [[28, 10], [14, 4]].map(([along, across]) => new THREE.PlaneGeometry(2, 2, along, across).rotateX(-Math.PI / 2));
   // 谷の軸を横切る向き(cos, sin)
@@ -213,6 +234,7 @@ function createRipples(mars: MarsGround): { meshes: THREE.Mesh[]; scatter: Scatt
           if (x < x0 || x >= x0 + tile || z < z0 || z >= z0 + tile) continue;
           const drift = sstep(0.62, 1.05, patches(x + 900, z - 400, 420));
           if (drift < 0.05 || Math.abs(z - canyonCenter(x, index)) < 230) continue;
+          if ([-34, 0, 34].some((s) => boxwork(x + s * ux, z + s * uz) > 0)) continue; // 網目状の尾根には重ねない
           if (Math.hypot(heightAt(x + 12, z) - heightAt(x - 12, z), heightAt(x, z + 12) - heightAt(x, z - 12)) / 24 > 0.16) continue;
           const height = (0.5 + 0.9 * rand()) * (0.4 + 0.6 * drift);
           put(x - x0 + (rand() - 0.5) * 12, z - z0 + (rand() - 0.5) * 6, (30 + 38 * rand()) * (0.6 + 0.4 * drift), rand(), ux, uz, 6 + height * 3, height);
@@ -241,7 +263,7 @@ function createRipples(mars: MarsGround): { meshes: THREE.Mesh[]; scatter: Scatt
         vec2 p = center + along * position.x * 0.5 * place.z + across * (position.z * 0.5 * width + bend);
         vStrip = vec3(position.z, taper, width);
         vRidge = vec3(along, detail.w);
-        cover(p, pow(1.0 - abs(position.z), 1.35) * taper * detail.w - 0.1); // 裾は地面にわずかに沈める
+        cover(p, pow(1.0 - abs(position.z), 1.35) * taper * detail.w + 0.05);
       }
     `, /* glsl */ `
       varying vec3 vStrip;
@@ -259,7 +281,41 @@ function createRipples(mars: MarsGround): { meshes: THREE.Mesh[]; scatter: Scatt
         paint(sand, steep * across, smoothstep(0.02, 0.42, edge) * smoothstep(0.0, 0.5, vStrip.y));
       }
     `);
-  return { meshes, scatter };
+  const sandIn: SandIn = (x0, z0, size) => {
+    const spare = 20; // 尾根の曲がりと幅の半分に、岩と影の広がりを足した余裕
+    const reach = 50 + spare; // 最も長い尾根の半分に、余裕を足した長さ
+    const near: number[] = [];
+    for (let tz = Math.floor((z0 - reach) / tile); tz * tile < z0 + size + reach; tz++) {
+      for (let tx = Math.floor((x0 - reach) / tile); tx * tile < x0 + size + reach; tx++) {
+        const items = scatter.itemsIn(tx, tz);
+        for (let k = 0; k < items.length; k += 8) {
+          const x = tx * tile + items[k];
+          const z = tz * tile + items[k + 1];
+          const apart = size / 2 + items[k + 2] / 2 + spare;
+          if (Math.abs(x - x0 - size / 2) < apart && Math.abs(z - z0 - size / 2) < apart) near.push(x, z, ...items.slice(k + 2, k + 8));
+        }
+      }
+    }
+    // 上の頂点シェーダと同じ形
+    return (x, z, r) => {
+      let sand = 0;
+      for (let k = 0; k < near.length; k += 8) {
+        const [dx, dz, length] = [x - near[k], z - near[k + 1], near[k + 2]];
+        const [ax, az, breadth, height] = [near[k + 4], near[k + 5], near[k + 6], near[k + 7]];
+        const along = dx * ax + dz * az;
+        const u = (Math.sign(along) * Math.max(0, Math.abs(along) - r)) / (0.5 * length);
+        if (Math.abs(u) >= 1) continue;
+        const taper = Math.sqrt(1 - u * u);
+        const seed = near[k + 3] * 6.2832;
+        const bend = (Math.sin(u * 2.4 + seed) + 0.4 * Math.sin(u * 5.7 + seed * 3)) * Math.min(0.4 * breadth, 0.045 * length);
+        const aside = Math.max(0, Math.abs(dz * ax - dx * az - bend) - r);
+        const edge = 1 - aside / (0.5 * breadth * (0.35 + 0.65 * taper));
+        if (edge > 0) sand = Math.max(sand, edge ** 1.35 * taper * height);
+      }
+      return sand;
+    };
+  };
+  return { meshes, scatter, sandIn };
 }
 
 // ---- 網目状の尾根(ボックスワーク) ----------------------------------------
@@ -388,7 +444,7 @@ function createBoxwork(mars: MarsGround): { meshes: THREE.Mesh[]; scatter: Scatt
         vec2 p = uOrigin + place.xy + inner;
         float mask = (1.0 - smoothstep(0.55, 1.0, length(fromField) / (detail.z * wobble))) * (1.0 - smoothstep(0.8, 1.0, length(p) / ${BOX_RANGE.toFixed(1)}));
         vCell = vec3(position.y, crest * mask, mask);
-        cover(p, ridge(position.y) * crest * mask + 0.25 * mask - 0.1);
+        cover(p, ridge(position.y) * crest * mask + 0.05);
       }
     `, /* glsl */ `
       varying vec3 vCell;
@@ -429,9 +485,9 @@ function createBoxwork(mars: MarsGround): { meshes: THREE.Mesh[]; scatter: Scatt
 
 export function createMarsObjects(mars: MarsGround): { group: THREE.Group; follow(camera: THREE.PerspectiveCamera, lite: boolean): void } {
   const group = new THREE.Group();
-  const ripples = createRipples(mars);
   const boxwork = createBoxwork(mars);
-  const rocks = gatherRocks(createMarsRocks(mars, boxwork.at), 2);
+  const ripples = createRipples(mars, boxwork.at);
+  const rocks = gatherRocks(createMarsRocks(mars, boxwork.at, ripples.sandIn), 2);
   const devils = createDustDevils(mars);
   group.add(...ripples.meshes, ...boxwork.meshes, rocks.group, devils.group);
   const view = new ViewWedge();
