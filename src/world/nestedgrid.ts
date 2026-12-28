@@ -48,3 +48,56 @@ float morphedHeight(ivec2 g, float amount) {
   return mix(h, coarse, amount);
 }
 `;
+
+// 地面に置く物のために、描かれている地面の高さと傾きを好きな位置で求める。段の選び方も三角形の張り方も
+// 上のメッシュと同じにしてあるので、遠くの粗い段の上でも物が浮いたり埋まったりしない。
+// p はカメラから見た水平位置。戻り値は x=高さ, yz=傾き。先に次のものを定義しておくこと:
+//   int level; float gridSpacing()=その段の格子間隔; vec2 gridOrigin()=格子点0のカメラから見た位置; gridHeight(g)
+// 頂点を地平線の丸みに沿って下げている地表では、その下げ幅を drop に書く(at はカメラから見た水平位置)
+export function drawnGroundGlsl(levels: number, half: number, drop = '0.0'): string {
+  return /* glsl */ `
+float nodeHeight(ivec2 g) {
+  float s = gridSpacing();
+  vec2 at = gridOrigin() + vec2(g) * s;
+  return morphedHeight(g, morphAmount(at, s * ${half.toFixed(1)})) - (${drop});
+}
+
+void pickLevel(vec2 p) {
+  for (level = 0; level < ${levels - 1}; level++) {
+    vec2 q = abs(p - gridOrigin());
+    if (max(q.x, q.y) < gridSpacing() * ${half.toFixed(1)}) break;
+  }
+}
+
+vec3 drawnGround(vec2 p) {
+  pickLevel(p);
+  float s = gridSpacing();
+  vec2 q = (p - gridOrigin()) / s;
+  ivec2 g = ivec2(floor(q));
+  vec2 f = q - vec2(g);
+  float right = nodeHeight(g + ivec2(1, 0));
+  float down = nodeHeight(g + ivec2(0, 1));
+  if (f.x + f.y < 1.0) {
+    float h = nodeHeight(g);
+    vec2 rise = vec2(right, down) - h;
+    return vec3(h + dot(rise, f), rise / s);
+  }
+  float h = nodeHeight(g + ivec2(1, 1));
+  vec2 rise = h - vec2(down, right);
+  return vec3(h - dot(rise, 1.0 - f), rise / s);
+}
+
+// p にある物が画面に入りようがなければ true。頂点の重い計算をする前に捨てるために使う。
+// size は影まで含めた物の広がり。高さは最寄りの格子点で代用するので、そのずれの分も広めに見る
+bool offscreen(vec2 p, float size) {
+  pickLevel(p);
+  float s = gridSpacing();
+  vec2 at = p;
+  float h = gridHeight(ivec2(round((p - gridOrigin()) / s))) - (${drop});
+  vec3 v = mat3(viewMatrix) * vec3(p.x, h - cameraPosition.y, p.y);
+  vec2 k = vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
+  vec2 out2 = (abs(v.xy) * k + v.z) / sqrt(k * k + 1.0);
+  return max(out2.x, out2.y) > size + 1.5 * s + 0.03 * length(p);
+}
+`;
+}

@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { Heightfield } from './heightfield';
 import { buildMoonTerrain, MOON_SLOPE_RANGE, MOON_SUN_ELEVATION } from './moonscape';
 import type { MoonTerrain } from './moonscape';
-import { createNestedGrid, MORPH_GLSL } from './nestedgrid';
+import { createMoonObjects } from './moonobjects';
+import type { MoonObjects } from './moonobjects';
+import { createNestedGrid, drawnGroundGlsl, MORPH_GLSL } from './nestedgrid';
 import { createEarth } from './planets';
 import type { SharedUniforms } from './planets';
 import type { Surface } from './surface';
@@ -26,7 +28,41 @@ const EARTH_APPARENT_RADIUS = 293;
 const LEVELS = 5;
 const HALF = 96; // 1段あたりの半径(セル数)
 
-function createGround(t: MoonTerrain): THREE.Mesh {
+// 地面の格子の読み方。地面のメッシュと、その上に置く物で共有する
+const GRID_GLSL = /* glsl */ `
+uniform sampler2D uHeight;
+uniform float uSize;
+uniform float uBend;
+int level;
+float gridSpacing() { return uSize / float(textureSize(uHeight, 0).x) * float(1 << level); }
+// 格子の2倍きざみでカメラに追従させ、頂点が地形の同じ場所に乗り続けるようにする(波打ち防止)
+ivec2 gridCenter() { return ivec2(floor(cameraPosition.xz / (gridSpacing() * 2.0))) * 2; }
+vec2 gridOrigin() { return vec2(gridCenter()) * gridSpacing() - cameraPosition.xz; }
+float gridHeight(ivec2 g) {
+  int n = textureSize(uHeight, 0).x;
+  return texelFetch(uHeight, ((g + gridCenter()) * (1 << level)) & (n - 1), 0).r;
+}
+${MORPH_GLSL}
+`;
+
+// 日の光と地球の照り返し。これも地面と物で共有し、物だけが浮いた色にならないようにする
+const LIGHT_GLSL = /* glsl */ `
+uniform vec3 uSun;
+uniform vec3 uEarth;
+// 反射率1の面の明るさ。V は視点への向き, sunlit は日の当たる割合
+vec3 moonLight(vec3 N, vec3 V, float sunlit) {
+  float mu0 = max(dot(N, uSun), 0.0);
+  // 月の砂は平らに見える反射をするので、ランバートより明暗差を弱める
+  float lit = mix(mu0, mu0 / (mu0 + max(dot(N, V), 0.0) + 0.25), 0.45) * 1.9;
+  // 太陽を背にした側が明るくなる(衝効果)
+  lit *= 1.0 + 0.35 * pow(max(dot(V, uSun), 0.0), 8.0);
+  // 影の中は地球の照り返しで見せる。真っ黒だと地面との距離がつかめない
+  vec3 earthshine = vec3(0.036, 0.042, 0.054) + max(dot(N, uEarth), 0.0) * vec3(0.24, 0.30, 0.42);
+  return lit * sunlit * vec3(1.0, 0.98, 0.94) + earthshine;
+}
+`;
+
+function createUniforms(t: MoonTerrain): Record<string, THREE.IUniform> {
   const height = new THREE.DataTexture(t.height, t.n, t.n, THREE.RedFormat, THREE.FloatType);
   height.needsUpdate = true;
   const relief = new THREE.DataTexture(t.texels, t.n, t.n, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -36,35 +72,29 @@ function createGround(t: MoonTerrain): THREE.Mesh {
   relief.generateMipmaps = true;
   relief.anisotropy = 8;
   relief.needsUpdate = true;
+  return {
+    uHeight: { value: height },
+    uRelief: { value: relief },
+    uSun: { value: SUN_DIR },
+    uEarth: { value: EARTH_DIR },
+    uSize: { value: t.size },
+    uBend: { value: 0.5 / GROUND_RADIUS },
+    uSlopeRange: { value: MOON_SLOPE_RANGE },
+  };
+}
 
+function createGround(uniforms: Record<string, THREE.IUniform>): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
-    uniforms: {
-      uHeight: { value: height },
-      uRelief: { value: relief },
-      uSun: { value: SUN_DIR },
-      uEarth: { value: EARTH_DIR },
-      uSize: { value: t.size },
-      uBend: { value: 0.5 / GROUND_RADIUS },
-      uSlopeRange: { value: MOON_SLOPE_RANGE },
-    },
+    uniforms,
     vertexShader: /* glsl */ `
-      uniform sampler2D uHeight;
-      uniform float uSize;
-      uniform float uBend;
       varying vec2 vGround;
       varying vec3 vWorldPos;
-      int stride; // この段の格子間隔(高さテクスチャの画素数)
-      float gridHeight(ivec2 g) {
-        int n = textureSize(uHeight, 0).x;
-        return texelFetch(uHeight, (g * stride) & (n - 1), 0).r;
-      }
-      ${MORPH_GLSL}
+      ${GRID_GLSL}
       void main() {
-        stride = 1 << int(position.y);
-        float cell = uSize / float(textureSize(uHeight, 0).x) * float(stride);
-        // 格子の2倍きざみでカメラに追従させ、頂点が地形の同じ場所に乗り続けるようにする(波打ち防止)
-        ivec2 g = ivec2(position.xz) + ivec2(floor(cameraPosition.xz / (cell * 2.0))) * 2;
-        vGround = vec2(g) * cell;
+        level = int(position.y);
+        float cell = gridSpacing();
+        ivec2 g = ivec2(position.xz);
+        vGround = vec2(g + gridCenter()) * cell;
         vec2 fromCamera = vGround - cameraPosition.xz;
         float h = morphedHeight(g, morphAmount(fromCamera, cell * ${HALF.toFixed(1)}));
         float d = length(fromCamera);
@@ -75,12 +105,11 @@ function createGround(t: MoonTerrain): THREE.Mesh {
     `,
     fragmentShader: /* glsl */ `
       uniform sampler2D uRelief;
-      uniform vec3 uSun;
-      uniform vec3 uEarth;
       uniform float uSize;
       uniform float uSlopeRange;
       varying vec2 vGround;
       varying vec3 vWorldPos;
+      ${LIGHT_GLSL}
 
       // PCG3D (Jarzynski & Olano 2020)
       vec3 hash3(ivec2 c) {
@@ -137,15 +166,7 @@ function createGround(t: MoonTerrain): THREE.Mesh {
 
         vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
         vec3 V = normalize(cameraPosition - vWorldPos);
-        float mu0 = max(dot(N, uSun), 0.0);
-        // 月の砂は平らに見える反射をするので、ランバートより明暗差を弱める
-        float lit = mix(mu0, mu0 / (mu0 + max(dot(N, V), 0.0) + 0.25), 0.45) * 1.9;
-        // 太陽を背にした側が明るくなる(衝効果)
-        lit *= 1.0 + 0.35 * pow(max(dot(V, uSun), 0.0), 8.0);
-        // 影の中は地球の照り返しで見せる。真っ黒だと地面との距離がつかめない
-        vec3 earthshine = vec3(0.036, 0.042, 0.054) + max(dot(N, uEarth), 0.0) * vec3(0.24, 0.30, 0.42);
-        vec3 col = albedo * (lit * relief.b * vec3(1.0, 0.98, 0.94) + earthshine);
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(albedo * moonLight(N, V, relief.b), 1.0);
       }
     `,
   });
@@ -160,10 +181,20 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
   group.add(earth.group);
 
   let field: Heightfield | null = null;
+  let objects: MoonObjects | null = null;
   let loading = false;
   const receive = (t: MoonTerrain) => {
     field = new Heightfield(t.n, t.size, t.height);
-    group.add(createGround(t));
+    const uniforms = createUniforms(t);
+    objects = createMoonObjects({
+      field,
+      terrain: t,
+      toSun: SUN_DIR,
+      uniforms,
+      ground: GRID_GLSL + drawnGroundGlsl(LEVELS, HALF, 'dot(at, at) * uBend'),
+      light: LIGHT_GLSL,
+    });
+    group.add(createGround(uniforms), objects.group);
   };
 
   return {
@@ -189,20 +220,24 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
       };
     },
     heightAt(x, z) {
-      return field ? field.at(x, z) : 0;
+      return objects ? objects.heightAt(x, z) : 0;
     },
     wrap(pos) {
       if (!field) return;
       pos.x -= field.size * Math.round(pos.x / field.size);
       pos.z -= field.size * Math.round(pos.z / field.size);
     },
+    keepOffWalls(pos) {
+      objects?.keepOffWalls(pos);
+    },
     // 滑り込むうちに大クレーターの縁を越え、中央丘と影が開ける位置
     spawn() {
       const y = this.heightAt(60, 60) + 170;
       return { pos: new THREE.Vector3(60, y, 60), look: new THREE.Vector3(1060, y - 170, -60) };
     },
-    follow(camera) {
-      earth.group.position.copy(camera).addScaledVector(EARTH_DIR, EARTH_DISTANCE);
+    follow(camera, _touring, lite) {
+      objects?.follow(camera, lite);
+      earth.group.position.copy(camera.position).addScaledVector(EARTH_DIR, EARTH_DISTANCE);
     },
   };
 }

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { HeightWindow } from './heightwindow';
-import { createNestedGrid, MORPH_GLSL } from './nestedgrid';
+import { createMarsObjects } from './marsobjects';
+import { createNestedGrid, drawnGroundGlsl, MORPH_GLSL } from './nestedgrid';
 import { NOISE_GLSL } from './noise';
+import type { SharedUniforms } from './planets';
 import type { Surface } from './surface';
 
 // ============================================================
@@ -149,38 +151,110 @@ const LEVELS = 4;  // 最外周(±7360)は霞に完全に溶ける
 const HALF = 92;   // 1段あたりの半径(セル数)
 const WINDOW = 192; // 高さを持つ範囲(セル数)。法線の計算に使う両端2セルぶん広い
 
-// skyHaze が 1 のとき、遠くの霞をその向きの空の色に合わせる。0 なら霞は一色のまま
-function createTerrainMesh(heights: HeightWindow, skyHaze: THREE.IUniform<number>): THREE.Mesh {
+// 地面の格子の読み方。地面のメッシュと、その上に置く物で共有する
+const GRID_GLSL = /* glsl */ `
+uniform highp sampler2DArray uHeights;
+uniform vec4 uPlacement[${LEVELS}];
+uniform float uCell;
+int level;
+float gridSpacing() { return uCell * float(1 << level); }
+vec2 gridOrigin() { return uPlacement[level].xy; }
+float gridHeight(ivec2 g) {
+  int n = textureSize(uHeights, 0).x;
+  return texelFetch(uHeights, ivec3((g + ivec2(uPlacement[level].zw) + n) % n, level), 0).r;
+}
+${MORPH_GLSL}
+`;
+
+// 日の光と霞。これも地面と物で共有し、物だけが浮いた色にならないようにする
+const LIGHT_GLSL = /* glsl */ `
+uniform float uFogDensity;
+uniform float uSkyHaze; // 1 のとき、遠くの霞をその向きの空の色に合わせる。0 なら霞は一色のまま
+${SKY_GLSL}
+vec3 sunlight(float diff) {
+  return (0.30 + 0.95 * diff) * vec3(1.0, 0.93, 0.85);
+}
+vec3 hazed(vec3 col, vec3 ray) {
+  float dist = length(ray);
+  float fog = 1.0 - exp(-dist * uFogDensity);
+  // 霞が一色だと、太陽のまわりの明るい空を背に、大地の果てが暗い線になって見える
+  vec3 haze = mix(uHorizon, skyColor(ray / dist), uSkyHaze * smoothstep(0.90, 0.99, fog));
+  return mix(col, haze, fog);
+}
+`;
+
+// 低く飛んだときに見える、砂の細かな起伏と小石。1個ずつ形を持つ岩(20cm以上)より小さなものを受け持つ
+const PEBBLE_GLSL = /* glsl */ `
+vec3 hash3(ivec2 cell, uint salt) {
+  uvec3 v = uvec3(uvec2(cell), salt) * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  v ^= v >> 16u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return vec3(v) / 4294967295.0;
+}
+
+// 升目ごとに半球を1つ置く。升目の並びが見えないよう、層ごとに向きを変えて重ねる
+void addPebbles(inout vec3 col, inout vec3 N, float cell, float angle, uint salt, float amount, float pixel) {
+  float c = cos(angle);
+  float s = sin(angle);
+  mat2 turn = mat2(c, -s, s, c); // 地面の向き → 升目の向き
+  vec2 q = turn * vWorldPos.xz / cell;
+  ivec2 id = ivec2(floor(q));
+  vec3 r = hash3(id, salt);
+  float size = 0.055 + 0.105 * r.z * r.z; // 升目に対する半径
+  float seen = 1.0 - smoothstep(0.5, 1.6, pixel / (size * cell));
+  if (seen <= 0.0 || fract(r.z * 57.0) > amount) return;
+  vec2 d = ((q - vec2(id)) - (0.32 + 0.36 * r.xy)) / size; // 小石の中心から。半径が1
+  d.x *= 0.75 + 0.5 * fract(r.x * 31.0);
+  float d2 = dot(d, d);
+  if (d2 < 1.0) {
+    vec2 out2 = d * turn; // 升目の向き → 地面の向き
+    N = normalize(mix(N, normalize(vec3(out2.x, sqrt(1.0 - d2) * 1.3, out2.y)), seen));
+    col = mix(col, mix(vec3(0.34, 0.24, 0.19), vec3(0.66, 0.44, 0.30), fract(r.y * 13.0)), 0.8 * seen);
+  } else {
+    // 日の方へ進む線が半球に当たる所は影
+    float along = -dot(d, turn * uLightDir.xz);
+    if (along > 0.0 && d2 - along * along < 1.0) col *= 1.0 - 0.45 * seen;
+  }
+}
+
+void addNearDetail(inout vec3 col, inout vec3 N, float slope) {
+  vec3 px = dFdx(vWorldPos);
+  vec3 py = dFdy(vWorldPos);
+  float pixel = sqrt(length(px) * length(py));
+  vec2 at = vWorldPos.xz;
+  float soft = 1.0 - smoothstep(0.25, 1.4, pixel);
+  if (soft <= 0.0) return;
+  // 風がならした砂の、1〜10mほどの起伏
+  float broad = snoise(vec3(at * 0.11, 2.0));
+  vec2 bump = vec2(snoise(vec3(at * 0.23, 7.0)), snoise(vec3(at * 0.23, 13.0))) * 0.10;
+  float fine = 1.0 - smoothstep(0.06, 0.35, pixel);
+  if (fine > 0.0) bump += vec2(snoise(vec3(at * 1.3, 21.0)), snoise(vec3(at * 1.3, 29.0))) * 0.07 * fine;
+  N = normalize(N + vec3(bump.x, 0.0, bump.y) * soft);
+  col *= 1.0 + 0.10 * broad * soft;
+  // 砂に埋もれた所と、砂が吹き払われて小石が残った所
+  float bare = (0.2 + 0.7 * smoothstep(-0.35, 0.6, broad)) * (1.0 - smoothstep(0.03, 0.12, slope));
+  addPebbles(col, N, 0.75, 0.5, 1u, bare, pixel);
+  addPebbles(col, N, 0.38, -0.9, 2u, bare, pixel);
+}
+`;
+
+function createTerrainMesh(uniforms: Record<string, THREE.IUniform>): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
-    uniforms: {
-      ...SKY_UNIFORMS,
-      uHeights: { value: heights.texture },
-      uPlacement: { value: heights.placement },
-      uCell: { value: CELL },
-      uFogDensity: { value: 0.00085 },
-      uSkyHaze: skyHaze,
-    },
+    uniforms,
     vertexShader: /* glsl */ `
-      uniform highp sampler2DArray uHeights;
-      uniform vec4 uPlacement[${LEVELS}];
-      uniform float uCell;
       varying vec3 vWorldPos;
       varying vec3 vNormalW;
-      int level;
-      float gridHeight(ivec2 g) {
-        int n = textureSize(uHeights, 0).x;
-        return texelFetch(uHeights, ivec3((g + ivec2(uPlacement[level].zw) + n) % n, level), 0).r;
-      }
-      ${MORPH_GLSL}
+      ${GRID_GLSL}
       vec2 slopeOver(ivec2 g, int reach, float s) {
         ivec2 e = ivec2(reach, 0);
         return vec2(gridHeight(g + e.xy) - gridHeight(g - e.xy), gridHeight(g + e.yx) - gridHeight(g - e.yx)) / (2.0 * float(reach) * s);
       }
       void main() {
         level = int(position.y);
-        float s = uCell * float(1 << level);
+        float s = gridSpacing();
         ivec2 g = ivec2(position.xz);
-        vec2 fromCamera = uPlacement[level].xy + position.xz * s;
+        vec2 fromCamera = gridOrigin() + position.xz * s;
         float morph = morphAmount(fromCamera, s * ${HALF.toFixed(1)});
         float y = morphedHeight(g, morph);
         vec2 slope = slopeOver(g, 1, s);
@@ -191,12 +265,12 @@ function createTerrainMesh(heights: HeightWindow, skyHaze: THREE.IUniform<number
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform float uFogDensity;
-      uniform float uSkyHaze;
       varying vec3 vWorldPos;
       varying vec3 vNormalW;
-      ${SKY_GLSL}
+      uniform float uNearDetail;
+      ${LIGHT_GLSL}
       ${NOISE_GLSL}
+      ${PEBBLE_GLSL}
       void main() {
         vec3 N = normalize(vNormalW);
         float slope = 1.0 - N.y;
@@ -213,15 +287,9 @@ function createTerrainMesh(heights: HeightWindow, skyHaze: THREE.IUniform<number
           col += (1.0 - rock) * mix(vec3(0.55, 0.28, 0.16), vec3(0.80, 0.55, 0.36), dust);
         }
 
-        float diff = max(dot(N, uLightDir), 0.0);
-        col *= (0.30 + 0.95 * diff) * vec3(1.0, 0.93, 0.85);
-
-        vec3 ray = vWorldPos - cameraPosition;
-        float dist = length(ray);
-        float fog = 1.0 - exp(-dist * uFogDensity);
-        // 霞が一色だと、太陽のまわりの明るい空を背に、大地の果てが暗い線になって見える
-        vec3 haze = mix(uHorizon, skyColor(ray / dist), uSkyHaze * smoothstep(0.90, 0.99, fog));
-        gl_FragColor = vec4(mix(col, haze, fog), 1.0);
+        if (uNearDetail > 0.0) addNearDetail(col, N, slope);
+        col *= sunlight(max(dot(N, uLightDir), 0.0));
+        gl_FragColor = vec4(hazed(col, vWorldPos - cameraPosition), 1.0);
       }
     `,
   });
@@ -291,14 +359,35 @@ function createDustDeck(): THREE.Group {
   return group;
 }
 
-export function createMarsSurface(): Surface {
+export function createMarsSurface(shared: SharedUniforms): Surface {
   const group = new THREE.Group();
   const skyDome = createSkyDome();
   const heights = new HeightWindow(terrainHeight, CELL, LEVELS, WINDOW);
   const skyHaze = { value: 0 };
+  const nearDetail = { value: 0 };
+  const uniforms = {
+    ...SKY_UNIFORMS,
+    uHeights: { value: heights.texture },
+    uPlacement: { value: heights.placement },
+    uCell: { value: CELL },
+    uFogDensity: { value: 0.00085 },
+    uSkyHaze: skyHaze,
+    uNearDetail: nearDetail,
+  };
+  const objects = createMarsObjects({
+    heightAt: terrainHeight,
+    canyonCenter,
+    canyonSpacing: CANYON_SPACING,
+    toSun: SURFACE_LIGHT,
+    time: shared.uTime,
+    uniforms,
+    ground: GRID_GLSL + drawnGroundGlsl(LEVELS, HALF),
+    light: LIGHT_GLSL,
+  });
   group.add(skyDome);
-  group.add(createTerrainMesh(heights, skyHaze));
+  group.add(createTerrainMesh(uniforms));
   group.add(createDustDeck());
+  group.add(objects.group);
   return {
     kind: 'mars',
     label: '火星地表',
@@ -308,6 +397,7 @@ export function createMarsSurface(): Surface {
     prepare() {},
     heightAt: terrainHeight,
     wrap() {},
+    keepOffWalls() {},
     spawn() {
       const x = -900;
       const y = terrainHeight(x, canyonCenter(x)) + 150;
@@ -316,10 +406,13 @@ export function createMarsSurface(): Surface {
         look: new THREE.Vector3(x + 300, y - 30, canyonCenter(x + 300)),
       };
     },
-    follow(camera, touring) {
-      skyDome.position.copy(camera);
-      heights.follow(camera.x, camera.z);
-      skyHaze.value = touring ? 0 : 1; // ツアーの景色は元のまま変えない
+    follow(camera, touring, lite) {
+      skyDome.position.copy(camera.position);
+      heights.follow(camera.position.x, camera.position.z);
+      // ツアーの景色は元のまま変えない
+      skyHaze.value = nearDetail.value = touring ? 0 : 1;
+      objects.group.visible = !touring;
+      if (!touring) objects.follow(camera, lite);
     },
   };
 }

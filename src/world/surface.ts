@@ -18,6 +18,8 @@ export interface Surface {
   prepare(): void;
   heightAt(x: number, z: number): number;
   wrap(pos: THREE.Vector3): void; // 同じ地形が繰り返す地表では、座標を1周期の範囲へ折り返す
+  keepOffWalls(pos: THREE.Vector3): void; // 垂直な壁に囲まれた所では、壁の手前まで押し戻す
   spawn(): Pose;
-  follow(camera: THREE.Vector3, touring: boolean): void; // touring: ツアーで飛んでいる間は true
+  // touring: ツアーで飛んでいる間は true。lite: 低画質。小さな物を省く
+  follow(camera: THREE.PerspectiveCamera, touring: boolean, lite: boolean): void;
 }

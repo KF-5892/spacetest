@@ -1,4 +1,7 @@
 import { Heightfield, periodicNoise, seededRandom, sunlitFraction } from './heightfield';
+import { PIT } from './moonpit';
+import { scatterBoulders } from './moonrocks';
+import type { Crater, MoonRocks } from './moonrocks';
 
 // 月面の地形データを作る。Web Worker で動かすので、ここでは three.js や DOM に触れない。
 
@@ -12,14 +15,6 @@ export const MOON_SLOPE_RANGE = 1.5;
 function sstep(edge0: number, edge1: number, v: number): number {
   const t = Math.min(1, Math.max(0, (v - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
-}
-
-interface Crater {
-  x: number;
-  z: number;
-  r: number;
-  fresh: number; // 0=古く風化して浅い, 1=新しく鋭い
-  rays?: boolean;
 }
 
 // 降下地点の正面に置く、中央丘のある大クレーター
@@ -95,7 +90,25 @@ function stampCrater(f: Heightfield, albedo: Float32Array, warpX: Float32Array, 
   }
 }
 
-export interface MoonTerrain {
+// 縦孔のまわりの、すり鉢状の部分だけを地形に彫る。その底から垂直に落ちる穴は、描画の側が別の形で受け持つ
+function carvePit(f: Heightfield): void {
+  const { n, cell, data } = f;
+  const mask = n - 1;
+  const { x, z, radius, funnel, lip } = PIT;
+  const floor = f.at(x, z) - lip;
+  const ledge = radius + 9; // 穴の縁は、粗い段の格子でも形が崩れないよう平らにしておく
+  const reach = Math.ceil((funnel + 8) / cell);
+  for (let j = Math.floor(z / cell) - reach; j <= Math.ceil(z / cell) + reach; j++) {
+    for (let i = Math.floor(x / cell) - reach; i <= Math.ceil(x / cell) + reach; i++) {
+      const k = (j & mask) * n + (i & mask);
+      const d = Math.hypot(i * cell - x, j * cell - z);
+      const t = Math.min(1, Math.max(0, (d - ledge) / (funnel - ledge)));
+      data[k] = Math.min(data[k], floor + (data[k] - floor) * t ** 0.8);
+    }
+  }
+}
+
+export interface MoonTerrain extends MoonRocks {
   n: number;
   size: number;
   height: Float32Array<ArrayBuffer>;
@@ -194,6 +207,13 @@ export function buildMoonTerrain(): MoonTerrain {
     }
   }
   while (next < craters.length) stampCrater(f, albedo, a, b, craters[next++]);
+  carvePit(f);
 
-  return { n, size: SIZE, height: h, texels: pack(f, albedo, rand) };
+  return {
+    n,
+    size: SIZE,
+    height: h,
+    texels: pack(f, albedo, rand),
+    ...scatterBoulders(f, craters, LANDMARK, highland, rilleCenter),
+  };
 }

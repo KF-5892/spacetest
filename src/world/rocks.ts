@@ -1,0 +1,307 @@
+import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { seededRandom } from './heightfield';
+import { NOISE_GLSL } from './noise';
+import { Scatter } from './scatter';
+import type { ScatterOptions, ViewWedge } from './scatter';
+
+// ============================================================
+// 地面に散らばる岩とその影
+//  - 形は「球を平面で削った多面体」。平面の組だけを持ち、頂点と画素の両方で同じ式から形と面の向きを求める
+//  - 高さは頂点シェーダで、描かれている地面に合わせる
+// ============================================================
+
+const PLANES = 12; // 1個の岩を削る平面の数
+const SHAPES = 64; // 形の種類
+
+const BULK = 4;    // 中心から、最も長い影の先までの距離が、直径の何倍に収まるか
+const LIFT = 0.55; // 岩の中心を、高さの半分の何倍まで地面から出すか(残りは埋まる)
+
+interface Shape {
+  planes: THREE.Vector3[]; // (外向きの法線 ÷ 中心からの距離)
+  top: number;             // 中心から上端までと、横の端まで。平均の半径を1とする
+  reach: number;
+}
+
+// 中心から d の向きの表面までの距離。12乗の和で平面どうしをつなぐ。乗数が大きいほど角が鋭い
+function surfaceAt(planes: THREE.Vector3[], d: THREE.Vector3): number {
+  let sum = 0;
+  for (const p of planes) {
+    const t = Math.max(0, d.dot(p));
+    const t3 = t * t * t;
+    sum += t3 * t3 * t3 * t3;
+  }
+  return sum ** (-1 / 12);
+}
+
+function createShapes(): Shape[] {
+  const rand = seededRandom(7);
+  const d = new THREE.Vector3();
+  return Array.from({ length: SHAPES }, () => {
+    const planes: THREE.Vector3[] = [];
+    const turn = rand() * 6.28;
+    for (let i = 0; i < PLANES; i++) {
+      // 球面に均等に並ぶ向き(フィボナッチ格子)を少しずつずらす
+      const y = 1 - (2 * i + 1) / PLANES;
+      const a = i * 2.39996 + turn;
+      const r = Math.sqrt(1 - y * y);
+      const n = new THREE.Vector3(r * Math.cos(a) + rand() - 0.5, y + (rand() - 0.5) * 0.7, r * Math.sin(a) + rand() - 0.5);
+      planes.push(n.normalize().divideScalar(0.68 + 0.42 * rand()));
+    }
+    // 真上から見た平均の半径を1にそろえ、どの形でも指定した直径になるようにする
+    let radius = 0;
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2;
+      radius += surfaceAt(planes, d.set(Math.cos(a), 0, Math.sin(a))) / 24;
+    }
+    for (const p of planes) p.multiplyScalar(radius);
+
+    let top = 0;
+    let reach = 0;
+    for (let i = 0; i < 400; i++) {
+      const y = 1 - (2 * i + 1) / 400;
+      const r = Math.sqrt(1 - y * y);
+      const w = surfaceAt(planes, d.set(r * Math.cos(i * 2.39996), y, r * Math.sin(i * 2.39996)));
+      top = Math.max(top, w * y);
+      reach = Math.max(reach, w * r);
+    }
+    return { planes, top, reach };
+  });
+}
+
+const shapes = createShapes();
+
+function createTable(columns: number, format: THREE.PixelFormat, data: Float32Array<ArrayBuffer>): THREE.DataTexture {
+  const texture = new THREE.DataTexture(data, columns, SHAPES, format, THREE.FloatType);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+// 行=形の種類, 列=平面
+const planeTable = createTable(PLANES, THREE.RGBAFormat, Float32Array.from(shapes.flatMap(({ planes }) => planes.flatMap((p) => [...p.toArray(), 0]))));
+
+// 岩のもとになる球に近い多面体。細かさ0は八面体、1は正二十面体で、2からは面をさらに分ける
+interface Ball {
+  geometry: THREE.BufferGeometry;
+  reach: THREE.DataTexture; // 中心から、削ったあとの表面までの距離。行=形の種類, 列=多面体の頂点
+}
+const balls = new Map<number, Ball>();
+function ballOf(facets: number): Ball {
+  const known = balls.get(facets);
+  if (known) return known;
+  const solid = facets === 0 ? new THREE.OctahedronGeometry() : new THREE.IcosahedronGeometry(1, facets - 1);
+  solid.deleteAttribute('normal');
+  solid.deleteAttribute('uv');
+  // 球に内接する多面体は、粗いほど小さく見える。どの向きから見ても平均が同じ大きさになるよう広げる(見かけの面積の平均は、表面積の1/4)
+  const position = solid.getAttribute('position');
+  const triangle = new THREE.Triangle();
+  let area = 0;
+  for (let i = 0; i < position.count; i += 3) area += triangle.setFromAttributeAndIndices(position, i, i + 1, i + 2).getArea();
+  const swell = Math.sqrt((4 * Math.PI) / area);
+
+  const geometry = mergeVertices(solid);
+  const corner = geometry.getAttribute('position');
+  const d = new THREE.Vector3();
+  const reach = new Float32Array(SHAPES * corner.count);
+  shapes.forEach(({ planes }, s) => {
+    for (let i = 0; i < corner.count; i++) reach[s * corner.count + i] = swell * surfaceAt(planes, d.fromBufferAttribute(corner, i));
+  });
+  const ball = { geometry, reach: createTable(corner.count, THREE.RedFormat, reach) };
+  balls.set(facets, ball);
+  return ball;
+}
+
+// 岩の、地面から出ている高さと、中心から横の端までの長さ(直径に対する割合)。大きな岩の当たり判定に使う。
+// 乱数の使い方は、下の VERTEX と同じ
+export function rockBulk(random: number): { top: number; reach: number } {
+  const shape = shapes[Math.min(Math.floor(random * SHAPES), SHAPES - 1)];
+  const tall = 0.5 + 0.35 * ((random * 29) % 1);
+  return { top: 0.5 * tall * (shape.top + LIFT), reach: 0.5 * 1.12 * shape.reach };
+}
+
+// 岩1個の値は (x, z, 直径, 乱数 0..1)。乱数1つから、形・向き・高さの違いをすべて決める
+const VERTEX = (ground: string) => /* glsl */ `
+attribute vec4 place;
+uniform vec2 uOrigin;
+uniform float uRange;
+uniform vec3 uToSun;
+uniform highp sampler2D uReach;
+varying vec3 vRel;
+varying vec3 vShape;
+varying float vAbove;
+flat varying int vKind;
+flat varying float vRandom;
+flat varying vec3 vStretch;
+flat varying vec2 vTurn;
+flat varying vec2 vSlope;
+flat varying vec2 vSite;
+${ground}
+void main() {
+  vec2 center = uOrigin + place.xy;
+  if (offscreen(center, ${BULK.toFixed(1)} * place.z)) {
+    gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+    return;
+  }
+  vec3 g = drawnGround(center);
+  vSlope = g.yz;
+  // 遠くの岩と、岩がとどまれないほど急な斜面の岩は、縮めて消す
+  float radius = 0.5 * place.z * (1.0 - smoothstep(0.8, 1.0, length(center) / uRange)) * (1.0 - smoothstep(0.7, 0.9, length(g.yz)));
+  vec3 r = fract(place.w * vec3(17.0, 29.0, 43.0));
+  vKind = min(int(place.w * ${SHAPES}.0), ${SHAPES - 1});
+  vRandom = place.w;
+  vStretch = vec3(1.12, 0.5 + 0.35 * r.y, 0.78 + 0.2 * r.z);
+  vTurn = vec2(cos(r.x * 6.2832), sin(r.x * 6.2832));
+  vShape = position * texelFetch(uReach, ivec2(gl_VertexID, vKind), 0).r;
+
+  vec3 q = vShape * vStretch * radius;
+  q.xz = mat2(vTurn.x, vTurn.y, -vTurn.y, vTurn.x) * q.xz;
+  float above = q.y + ${LIFT} * vStretch.y * radius; // 地面からの高さ
+  vAbove = above / max(radius, 1e-4);
+  vSite = rockSite(center);
+  vec3 p = vec3(center.x + q.x, g.x + dot(vSlope, q.xz) + above, center.y + q.z);
+#ifdef SHADOW
+  // 日の光に沿って地面まで下ろす。遠い側は、影が落ちた先の地面の高さに合わせる
+  p.xz -= uToSun.xz * max(above, 0.0) / max(uToSun.y - dot(g.yz, uToSun.xz), 0.12);
+  p.y = drawnGround(p.xz).x;
+#endif
+  vRel = vec3(p.x, p.y - cameraPosition.y, p.z);
+  vec3 seen = vRel;
+#ifdef SHADOW
+  seen *= 1.0 - min(0.02, 2.0 / length(vRel) + 0.002); // 地面と重なってちらつかないよう、わずかに手前で描く
+#endif
+  gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * seen, 1.0);
+}
+`;
+
+const ROCK_FRAGMENT = (light: string) => /* glsl */ `
+varying vec3 vRel;
+varying vec3 vShape;
+varying float vAbove;
+flat varying int vKind;
+flat varying float vRandom;
+flat varying vec3 vStretch;
+flat varying vec2 vTurn;
+flat varying vec2 vSlope;
+flat varying vec2 vSite;
+uniform highp sampler2D uPlanes;
+${NOISE_GLSL}
+${light}
+// 岩の中心から d の向きにある面の向き。surfaceAt() の式の傾きにあたる
+vec3 faceAt(int kind, vec3 d) {
+  vec3 n = vec3(0.0);
+  for (int i = 0; i < ${PLANES}; i++) {
+    vec3 a = texelFetch(uPlanes, ivec2(i, kind), 0).xyz;
+    float t = max(dot(d, a), 0.0);
+    float t2 = t * t;
+    float t4 = t2 * t2;
+    n += t4 * t4 * t2 * t * a;
+  }
+  return normalize(n);
+}
+void main() {
+  // 岩の形の上で求めた面の向きを、伸び縮み・回転・地面の傾きに合わせて直す
+  vec3 N = faceAt(vKind, normalize(vShape)) / vStretch;
+  N.xz = mat2(vTurn.x, vTurn.y, -vTurn.y, vTurn.x) * N.xz;
+  N = normalize(vec3(N.xz - vSlope * N.y, N.y).xzy);
+
+  // 近くで見たときだけ、細かな凹凸を足す
+  float grain = 0.0;
+  vec3 px = dFdx(vRel);
+  vec3 py = dFdy(vRel);
+  float near = 1.0 - smoothstep(0.02, 0.12, length(fwidth(vShape)));
+  if (near > 0.0) {
+    vec3 s = vShape + vRandom * 40.0;
+    grain = (0.55 * snoise(s * 1.9) + 0.3 * snoise(s * 4.7) + 0.15 * snoise(s * 11.0)) * near;
+    vec3 a = cross(py, N);
+    vec3 b = cross(N, px);
+    float det = dot(px, a);
+    float bump = 0.034 * length(px) / max(length(dFdx(vShape)), 1e-5);
+    N = normalize(abs(det) * N - bump * sign(det) * (dFdx(grain) * a + dFdy(grain) * b));
+  }
+  gl_FragColor = vec4(rockColor(N, grain), 1.0);
+}
+`;
+
+const SHADOW_FRAGMENT = (light: string) => /* glsl */ `
+varying vec3 vRel;
+flat varying float vRandom;
+flat varying vec2 vSlope;
+flat varying vec2 vSite;
+varying float vAbove;
+${light}
+void main() {
+  gl_FragColor = vec4(shadowTint(normalize(vec3(-vSlope.x, 1.0, -vSlope.y))), 1.0);
+}
+`;
+
+// 岩を置く地表の側が用意するもの
+export interface RockSetting {
+  uniforms: Record<string, THREE.IUniform>;
+  toSun: THREE.Vector3;
+  // 頂点シェーダ: drawnGroundGlsl() と、岩の場所の性質を返す vec2 rockSite(vec2 p)
+  ground: string;
+  // 画素シェーダ: vec3 rockColor(vec3 N, float grain) と、影の中の地面の明るさの比 vec3 shadowTint(vec3 N)
+  light: string;
+}
+
+export interface RockOptions extends Omit<ScatterOptions, 'bulk'> {
+  facets: number[]; // 形の細かさ。detail の距離ごとに粗くしていく
+  largest: number;  // 直径の最大
+}
+
+// 描く順。地面(0)に、砂や地肌の模様をなじませ、影を掛けてから、岩を描く
+export const COVER_ORDER = 1;
+export const SHADOW_ORDER = 2;
+export const ROCK_ORDER = 3;
+
+export interface RockLayer { rocks: THREE.Mesh[]; shadows: THREE.Mesh[]; scatter: Scatter }
+
+export function createRocks(setting: RockSetting, options: RockOptions): RockLayer {
+  const shapesByDetail = options.facets.map(ballOf);
+  const scatter = new Scatter(shapesByDetail.map((ball) => ball.geometry), 4, { ...options, bulk: BULK * options.largest });
+  const uniforms = {
+    ...setting.uniforms,
+    uPlanes: { value: planeTable },
+    uOrigin: scatter.origin,
+    uRange: { value: options.range },
+    uToSun: { value: setting.toSun },
+  };
+  const meshes = (order: number, material: THREE.ShaderMaterialParameters) => scatter.geometries.map((geometry, i) => {
+    const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+      uniforms: { ...uniforms, uReach: { value: shapesByDetail[i].reach } },
+      vertexShader: VERTEX(setting.ground),
+      ...material,
+    }));
+    mesh.renderOrder = order;
+    mesh.frustumCulled = false; // 頂点はシェーダで動かす
+    return mesh;
+  });
+  return {
+    scatter,
+    rocks: meshes(ROCK_ORDER, { fragmentShader: ROCK_FRAGMENT(setting.light) }),
+    // 平らにつぶした岩は、日の当たる側の面だけが表を向く。表だけを描けば、影が二重に掛からない
+    shadows: meshes(SHADOW_ORDER, {
+      defines: { SHADOW: '' },
+      fragmentShader: SHADOW_FRAGMENT(setting.light),
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.ZeroFactor,
+      blendDst: THREE.SrcColorFactor,
+      depthWrite: false,
+    }),
+  };
+}
+
+// 大きさ別に並べた岩をまとめて扱う。先頭の minor 層は、数が多いわりに小さな岩で、低画質では省く
+export function gatherRocks(layers: RockLayer[], minor: number): { group: THREE.Group; follow(camera: THREE.Vector3, view: ViewWedge, lite: boolean): void } {
+  const group = new THREE.Group();
+  const small = new THREE.Group();
+  group.add(small);
+  layers.forEach(({ rocks, shadows }, i) => (i < minor ? small : group).add(...shadows, ...rocks));
+  return {
+    group,
+    follow({ x, z }, view, lite) {
+      small.visible = !lite;
+      for (let i = lite ? minor : 0; i < layers.length; i++) layers[i].scatter.follow(x, z, view);
+    },
+  };
+}

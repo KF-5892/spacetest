@@ -221,11 +221,21 @@ export class FreeFlight {
   // 地形に沿って飛ぶ。少し先の地面も見て早めに浮き上がり、起伏を拾った細かな揺れを抑える。戻り値は対地高度
   private skimGround(surface: Surface, dt: number): number {
     surface.wrap(this.pos);
-    const { pos, vel } = this;
+    const { pos, vel, tmp } = this;
+    tmp.copy(pos);
+    surface.keepOffWalls(pos);
+    if (!tmp.equals(pos)) {
+      tmp.sub(pos).normalize(); // 壁へ向かう速度を消し、壁に沿って滑らせる
+      vel.addScaledVector(tmp, -Math.max(0, vel.dot(tmp)));
+    }
     const ground = surface.heightAt(pos.x, pos.z);
     let rise = ground;
-    for (const ahead of [0.12, 0.25, 0.4]) {
-      rise = Math.max(rise, surface.heightAt(pos.x + vel.x * ahead, pos.z + vel.z * ahead));
+    tmp.copy(pos);
+    for (const step of [0.12, 0.13, 0.15]) { // 0.4秒先まで。壁があれば、機体と同じくその手前で止める
+      tmp.addScaledVector(vel, step);
+      tmp.y = Math.min(tmp.y, pos.y); // 上昇中でも、壁を越えるまでは壁の内側として扱う
+      surface.keepOffWalls(tmp);
+      rise = Math.max(rise, surface.heightAt(tmp.x, tmp.z));
     }
     const lift = rise + SURFACE_CLEARANCE - pos.y;
     if (lift > 0) {

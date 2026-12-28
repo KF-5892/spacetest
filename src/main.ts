@@ -72,7 +72,7 @@ class App {
   private readonly worldA = new THREE.Group();
   private readonly worldB = new THREE.Group();
   private readonly freeWorld = new THREE.Group();
-  private readonly mars = createMarsSurface(); // ツアー/フリー共用のソアリン型地表: FR-47/48
+  private readonly mars = createMarsSurface(this.shared); // ツアー/フリー共用のソアリン型地表: FR-47/48
   private readonly moon = createMoonSurface(this.shared); // フリー専用: FR-25
   private readonly skybox = new THREE.Group();
   private readonly nebulas = createNebulas();
@@ -271,7 +271,7 @@ class App {
     for (const g of [this.worldA, this.worldB, this.freeWorld, this.mars.group, this.moon.group]) {
       g.visible = g === group;
     }
-    surface?.follow(this.rig.camera.position, this.mode === 'tour');
+    surface?.follow(this.rig.camera, this.mode === 'tour', this.quality === 'low');
 
     // 空気のない地表では、星空をそのまま使い、太陽の位置だけを地形の影の向きに合わせる
     const sun = surface ? surface.sunDir : LIGHT_DIR;
