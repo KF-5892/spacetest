@@ -13,6 +13,9 @@ export interface HudCallbacks {
   onReturnMenu(): void;
   onComfortChange(enabled: boolean): void;
   onApproach(index: number): void;
+  onPrompt(): void; // 降下/上昇の案内を押した
+  onPause(): void;
+  onQuality(): void;
   bodyNames: string[];
 }
 
@@ -41,6 +44,8 @@ export class Hud {
   private hazeEl = el<HTMLDivElement>('haze');
   private entryGlowEl = el<HTMLDivElement>('entry-glow');
   private pauseBadge = el<HTMLDivElement>('pause-badge');
+  private pauseButton = el<HTMLButtonElement>('pause-btn');
+  private qualityButton = el<HTMLButtonElement>('quality-btn');
   private startScreen = el<HTMLDivElement>('start-screen');
   private endScreen = el<HTMLDivElement>('end-screen');
   private hint = el<HTMLDivElement>('hint');
@@ -49,7 +54,8 @@ export class Hud {
   // フリーフライトHUD
   private freeTargetName = el<HTMLDivElement>('free-target-name');
   private freeTargetDist = el<HTMLDivElement>('free-target-dist');
-  private freePrompt = el<HTMLDivElement>('free-prompt');
+  private freePrompt = el<HTMLButtonElement>('free-prompt');
+  private freePromptText = el<HTMLSpanElement>('free-prompt-text');
   private markerLayer = el<HTMLDivElement>('marker-layer');
   private markers: HTMLButtonElement[] = [];
 
@@ -63,7 +69,21 @@ export class Hud {
     el<HTMLButtonElement>('free-btn').addEventListener('click', () => cb.onFree());
     el<HTMLButtonElement>('replay-btn').addEventListener('click', () => cb.onReplay());
     el<HTMLButtonElement>('menu-btn').addEventListener('click', () => cb.onReturnMenu());
-    el<HTMLButtonElement>('free-exit').addEventListener('click', () => cb.onReturnMenu());
+    el<HTMLButtonElement>('exit-btn').addEventListener('click', () => cb.onReturnMenu());
+    // 押したボタンが選ばれたままだと、飛行中の Enter や Space でもう一度押されてしまう
+    const bind = (button: HTMLButtonElement, press: () => void) => {
+      button.addEventListener('click', () => { button.blur(); press(); });
+    };
+    bind(this.freePrompt, () => cb.onPrompt());
+    bind(this.pauseButton, () => cb.onPause());
+    bind(this.qualityButton, () => cb.onQuality());
+    // iPadの全画面は、下へなぞると終わってしまうので使わない。iPhoneには全画面がない
+    const full = el<HTMLButtonElement>('full-btn');
+    if (!document.fullscreenEnabled || CSS.supports('-webkit-touch-callout', 'none')) full.remove();
+    bind(full, () => {
+      (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
+    });
+    document.addEventListener('fullscreenchange', () => full.classList.toggle('on', document.fullscreenElement !== null));
     el<HTMLDivElement>('reticle'); // 存在確認(表示は body.free-mode のCSSで制御)
     el<HTMLDivElement>('free-info');
     const comfort = el<HTMLInputElement>('comfort-check');
@@ -105,7 +125,7 @@ export class Hud {
     this.freeTargetName.classList.toggle('approaching', !!f.approaching);
     this.freeTargetDist.textContent = f.targetDist;
     if (f.prompt) {
-      this.freePrompt.textContent = f.prompt;
+      this.freePromptText.textContent = f.prompt;
       this.freePrompt.classList.remove('hidden');
     } else {
       this.freePrompt.classList.add('hidden');
@@ -123,7 +143,7 @@ export class Hud {
     if (!m) return;
     if (!visible) { m.style.display = 'none'; return; }
     m.style.display = 'flex';
-    m.style.left = `${x}px`;
+    m.style.setProperty('--x', `${x}px`);
     m.style.top = `${y}px`;
     m.classList.toggle('selected', selected);
     (m.querySelector('.marker-label') as HTMLElement).textContent = name;
@@ -194,6 +214,7 @@ export class Hud {
 
   setPaused(paused: boolean): void {
     this.pauseBadge.classList.toggle('hidden', !paused);
+    this.pauseButton.textContent = paused ? '再開' : '一時停止';
   }
 
   showStart(show: boolean): void {
@@ -205,6 +226,7 @@ export class Hud {
   }
 
   private toggleScreen(screen: HTMLElement, show: boolean): void {
+    document.body.classList.toggle('lobby', show);
     screen.classList.toggle('hidden', !show);
     // 透明にしただけではボタンにフォーカスが残り、飛行中の Enter や Space で押されてしまう
     screen.inert = !show;
@@ -212,6 +234,7 @@ export class Hud {
 
   setQualityLabel(q: string): void {
     this.fps.dataset.q = q;
+    this.qualityButton.textContent = `画質 ${q}`;
   }
 
   tickFps(dt: number): void {

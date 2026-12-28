@@ -2,12 +2,13 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#01030a" />
     <meta name="description" content="コスモライナー — ブラウザで体験する約150秒の宇宙遊覧ツアー(Phase 0 PoC)" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='34' fill='%237fd4ff'/%3E%3Ccircle cx='38' cy='42' r='12' fill='%23dff2ff'/%3E%3C/svg%3E" />
     <title>コスモライナー — 宇宙遊覧ツアー (PoC)</title>
   </head>
-  <body>
+  <body class="lobby">
     <canvas id="gl"></canvas>
 
     <!-- コックピット(固定参照枠: NFR-30) -->
@@ -43,7 +44,17 @@
 
     <div id="phase-label">--</div>
     <div id="fps"></div>
-    <div id="hint">ドラッグ: 見回す ┆ ダブルクリック/C: 視点リセット ┆ Space: 一時停止 ┆ Q: 画質</div>
+    <!-- for-keys はマウスとキーボードで、for-touch は指で操作しているときだけ出す -->
+    <div id="hint">
+      <span class="for-keys">ドラッグ: 見回す ┆ ダブルクリック/C: 視点リセット ┆ Space: 一時停止 ┆ Q: 画質</span>
+      <span class="for-touch">画面をなぞる: 見回す ┆ 2回たたく: 正面に戻す</span>
+    </div>
+    <div id="toolbar">
+      <button id="exit-btn">▸ メニュー<span class="for-keys"> (Esc)</span></button>
+      <button id="pause-btn" class="for-touch">一時停止</button>
+      <button id="full-btn" class="for-touch">全画面</button>
+      <button id="quality-btn" class="for-touch"></button>
+    </div>
 
     <!-- フリーフライトHUD(FR-20〜23) -->
     <div id="reticle" class="hidden" aria-hidden="true">
@@ -51,14 +62,22 @@
       <span class="ret-ring"></span>
     </div>
     <div id="marker-layer" aria-hidden="true"></div>
-    <button id="free-exit" class="hidden">▸ メニュー (Esc)</button>
     <div id="free-info" class="hidden">
       <div class="fi-target">
         <div id="free-target-name">地球</div>
         <div id="free-target-dist">--</div>
       </div>
-      <div id="free-prompt" class="hidden"></div>
-      <div class="fi-keys">W/S/A/D 推進 ┆ R/F 上下 ┆ Shift ブースト ┆ B ブレーキ ┆ ドラッグ 操舵 ┆ 目印クリックで自動接近 ┆ G 降下/上昇 ┆ Esc メニュー</div>
+      <button id="free-prompt" class="hidden"><span class="for-keys">G ─ </span><span id="free-prompt-text"></span></button>
+      <div class="fi-touch for-touch">左の丸: 移動 ┆ 画面をなぞる: 向きを変える<br />名前をたたく: そこへ自動で飛ぶ</div>
+      <div class="fi-keys for-keys">W/S/A/D 推進 ┆ R/F 上下 ┆ Shift ブースト ┆ B ブレーキ ┆ ドラッグ 操舵 ┆ 目印クリックで自動接近 ┆ G 降下/上昇 ┆ Esc メニュー</div>
+    </div>
+
+    <!-- 指で使う操縦装置。ボタンは data-key のキーと同じ働きをする -->
+    <div id="stick" aria-hidden="true"><span></span></div>
+    <div id="thrusters">
+      <button data-key="ShiftLeft" data-lock>ブースト</button>
+      <button data-key="KeyR">上昇</button>
+      <button data-key="KeyF">下降</button>
     </div>
 
     <div id="subtitle" class="hidden"></div>
@@ -78,9 +97,10 @@
           <button id="start-btn">ツアーに搭乗する</button>
           <button id="free-btn" class="secondary">自由に飛ぶ</button>
         </div>
-        <div class="menu-sub">「自由に飛ぶ」は手動操縦。地球の海にもぐり、月と火星の地表も飛べます(PC推奨)</div>
+        <div class="menu-sub">「自由に飛ぶ」は手動操縦。地球の海にもぐり、月と火星の地表も飛べます</div>
+        <div class="menu-sub turn-note">横向きにすると、窓が広く見えます</div>
         <label class="comfort"><input type="checkbox" id="comfort-check" /> 快適モード(揺れ・視野演出を抑える)</label>
-        <div class="footnote">Phase 0 技術検証ビルド ┆ PCブラウザ推奨 ┆ 音声はPhase 1で搭載予定</div>
+        <div class="footnote">Phase 0 技術検証ビルド ┆ 音声はPhase 1で搭載予定</div>
       </div>
     </div>
 

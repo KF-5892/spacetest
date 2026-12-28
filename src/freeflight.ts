@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Landmark, Pose, Surface } from './world/surface';
+import { setFov } from './rail';
 import { EARTH_RADIUS, MARS_RADIUS, MOON_POS, MOON_RADIUS } from './tour';
 
 // ============================================================
@@ -68,6 +69,7 @@ export class FreeFlight {
 
   // 入力状態
   private readonly keys = new Set<string>();
+  private readonly stick = new THREE.Vector2();
   private approach: Approach | null = null;
 
   // 作業用
@@ -112,6 +114,12 @@ export class FreeFlight {
 
   clearKeys(): void {
     this.keys.clear();
+  }
+
+  // 画面の丸を倒した向きへ動く。x は右、y は前が正で、長さは0..1
+  setStick(x: number, y: number): void {
+    if (x !== 0 || y !== 0) this.approach = null;
+    this.stick.set(x, y);
   }
 
   addLook(dx: number, dy: number): void {
@@ -182,10 +190,7 @@ export class FreeFlight {
     const ref = this.surface ? 260 : 820;
     const targetFov = 62 + Math.min(10, (speed / ref) * 10) * (comfort ? 0.4 : 1);
     this.fov += (targetFov - this.fov) * Math.min(1, dt * 4);
-    if (Math.abs(camera.fov - this.fov) > 0.01) {
-      camera.fov = this.fov;
-      camera.updateProjectionMatrix();
-    }
+    setFov(camera, this.fov);
 
     const near = this.surface ? { body: bodyByKind(this.surface.kind), dist: 0 } : this.nearestBody();
     return {
@@ -238,10 +243,14 @@ export class FreeFlight {
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) this.accel.sub(this.right);
     if (this.keys.has('KeyR') || this.keys.has('Space')) this.accel.add(UP);
     if (this.keys.has('KeyF')) this.accel.sub(UP);
+    // 丸だけで動くときは、浅く倒すほど弱く噴かす。キーやボタンは、いつも全力で噴かす
+    const keyed = this.accel.lengthSq() > 0;
+    this.accel.addScaledVector(this.fwd, this.stick.y).addScaledVector(this.right, this.stick.x);
+    const push = keyed ? 1 : Math.min(1, this.accel.length());
     const wet = this.submerged;
     if (this.accel.lengthSq() > 0) {
       const thrust = wet ? 70 : this.surface ? 150 : 520; // 加速度の基準(u/s^2相当)
-      this.vel.addScaledVector(this.accel.normalize(), thrust * (boosting ? 3.2 : 1) * dt);
+      this.vel.addScaledVector(this.accel.normalize(), thrust * push * (boosting ? 3.2 : 1) * dt);
     }
     // 減衰(手を離すと滑らかに停止)+ ブレーキ(B)
     this.vel.multiplyScalar(Math.pow(this.keys.has('KeyB') ? 0.015 : wet ? 0.22 : 0.46, dt));

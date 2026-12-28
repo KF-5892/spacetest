@@ -269,9 +269,10 @@ export function createEarthSurface(shared: SharedUniforms): Surface {
     spawn() {
       return { pos: new THREE.Vector3(VENTS.x, 190, VENTS.z), look: new THREE.Vector3(VENTS.x + 1500, 0, VENTS.z - 180) };
     },
-    follow(camera, _touring, lite) {
+    follow(camera, _touring, detail) {
       const { position } = camera;
-      view.update(camera);
+      const lite = detail === 'lite';
+      view.update(camera, detail !== 'full');
       if (!scenery) return;
       const { field, water, corals, life, vents, steam, drift } = scenery;
       water.update(camera, view, shared.uTime.value);

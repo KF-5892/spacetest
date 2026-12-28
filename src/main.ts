@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import './style.css';
 import { CameraRig, Rail } from './rail';
 import { Hud } from './ui/hud';
+import { Controls } from './ui/controls';
+import { Awake } from './ui/awake';
 import { Pace } from './pace';
 import { WarpEffect } from './effects/warp';
 import { createStarShell, DustField } from './world/stars';
@@ -11,7 +13,7 @@ import type { Planet, SharedUniforms } from './world/planets';
 import { buildSurfaceRailPoints, canyonCenter, createMarsSurface } from './world/terrain';
 import { createEarthSurface } from './world/earthsurface';
 import { createMoonSurface } from './world/moonsurface';
-import type { Surface } from './world/surface';
+import type { Detail, Surface } from './world/surface';
 import { FreeFlight, FREE_BODIES, bodyByKind, orbitSpawn, SURFACE_CEILING } from './freeflight';
 import type { BodyKind } from './freeflight';
 import {
@@ -31,6 +33,8 @@ const CANYON_LOOKBACK = new THREE.Vector3(1000, -40, canyonCenter(1000));
 const DESCEND_RANGE = 4.7;
 
 const LANDMARK_NEAR = 70; // 見どころにこれより近づいたら、名前を消す
+const SMALL_SCREEN = 500; // 短い辺がこれより短い画面(px)では、物の形を粗くしても見分けがつかない
+const MARKER_REACH = 120; // 目印の幅の半分より少し長い(px)。画面の端からこれより外にある目印は出さない
 
 type Mode = 'tour' | 'free';
 
@@ -67,6 +71,8 @@ class App {
   private readonly scene = new THREE.Scene();
   private readonly rig: CameraRig;
   private readonly hud: Hud;
+  private readonly controls: Controls;
+  private readonly awake = new Awake();
   private readonly shared: SharedUniforms = {
     uTime: { value: 0 },
     uLightDir: { value: LIGHT_DIR },
@@ -102,8 +108,9 @@ class App {
 
   private comfort = false;
   private quality: 'high' | 'low' = 'high';
-  private pace: Pace | null = new Pace(); // 自由飛行の解像度の自動調整
+  private pace: Pace | null = new Pace(); // 解像度の自動調整
   private pixelRatio = 0;
+  private readonly view = new THREE.Vector2(); // 画面の大きさ(CSSピクセル)
 
   private speedSm = 0;
   private prevRailPos: THREE.Vector3 | null = null;
@@ -127,7 +134,7 @@ class App {
       B2: new Rail(RAIL_B2),
     };
 
-    this.rig = new CameraRig(window.innerWidth / window.innerHeight);
+    this.rig = new CameraRig();
     this.scene.add(this.rig.camera);
     this.rig.camera.add(this.warp.group);
 
@@ -171,13 +178,20 @@ class App {
         if (surface) this.free.visit(surface.landmarks[i]);
         else this.free.requestApproach(FREE_BODIES[i]);
       },
+      onPrompt: () => this.changeWorld(),
+      onPause: () => this.togglePause(),
+      onQuality: () => this.toggleQuality(),
       bodyNames: FREE_BODIES.map((b) => b.name),
     });
+    this.controls = new Controls(canvas, {
+      onLook: (dx, dy) => (this.mode === 'free' ? this.free : this.rig).addLook(dx, dy),
+      onDoubleTap: () => { if (this.mode === 'tour') this.rig.recenter(); },
+      onStick: (x, y) => this.free.setStick(x, y),
+      onHold: (code, down) => this.free.setKey(code, down),
+    });
+    this.bindKeys();
 
     this.setQuality('high');
-    this.bindInput(canvas);
-    window.addEventListener('resize', () => this.onResize());
-    this.onResize();
 
     // デバッグ/検証用フック(スクリーンショット取得などに使用)
     (window as unknown as Record<string, unknown>).__cosmo = {
@@ -197,6 +211,8 @@ class App {
         this.free.reset({ pos: new THREE.Vector3(...pos), look: new THREE.Vector3(...look) }, this.free.surface),
       ground: (x: number, z: number) => this.free.surface?.heightAt(x, z),
       camera: () => this.rig.camera.position.toArray(),
+      facing: () => this.rig.camera.getWorldDirection(new THREE.Vector3()).toArray(),
+      fov: () => this.rig.camera.fov,
       time: () => this.tourTime,
       mode: () => this.mode,
       fps: () => this.hud.currentFps,
@@ -211,8 +227,8 @@ class App {
       const elapsed = Math.max(0, now - last) / 1000;
       last = now;
       this.hud.tickFps(elapsed); // 上限をかける前の実時間で数える(20fps未満も正しく表示するため)
-      if (this.mode === 'free') this.pace?.tick(elapsed);
-      this.fitResolution();
+      if (this.paced) this.pace?.tick(elapsed);
+      this.fitCanvas();
       this.update(Math.min(elapsed, 0.05));
     });
   }
@@ -258,7 +274,7 @@ class App {
     this.hud.setHaze(0);
     this.hud.setEntryGlow(0);
     this.warp.setIntensity(0);
-    this.free.clearKeys();
+    this.letGo();
     // 地球圏の外から太陽系を見渡す位置でスタート
     this.free.reset({ pos: new THREE.Vector3(70, 60, 235), look: bodyByKind('earth').pos }, null);
   }
@@ -269,7 +285,7 @@ class App {
     this.ended = false;
     this.paused = false;
     this.transition = null;
-    this.free.clearKeys();
+    this.letGo();
     this.hud.setFreeMode(false);
     this.hud.setPaused(false);
     this.hud.showEnd(false);
@@ -277,6 +293,7 @@ class App {
     this.hud.setEntryGlow(0);
     this.hud.setFade(0);
     this.hud.showStart(true);
+    this.rig.recenter();
     this.seek(0);
   }
 
@@ -287,7 +304,7 @@ class App {
     for (const g of [this.worldA, this.worldB, this.freeWorld, ...this.surfaces.map((s) => s.group)]) {
       g.visible = g === group;
     }
-    surface?.follow(this.rig.camera, this.mode === 'tour', this.quality === 'low');
+    surface?.follow(this.rig.camera, this.mode === 'tour', this.detail);
 
     // 空気のない地表では、星空をそのまま使い、太陽の位置だけを地形の影の向きに合わせる
     const sun = surface ? surface.sunDir : LIGHT_DIR;
@@ -323,6 +340,11 @@ class App {
     this.free.climb();
   }
 
+  private changeWorld(): void {
+    if (this.free.surface) this.tryAscend();
+    else this.tryDescend();
+  }
+
   private stepTransition(dt: number): void {
     const tr = this.transition;
     if (!tr) return;
@@ -344,18 +366,35 @@ class App {
   private setQuality(q: 'high' | 'low'): void {
     this.quality = q;
     this.pace?.reset();
-    this.fitResolution();
+    this.fitCanvas();
     this.hud.setQualityLabel(q.toUpperCase());
   }
 
-  // 自動で下げるのは自由飛行だけ。ツアーの景色は、遅い機器でも変えない
-  private fitResolution(): void {
+  private toggleQuality(): void {
+    this.setQuality(this.quality === 'high' ? 'low' : 'high');
+  }
+
+  private get detail(): Detail {
+    if (this.quality === 'low') return 'lite';
+    return Math.min(this.view.x, this.view.y) < SMALL_SCREEN ? 'coarse' : 'full';
+  }
+
+  // 解像度を自動で下げてよいか。PCのツアーの景色は、遅い機器でも変えない
+  private get paced(): boolean {
+    return this.mode === 'free' || this.controls.touch;
+  }
+
+  // 画面の大きさと解像度を、描く前に毎回合わせる。スマホでは、向きを変えた直後の resize イベントで得られる大きさが、まだ古いことがある
+  private fitCanvas(): void {
+    const { clientWidth: w, clientHeight: h } = this.renderer.domElement;
     const full = this.quality === 'high' ? Math.min(window.devicePixelRatio, 2) : 1;
-    const scale = this.mode === 'free' ? this.pace?.scale ?? 1 : 1;
-    const ratio = Math.max(Math.min(full, 0.6), full * scale);
-    if (ratio === this.pixelRatio) return;
+    const ratio = Math.max(Math.min(full, 0.6), full * (this.paced ? this.pace?.scale ?? 1 : 1));
+    if (w === this.view.x && h === this.view.y && ratio === this.pixelRatio) return;
+    this.view.set(w, h);
     this.pixelRatio = ratio;
-    this.renderer.setPixelRatio(ratio);
+    this.renderer.setDrawingBufferSize(w, h, ratio);
+    this.rig.camera.aspect = w / h;
+    this.rig.camera.updateProjectionMatrix();
   }
 
   private togglePause(): void {
@@ -364,32 +403,18 @@ class App {
     this.hud.setPaused(this.paused);
   }
 
-  private bindInput(canvas: HTMLCanvasElement): void {
-    let dragging = false;
-    let lastX = 0;
-    let lastY = 0;
-    canvas.addEventListener('pointerdown', (e) => {
-      dragging = true;
-      lastX = e.clientX;
-      lastY = e.clientY;
-    });
-    window.addEventListener('pointermove', (e) => {
-      if (!dragging) return;
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      if (this.mode === 'free') this.free.addLook(dx, dy);
-      else this.rig.addLook(dx, dy);
-    });
-    window.addEventListener('pointerup', () => { dragging = false; });
-    canvas.addEventListener('dblclick', () => { if (this.mode === 'tour') this.rig.recenter(); });
+  // 押したままのキーや、触れたままの指を、離したことにする
+  private letGo(): void {
+    this.controls.release();
+    this.free.clearKeys();
+  }
 
+  private bindKeys(): void {
     window.addEventListener('keydown', (e) => {
       if (this.mode === 'free') {
         if (e.code === 'Escape' || e.code === 'KeyM') { this.returnToMenu(); return; }
-        if (e.code === 'KeyG') { this.free.surface ? this.tryAscend() : this.tryDescend(); return; }
-        if (e.code === 'KeyQ') { this.setQuality(this.quality === 'high' ? 'low' : 'high'); return; }
+        if (e.code === 'KeyG') { this.changeWorld(); return; }
+        if (e.code === 'KeyQ') { this.toggleQuality(); return; }
         if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
         this.free.setKey(e.code, true);
         return;
@@ -400,7 +425,7 @@ class App {
       } else if (e.code === 'KeyC') {
         this.rig.recenter();
       } else if (e.code === 'KeyQ') {
-        this.setQuality(this.quality === 'high' ? 'low' : 'high');
+        this.toggleQuality();
       } else if (e.code === 'KeyR') {
         if (this.started) this.replayTour();
       }
@@ -408,17 +433,12 @@ class App {
     window.addEventListener('keyup', (e) => {
       if (this.mode === 'free') this.free.setKey(e.code, false);
     });
-  }
-
-  private onResize(): void {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    this.rig.camera.aspect = w / h;
-    this.rig.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h);
+    // ほかのアプリや窓へ移ったあとに離しても、伝わってこない
+    window.addEventListener('blur', () => this.letGo());
   }
 
   private update(dt: number): void {
+    this.awake.keep(this.mode === 'tour' && this.started && !this.paused && !this.ended);
     this.shared.uTime.value += dt;
     for (const p of this.planets) p.update(dt);
 
@@ -447,14 +467,14 @@ class App {
     // 降下/上昇の操作ガイド(FR-22)
     let prompt: string | null = null;
     if (surface) {
-      prompt = 'G ─ 上昇して軌道へ';
+      prompt = '上昇して軌道へ';
       // 高く昇りすぎたら自動で離脱
       if (tele.altitude > SURFACE_CEILING) this.tryAscend();
     } else {
       // 近づいていく天体の地形を、着く前に用意しておく
       this.surfaces.find((s) => s.kind === tele.body.kind)?.prepare();
       const below = this.surfaceInRange();
-      if (below) prompt = `G ─ ${below.label}へ降下`;
+      if (below) prompt = `${below.label}へ降下`;
     }
 
     // HUDテレメトリ
@@ -492,8 +512,6 @@ class App {
   private projectMarkers(surface: Surface | null): void {
     const cam = this.rig.camera;
     cam.getWorldDirection(this.camFwd);
-    const w = window.innerWidth;
-    const h = window.innerHeight;
     const target = this.free.approaching;
     const marks = surface ? surface.landmarks : FREE_BODIES;
     for (let i = 0; i < FREE_BODIES.length; i++) {
@@ -509,9 +527,10 @@ class App {
       }
       const dist = 'radius' in mark ? this.fmtDist(Math.max(0, d - mark.radius)) : d < 1000 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(1)} km`;
       this.projV.add(cam.position).project(cam);
-      const x = (this.projV.x * 0.5 + 0.5) * w;
-      const y = (-this.projV.y * 0.5 + 0.5) * h;
-      this.hud.setMarker(i, true, x, y, mark.name, dist, target === mark.name);
+      const x = (this.projV.x * 0.5 + 0.5) * this.view.x;
+      const y = (-this.projV.y * 0.5 + 0.5) * this.view.y;
+      const seen = x > -MARKER_REACH && x < this.view.x + MARKER_REACH;
+      this.hud.setMarker(i, seen, x, y, mark.name, dist, target === mark.name);
     }
   }
 
@@ -632,6 +651,6 @@ try {
   console.error(err);
   const msg = document.createElement('div');
   msg.className = 'webgl-error';
-  msg.textContent = 'WebGLの初期化に失敗しました。ハードウェアアクセラレーションが有効なPCブラウザでお試しください。';
+  msg.textContent = 'WebGLの初期化に失敗しました。ブラウザを最新版にするか、ハードウェアアクセラレーションを有効にしてお試しください。';
   document.body.appendChild(msg);
 }

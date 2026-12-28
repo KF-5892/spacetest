@@ -22,12 +22,14 @@ export class ViewWedge {
   // 視野の両端の方角。x 軸から z 軸へ回る角度で、from ≦ to
   from = 0;
   to = 2 * Math.PI;
+  coarse = false; // 物の形を、1段粗くして描く
   private readonly inward = [new THREE.Vector2(), new THREE.Vector2()]; // 両端の辺の、内側を向く法線
   private allAround = true; // 真上か真下が画面に入っていて、どの方角の物も映りうる
   private readonly ray = new THREE.Vector3();
   private readonly turn = new THREE.Quaternion();
 
-  update(camera: THREE.PerspectiveCamera): void {
+  update(camera: THREE.PerspectiveCamera, coarse: boolean): void {
+    this.coarse = coarse;
     const { ray, turn, inward } = this;
     const m = camera.projectionMatrix.elements;
     const [w, h] = [1 / m[0], 1 / m[5]]; // 正面までの距離を1としたときの、画面の端までの幅と高さ
@@ -84,6 +86,7 @@ export class Scatter {
   private placed: Placed[] = [];
   private cx = NaN;
   private cz = NaN;
+  private coarse = false;
 
   constructor(shapes: THREE.BufferGeometry[], stride: 4 | 8, options: ScatterOptions) {
     this.options = options;
@@ -112,8 +115,9 @@ export class Scatter {
     const { tile, bulk } = this.options;
     const cx = Math.floor(x / tile);
     const cz = Math.floor(z / tile);
-    let changed = cx !== this.cx || cz !== this.cz;
-    if (changed) this.arrange(cx, cz);
+    const coarse = view?.coarse ?? false;
+    let changed = cx !== this.cx || cz !== this.cz || coarse !== this.coarse;
+    if (changed) this.arrange(cx, cz, coarse);
     const origin = this.origin.value.set(cx * tile - x, cz * tile - z);
     const radius = tile * Math.SQRT1_2 + bulk;
     for (const t of this.placed) {
@@ -132,7 +136,7 @@ export class Scatter {
     return items;
   }
 
-  private arrange(cx: number, cz: number): void {
+  private arrange(cx: number, cz: number, coarse: boolean): void {
     const { tile, range, detail = [] } = this.options;
     const reach = Math.ceil(range / tile);
     const tiles = new Map<string, number[]>();
@@ -145,12 +149,14 @@ export class Scatter {
         const items = this.itemsIn(cx + dx, cz + dz);
         tiles.set(this.key(cx + dx, cz + dz), items);
         if (items.length === 0) continue;
-        this.placed.push({ items, x: dx * tile, z: dz * tile, lod: detail.filter((d) => nearest >= d).length, seen: false });
+        const lod = Math.min(detail.length, detail.filter((d) => nearest >= d).length + (coarse ? 1 : 0));
+        this.placed.push({ items, x: dx * tile, z: dz * tile, lod, seen: false });
       }
     }
     this.tiles = tiles;
     this.cx = cx;
     this.cz = cz;
+    this.coarse = coarse;
   }
 
   private pack(): void {

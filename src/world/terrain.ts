@@ -540,18 +540,18 @@ export function createMarsSurface(shared: SharedUniforms): Surface {
         look: new THREE.Vector3(x + 300, y - 30, canyonCenter(x + 300)),
       };
     },
-    follow(camera, touring, lite) {
+    follow(camera, touring, detail) {
       const { position } = camera;
       skyDome.position.copy(position);
       heights.follow(position.x, position.z);
-      view.update(camera);
+      view.update(camera, detail !== 'full');
       grid.aim(view);
       // ツアーの景色は元のまま変えない
       ground.material = touring ? tourGround : freeGround;
       dustDeck.follow(touring);
       skyHaze.value = touring ? 0 : 1;
       objects.group.visible = !touring;
-      if (!touring) objects.follow(position, view, lite);
+      if (!touring) objects.follow(position, view, detail === 'lite');
     },
   };
 }

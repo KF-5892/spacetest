@@ -5,6 +5,15 @@ function clamp01(x: number): number {
   return Math.min(1, Math.max(0, x));
 }
 
+// 縦の画角をカメラに反映する。スマホを縦に持つと横がほとんど見えなくなるので、縦長の画面ほど広げる。横長の画面では変えない
+export function setFov(camera: THREE.PerspectiveCamera, fov: number): void {
+  const widen = THREE.MathUtils.clamp(Math.sqrt(1.3 / camera.aspect), 1, 1.6);
+  const seen = widen === 1 ? fov : 2 * THREE.MathUtils.RAD2DEG * Math.atan(Math.tan((fov / 2) * THREE.MathUtils.DEG2RAD) * widen);
+  if (Math.abs(camera.fov - seen) <= 0.01) return;
+  camera.fov = seen;
+  camera.updateProjectionMatrix();
+}
+
 // スプラインレール: 時刻→弧長パラメータu→位置
 export class Rail {
   readonly curve: THREE.CatmullRomCurve3;
@@ -65,8 +74,8 @@ export class CameraRig {
   private readonly right = new THREE.Vector3();
   private readonly upv = new THREE.Vector3();
 
-  constructor(aspect: number) {
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.5, 12000);
+  constructor() {
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, 1, 0.5, 12000);
   }
 
   addLook(dx: number, dy: number): void {
@@ -134,9 +143,6 @@ export class CameraRig {
     // FOV(なめらかに追従)
     const targetFov = this.baseFov + p.fovKick;
     this.fov += (targetFov - this.fov) * Math.min(1, dt * 6);
-    if (Math.abs(this.camera.fov - this.fov) > 0.01) {
-      this.camera.fov = this.fov;
-      this.camera.updateProjectionMatrix();
-    }
+    setFov(this.camera, this.fov);
   }
 }

@@ -221,12 +221,12 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
       const y = this.heightAt(60, 60) + 170;
       return { pos: new THREE.Vector3(60, y, 60), look: new THREE.Vector3(1060, y - 170, -60) };
     },
-    follow(camera, _touring, lite) {
+    follow(camera, _touring, detail) {
       const { position } = camera;
-      view.update(camera);
+      view.update(camera, detail !== 'full');
       grid.aim(view);
       if (field) placeLevels(placement, field.cell, position);
-      objects?.follow(position, view, lite);
+      objects?.follow(position, view, detail === 'lite');
       earth.group.position.copy(position).addScaledVector(EARTH_DIR, EARTH_DISTANCE);
     },
   };
