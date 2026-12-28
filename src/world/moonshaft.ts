@@ -72,7 +72,7 @@ function createWall(): THREE.BufferGeometry {
         // 底。壁ぎわには崩れた岩くずがたまる
         const k = 1 - (row - profile.length + 1) / 9;
         r = (rim + 1.8 + undercut(a, -PIT.depth)) * k;
-        y = -PIT.depth + (k > 0 ? 3.2 * sstep(0.72, 1, k) * (1 - sstep(rim + 16, rim + 26, r)) + (rand() - 0.5) * 0.4 : 0);
+        y = -PIT.depth + 3.2 * sstep(0.72, 1, k) * (1 - sstep(rim + 16, rim + 26, r));
         tone.push(0.31);
       }
       position.push(Math.cos(a) * r, y, Math.sin(a) * r);
