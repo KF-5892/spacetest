@@ -283,6 +283,11 @@ html, body {
   pointer-events: none;
 }
 
+/* 地球では、白い雲を抜けて降りる */
+#haze[data-body="earth"] {
+  background: linear-gradient(rgba(214, 230, 244, 0.98), rgba(168, 200, 228, 0.98));
+}
+
 /* 月には空気がないので霞ではなく暗転にする。コックピット(z-index: 4)の奥に置き、窓の外だけを暗くする */
 #haze[data-body="moon"] {
   z-index: 3;

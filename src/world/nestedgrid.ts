@@ -6,9 +6,19 @@ const CORE = 32;    // 中心からこのセル数までは、方角によらず
 // 格子の中心はカメラから最大2セルずれる。頂点がその分だけ別の方角に見えても欠けないよう、視野を広げて選ぶ
 const MARGIN = Math.asin((2.5 * Math.SQRT2) / CORE);
 
+// 1周を等分した方角のうち、画面に入る範囲 [始め, 終わり)。1周して先頭へ戻る分は2つに分ける
+export function visibleSectors({ from, to }: ViewWedge, sectors: number, margin: number): [number, number][] {
+  const width = (2 * Math.PI) / sectors;
+  const first = Math.floor((from - margin) / width);
+  const count = Math.min(sectors, Math.floor((to + margin) / width) - first + 1);
+  const a = ((first % sectors) + sectors) % sectors;
+  return a + count > sectors ? [[a, sectors], [0, a + count - sectors]] : [[a, a + count]];
+}
+
 export interface NestedGrid {
   geometry: THREE.BufferGeometry; // 材質は配列で渡すこと(描く範囲を groups で選ぶため)
-  aim(view: ViewWedge): void;     // 画面に入る方角の三角形だけを描く
+  // 画面に入る方角の三角形だけを描く。closeOnly なら、中心から CORE セルまでの範囲に限る
+  aim(view: ViewWedge, closeOnly?: boolean): void;
 }
 
 // 端のない地面を描くためのメッシュ。カメラを中心に、外側ほど粗い格子を入れ子にする。
@@ -69,16 +79,13 @@ export function createNestedGrid(levels: number, half: number): NestedGrid {
   };
   return {
     geometry,
-    aim({ from, to }) {
-      const width = (2 * Math.PI) / SECTORS;
-      const first = Math.floor((from - MARGIN) / width);
-      const count = Math.min(SECTORS, Math.floor((to + MARGIN) / width) - first + 1);
-      const a = ((first % SECTORS) + SECTORS) % SECTORS;
+    aim(view, closeOnly = false) {
       geometry.clearGroups();
       draw(0, coreEnd);
+      if (closeOnly) return;
+      const sectors = visibleSectors(view, SECTORS, MARGIN);
       for (const start of starts) {
-        draw(start[a], start[Math.min(a + count, SECTORS)]);
-        draw(start[0], start[Math.max(a + count - SECTORS, 0)]); // 1周して先頭に戻る分
+        for (const [a, b] of sectors) draw(start[a], start[b]);
       }
     },
   };
@@ -100,6 +107,34 @@ float morphedHeight(ivec2 g, float amount) {
   return mix(h, coarse, amount);
 }
 `;
+
+// 端と端がつながる高さ場(Heightfield)を、格子の頂点で読む。地面のメッシュと、その上に置く物で共有する
+export function periodicGridGlsl(levels: number): string {
+  return /* glsl */ `
+uniform sampler2D uHeight;
+uniform vec4 uPlacement[${levels}]; // 段ごとの中心。xy=カメラから見た位置, zw=格子番号
+uniform float uCell;
+int level;
+float gridSpacing() { return uCell * float(1 << level); }
+vec2 gridOrigin() { return uPlacement[level].xy; }
+ivec2 gridCenter() { return ivec2(uPlacement[level].zw); }
+float gridHeight(ivec2 g) {
+  return texelFetch(uHeight, ((g + gridCenter()) << level) & (textureSize(uHeight, 0).x - 1), 0).r;
+}
+${MORPH_GLSL}
+`;
+}
+
+// 上の uPlacement を、カメラの位置に合わせる。
+// 格子の2倍きざみで追従させ、頂点が地形の同じ場所に乗り続けるようにする(波打ち防止)
+export function placeLevels(placement: THREE.Vector4[], cell: number, { x, z }: THREE.Vector3): void {
+  placement.forEach((place, level) => {
+    const s = cell * 2 ** level;
+    const i = Math.floor(x / (s * 2)) * 2;
+    const j = Math.floor(z / (s * 2)) * 2;
+    place.set(i * s - x, j * s - z, i, j);
+  });
+}
 
 // 最も細かい段が、そのままの形で描かれるカメラからの距離。cell はその格子間隔
 export function nearReach(half: number, cell: number): number {

@@ -423,6 +423,8 @@ export function createMarsSurface(shared: SharedUniforms): Surface {
     label: '火星地表',
     group,
     sunDir: null,
+    sea: false,
+    landmarks: [],
     ready: true,
     prepare() {},
     heightAt: terrainHeight,

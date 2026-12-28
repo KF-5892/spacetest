@@ -97,7 +97,7 @@ export class Scatter {
     const geometries = shapes.map((shape, i) => {
       const geometry = new THREE.InstancedBufferGeometry();
       geometry.setIndex(shape.index);
-      geometry.setAttribute('position', shape.getAttribute('position'));
+      for (const [name, attribute] of Object.entries(shape.attributes)) geometry.setAttribute(name, attribute);
       geometry.setAttribute('place', new THREE.InterleavedBufferAttribute(this.buffers[i], 4, 0));
       if (this.stride === 8) geometry.setAttribute('detail', new THREE.InterleavedBufferAttribute(this.buffers[i], 4, 4));
       geometry.instanceCount = 0;

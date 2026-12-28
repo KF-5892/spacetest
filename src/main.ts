@@ -9,6 +9,7 @@ import { createNebulas, createSunSprite } from './world/nebula';
 import { createEarth, createMars, createMoon } from './world/planets';
 import type { Planet, SharedUniforms } from './world/planets';
 import { buildSurfaceRailPoints, canyonCenter, createMarsSurface } from './world/terrain';
+import { createEarthSurface } from './world/earthsurface';
 import { createMoonSurface } from './world/moonsurface';
 import type { Surface } from './world/surface';
 import { FreeFlight, FREE_BODIES, bodyByKind, orbitSpawn, SURFACE_CEILING } from './freeflight';
@@ -28,6 +29,8 @@ const CANYON_LOOKBACK = new THREE.Vector3(1000, -40, canyonCenter(1000));
 
 // 降下できる距離(表面からの距離の半径比)。自動接近が止まる位置を含む広さにしてある
 const DESCEND_RANGE = 4.7;
+
+const LANDMARK_NEAR = 70; // 見どころにこれより近づいたら、名前を消す
 
 type Mode = 'tour' | 'free';
 
@@ -75,6 +78,8 @@ class App {
   private readonly freeWorld = new THREE.Group();
   private readonly mars = createMarsSurface(this.shared); // ツアー/フリー共用のソアリン型地表: FR-47/48
   private readonly moon = createMoonSurface(this.shared); // フリー専用: FR-25
+  private readonly sea = createEarthSurface(this.shared); // フリー専用: FR-27
+  private readonly surfaces: Surface[] = [this.sea, this.moon, this.mars];
   private readonly skybox = new THREE.Group();
   private readonly nebulas = createNebulas();
   private readonly planets: Planet[] = [];
@@ -153,7 +158,7 @@ class App {
       this.planets.push(p);
     }
 
-    this.scene.add(this.worldA, this.worldB, this.freeWorld, this.mars.group, this.moon.group);
+    this.scene.add(this.worldA, this.worldB, this.freeWorld, ...this.surfaces.map((s) => s.group));
 
     this.hud = new Hud({
       onStart: () => this.beginTour(),
@@ -161,7 +166,11 @@ class App {
       onReplay: () => this.replayTour(),
       onReturnMenu: () => this.returnToMenu(),
       onComfortChange: (v) => { this.comfort = v; },
-      onApproach: (i) => this.free.requestApproach(FREE_BODIES[i]),
+      onApproach: (i) => {
+        const { surface } = this.free;
+        if (surface) this.free.visit(surface.landmarks[i]);
+        else this.free.requestApproach(FREE_BODIES[i]);
+      },
       bodyNames: FREE_BODIES.map((b) => b.name),
     });
 
@@ -176,13 +185,14 @@ class App {
       free: () => this.beginFree(),
       seek: (t: number) => this.seek(t),
       approach: (kind: BodyKind) => this.free.requestApproach(bodyByKind(kind)),
+      visit: (i: number) => this.free.visit(this.free.surface!.landmarks[i]),
       descend: () => this.tryDescend(),
       ascend: () => this.tryAscend(),
       key: (code: string, down: boolean) => this.free.setKey(code, down),
       look: (dx: number, dy: number) => this.free.addLook(dx, dy),
       pos: () => this.free.pos.toArray().map((n) => Math.round(n)),
       surface: () => this.free.surface?.kind ?? null,
-      moonReady: () => this.moon.ready,
+      ready: (kind: BodyKind) => this.surfaces.find((s) => s.kind === kind)!.ready,
       place: (pos: THREE.Vector3Tuple, look: THREE.Vector3Tuple) =>
         this.free.reset({ pos: new THREE.Vector3(...pos), look: new THREE.Vector3(...look) }, this.free.surface),
       ground: (x: number, z: number) => this.free.surface?.heightAt(x, z),
@@ -241,7 +251,6 @@ class App {
     this.mode = 'free';
     this.started = true;
     this.transition = null;
-    this.moon.prepare();
     this.hud.showStart(false);
     this.hud.showEnd(false);
     this.hud.setFreeMode(true);
@@ -275,7 +284,7 @@ class App {
   private show(world: THREE.Group | Surface): void {
     const surface = world instanceof THREE.Group ? null : world;
     const group = surface ? surface.group : world;
-    for (const g of [this.worldA, this.worldB, this.freeWorld, this.mars.group, this.moon.group]) {
+    for (const g of [this.worldA, this.worldB, this.freeWorld, ...this.surfaces.map((s) => s.group)]) {
       g.visible = g === group;
     }
     surface?.follow(this.rig.camera, this.mode === 'tour', this.quality === 'low');
@@ -290,7 +299,7 @@ class App {
 
   // 降りられる距離にある天体の地表
   private surfaceInRange(): Surface | null {
-    for (const surface of [this.moon, this.mars]) {
+    for (const surface of this.surfaces) {
       const body = bodyByKind(surface.kind);
       if (this.free.pos.distanceTo(body.pos) < body.radius * (1 + DESCEND_RANGE)) return surface;
     }
@@ -442,30 +451,33 @@ class App {
       // 高く昇りすぎたら自動で離脱
       if (tele.altitude > SURFACE_CEILING) this.tryAscend();
     } else {
+      // 近づいていく天体の地形を、着く前に用意しておく
+      this.surfaces.find((s) => s.kind === tele.body.kind)?.prepare();
       const below = this.surfaceInRange();
       if (below) prompt = `G ─ ${below.label}へ降下`;
     }
 
     // HUDテレメトリ
-    this.hud.setPhase(surface ? `${surface.label} 飛行中` : '自由飛行');
+    const diving = tele.depth > 0;
+    this.hud.setPhase(surface ? `${surface.label} ${diving ? '潜航中' : '飛行中'}` : '自由飛行');
     this.hud.setFreeHud({
       speedText: surface ? `${Math.round(tele.speed * 3.6)}` : `${(tele.speed * 0.1).toFixed(1)}`,
-      speedUnit: surface ? 'km/h(対地)' : 'km/s',
+      speedUnit: diving ? 'km/h' : surface ? 'km/h(対地)' : 'km/s',
       targetName: surface ? surface.label : tele.body.name,
-      targetDist: surface ? `対地高度 ${Math.round(tele.altitude)} m` : this.fmtDist(tele.bodyDist),
+      targetDist: diving ? `水深 ${Math.round(tele.depth)} m`
+        : surface ? `${surface.sea ? '高度' : '対地高度'} ${Math.round(tele.altitude)} m`
+        : this.fmtDist(tele.bodyDist),
       boosting: tele.boosting,
-      approaching: tele.approaching ? tele.approaching.name : null,
+      approaching: tele.approaching,
       prompt: this.transition ? null : prompt,
     });
     this.hud.setStatusText(
-      tele.approaching ? 'AUTO' : tele.boosting ? 'BOOST' : surface ? 'TERRAIN' : 'FREE',
+      tele.approaching ? 'AUTO' : tele.boosting ? 'BOOST' : diving ? 'DIVE' : surface ? 'TERRAIN' : 'FREE',
     );
     // 近い天体を航路ストリップでハイライト
     this.hud.setRouteLeg(FREE_BODIES.indexOf(tele.body) as 0 | 1 | 2);
 
-    // 惑星マーカーを画面へ投影(宇宙のみ)
-    if (surface) this.hud.hideMarkers();
-    else this.projectMarkers();
+    this.projectMarkers(surface);
   }
 
   private fmtDist(u: number): string {
@@ -476,25 +488,30 @@ class App {
     return `${Math.round(km)} km`;
   }
 
-  private projectMarkers(): void {
+  // 宇宙では惑星、地表では見どころの名前と距離を、画面の上の位置に出す
+  private projectMarkers(surface: Surface | null): void {
     const cam = this.rig.camera;
     cam.getWorldDirection(this.camFwd);
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const target = this.free.approachTarget;
+    const target = this.free.approaching;
+    const marks = surface ? surface.landmarks : FREE_BODIES;
     for (let i = 0; i < FREE_BODIES.length; i++) {
-      const b = FREE_BODIES[i];
-      this.projV.copy(b.pos).sub(cam.position);
-      const front = this.projV.dot(this.camFwd);
-      const dist = this.free.pos.distanceTo(b.pos) - b.radius;
-      if (front <= 0) {
+      const mark = i < marks.length ? marks[i] : null;
+      if (mark) {
+        this.projV.copy(mark.pos).sub(cam.position);
+        surface?.wrap(this.projV); // 同じ地形が繰り返す地表では、近い方を指す
+      }
+      const d = this.projV.length();
+      if (!mark || this.projV.dot(this.camFwd) <= 0 || (surface && d < LANDMARK_NEAR)) {
         this.hud.setMarker(i, false, 0, 0, '', '', false);
         continue;
       }
-      this.projV.copy(b.pos).project(cam);
+      const dist = 'radius' in mark ? this.fmtDist(Math.max(0, d - mark.radius)) : d < 1000 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(1)} km`;
+      this.projV.add(cam.position).project(cam);
       const x = (this.projV.x * 0.5 + 0.5) * w;
       const y = (-this.projV.y * 0.5 + 0.5) * h;
-      this.hud.setMarker(i, true, x, y, b.name, this.fmtDist(Math.max(0, dist)), target === b);
+      this.hud.setMarker(i, true, x, y, mark.name, dist, target === mark.name);
     }
   }
 

@@ -5,20 +5,29 @@ export interface Pose {
   look: THREE.Vector3;
 }
 
+// 地表の見どころ。自動操縦では、pos が見渡せる from まで飛ぶ
+export interface Landmark {
+  name: string;
+  pos: THREE.Vector3;
+  from: THREE.Vector3;
+}
+
 // 降下して自由に飛べる地表。操縦側は地形の中身を知らず、この形だけに依存する。
 // 座標は地表ごとのローカル座標で、1単位 = 1m として表示する。
 export interface Surface {
-  readonly kind: 'moon' | 'mars';
+  readonly kind: 'earth' | 'moon' | 'mars';
   readonly label: string;
   readonly group: THREE.Group;
   // 空気がなく星空がそのまま見える地表だけが持つ太陽の向き。自前の空を持つ地表は null
   readonly sunDir: THREE.Vector3 | null;
+  readonly sea: boolean; // 高さ0に水面があり、もぐれる。その下にある地面の heightAt() は負になる
+  readonly landmarks: Landmark[]; // 画面に名前と距離を出す場所。3つまで
   // false の間は、降下の暗転を保ったまま待つ
   readonly ready: boolean;
   prepare(): void;
   heightAt(x: number, z: number): number;
   wrap(pos: THREE.Vector3): void; // 同じ地形が繰り返す地表では、座標を1周期の範囲へ折り返す
-  keepOffWalls(pos: THREE.Vector3): void; // 垂直な壁に囲まれた所では、壁の手前まで押し戻す
+  keepOffWalls(pos: THREE.Vector3): void; // 垂直な壁や柱があれば、その手前まで押し戻す
   spawn(): Pose;
   // touring: ツアーで飛んでいる間は true。lite: 低画質。小さな物を省く
   follow(camera: THREE.PerspectiveCamera, touring: boolean, lite: boolean): void;

@@ -4,7 +4,8 @@ import { buildMoonTerrain, MOON_SLOPE_RANGE, MOON_SUN_ELEVATION } from './moonsc
 import type { MoonTerrain } from './moonscape';
 import { createMoonObjects } from './moonobjects';
 import type { MoonObjects } from './moonobjects';
-import { createNestedGrid, drawnGroundGlsl, MORPH_GLSL, nearReach } from './nestedgrid';
+import { createHeights, createImage } from './images';
+import { createNestedGrid, drawnGroundGlsl, nearReach, periodicGridGlsl, placeLevels } from './nestedgrid';
 import { createEarth } from './planets';
 import type { SharedUniforms } from './planets';
 import { ViewWedge } from './scatter';
@@ -30,20 +31,9 @@ const LEVELS = 5;
 const HALF = 96; // 1段あたりの半径(セル数)
 
 // 地面の格子の読み方。地面のメッシュと、その上に置く物で共有する
-const GRID_GLSL = /* glsl */ `
-uniform sampler2D uHeight;
-uniform vec4 uPlacement[${LEVELS}]; // 段ごとの中心。xy=カメラから見た位置, zw=格子番号
-uniform float uCell;
+const GRID_GLSL = periodicGridGlsl(LEVELS) + /* glsl */ `
 uniform float uSize;
 uniform float uBend;
-int level;
-float gridSpacing() { return uCell * float(1 << level); }
-vec2 gridOrigin() { return uPlacement[level].xy; }
-ivec2 gridCenter() { return ivec2(uPlacement[level].zw); }
-float gridHeight(ivec2 g) {
-  return texelFetch(uHeight, ((g + gridCenter()) << level) & (textureSize(uHeight, 0).x - 1), 0).r;
-}
-${MORPH_GLSL}
 `;
 
 // 日の光と地球の照り返し。これも地面と物で共有し、物だけが浮いた色にならないようにする
@@ -101,23 +91,9 @@ vec3 groundColor(vec2 at, vec3 V, float open, bool pitted) {
 }
 `;
 
-function createImage(texels: Uint8Array<ArrayBuffer>, anisotropy: number): THREE.DataTexture {
-  const n = Math.sqrt(texels.length / 4);
-  const image = new THREE.DataTexture(texels, n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
-  image.wrapS = image.wrapT = THREE.RepeatWrapping;
-  image.magFilter = THREE.LinearFilter;
-  image.minFilter = THREE.LinearMipmapLinearFilter;
-  image.generateMipmaps = true;
-  image.anisotropy = anisotropy;
-  image.needsUpdate = true;
-  return image;
-}
-
 function createUniforms(t: MoonTerrain, placement: THREE.Vector4[]): Record<string, THREE.IUniform> {
-  const height = new THREE.DataTexture(t.height, t.n, t.n, THREE.RedFormat, THREE.FloatType);
-  height.needsUpdate = true;
   return {
-    uHeight: { value: height },
+    uHeight: { value: createHeights(t.height) },
     uPlacement: { value: placement },
     uCell: { value: t.size / t.n },
     uRelief: { value: createImage(t.texels, 4) },
@@ -196,6 +172,8 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
     label: '月面',
     group,
     sunDir: SUN_DIR,
+    sea: false,
+    landmarks: [],
     get ready() {
       return field !== null;
     },
@@ -233,15 +211,7 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
       const { position } = camera;
       view.update(camera);
       grid.aim(view);
-      if (field) {
-        // 格子の2倍きざみでカメラに追従させ、頂点が地形の同じ場所に乗り続けるようにする(波打ち防止)
-        placement.forEach((place, level) => {
-          const s = field!.cell * 2 ** level;
-          const i = Math.floor(position.x / (s * 2)) * 2;
-          const j = Math.floor(position.z / (s * 2)) * 2;
-          place.set(i * s - position.x, j * s - position.z, i, j);
-        });
-      }
+      if (field) placeLevels(placement, field.cell, position);
       objects?.follow(position, view, lite);
       earth.group.position.copy(position).addScaledVector(EARTH_DIR, EARTH_DISTANCE);
     },

@@ -130,7 +130,7 @@ export class Hud {
     (m.querySelector('.marker-dist') as HTMLElement).textContent = dist;
   }
 
-  hideMarkers(): void {
+  private hideMarkers(): void {
     for (const m of this.markers) m.style.display = 'none';
   }
 
@@ -183,7 +183,7 @@ export class Hud {
     this.fadeEl.style.opacity = String(opacity);
   }
 
-  setHaze(opacity: number, body: 'moon' | 'mars' = 'mars'): void {
+  setHaze(opacity: number, body: 'earth' | 'moon' | 'mars' = 'mars'): void {
     this.hazeEl.style.opacity = String(opacity);
     this.hazeEl.dataset.body = body;
   }
