@@ -229,5 +229,6 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
       objects?.follow(position, view, detail === 'lite');
       earth.group.position.copy(position).addScaledVector(EARTH_DIR, EARTH_DISTANCE);
     },
+    hear: () => ({}), // 空気がないので、外の音は伝わらない
   };
 }

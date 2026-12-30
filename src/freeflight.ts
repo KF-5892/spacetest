@@ -41,6 +41,8 @@ const BODY_CLEARANCE = 1.12; // 宇宙で天体にめり込まない最短距離
 
 export interface FlightTelemetry {
   speed: number;        // u/s
+  pace: number;         // その場で出せる最高速に対する、速さの割合(0..1)
+  thrust: number;       // エンジンの噴かし具合(0..1)
   boosting: boolean;
   body: Body;           // 最寄りの天体(地表ではその天体)
   bodyDist: number;     // 表面までの距離
@@ -71,6 +73,7 @@ export class FreeFlight {
   private readonly keys = new Set<string>();
   private readonly stick = new THREE.Vector2();
   private approach: Approach | null = null;
+  private thrust = 0;
 
   // 作業用
   private readonly quat = new THREE.Quaternion();
@@ -155,6 +158,12 @@ export class FreeFlight {
     return this.approach?.name ?? null;
   }
 
+  private topSpeed(boosting: boolean): number {
+    if (this.submerged) return boosting ? 110 : 46;
+    if (this.surface) return boosting ? 520 : 240;
+    return boosting ? 1900 : 760;
+  }
+
   private nearestBody(): { body: Body; dist: number } {
     let best = FREE_BODIES[0];
     let bestD = Infinity;
@@ -195,6 +204,8 @@ export class FreeFlight {
     const near = this.surface ? { body: bodyByKind(this.surface.kind), dist: 0 } : this.nearestBody();
     return {
       speed,
+      pace: Math.min(1, speed / this.topSpeed(true)),
+      thrust: this.thrust,
       boosting,
       body: near.body,
       bodyDist: near.dist,
@@ -227,6 +238,7 @@ export class FreeFlight {
     const now = this.vel.dot(dir);
     const goal = THREE.MathUtils.clamp(left * ap.gain, 0, this.submerged ? 95 : this.surface ? 240 : 620);
     const next = now + THREE.MathUtils.clamp(goal - now, -ap.brake * dt, ap.accel * dt);
+    this.thrust = goal > now ? 0.6 : 0.15;
     // 目標方向の成分だけを置き換え、横ずれは減衰させる
     this.vel.addScaledVector(dir, -now).multiplyScalar(Math.exp(-3 * dt)).addScaledVector(dir, next);
     if (left < 2 && aimed) this.approach = null;
@@ -248,6 +260,7 @@ export class FreeFlight {
     this.accel.addScaledVector(this.fwd, this.stick.y).addScaledVector(this.right, this.stick.x);
     const push = keyed ? 1 : Math.min(1, this.accel.length());
     const wet = this.submerged;
+    this.thrust = push * (boosting ? 1 : 0.55);
     if (this.accel.lengthSq() > 0) {
       const thrust = wet ? 70 : this.surface ? 150 : 520; // 加速度の基準(u/s^2相当)
       this.vel.addScaledVector(this.accel.normalize(), thrust * push * (boosting ? 3.2 : 1) * dt);
@@ -255,7 +268,7 @@ export class FreeFlight {
     // 減衰(手を離すと滑らかに停止)+ ブレーキ(B)
     this.vel.multiplyScalar(Math.pow(this.keys.has('KeyB') ? 0.015 : wet ? 0.22 : 0.46, dt));
     // 速度上限。空から飛び込んだ勢いは、水の抵抗でなめらかに落とす
-    const maxV = wet ? (boosting ? 110 : 46) : this.surface ? (boosting ? 520 : 240) : (boosting ? 1900 : 760);
+    const maxV = this.topSpeed(boosting);
     const over = this.vel.length() - maxV;
     if (over > 0) this.vel.setLength(wet ? maxV + over * Math.exp(-3.5 * dt) : maxV);
   }

@@ -1,3 +1,5 @@
+import type { MoodName } from './audio/score';
+
 // ツアー定義(データ駆動)。将来はJSON外部化してシーンモジュール組み合わせ(FR-05)に発展させる。
 
 export type WorldId = 'A' | 'B' | 'C';
@@ -11,6 +13,7 @@ export interface Phase {
   end: number;
   bias: BiasTarget;
   biasW: number;
+  mood: MoodName; // BGM(FR-50)。和音の長さは、この時間割に合わせてある
 }
 
 // 総尺(秒)
@@ -22,17 +25,17 @@ export const SURFACE_IN_T = 88;
 export const SURFACE_OUT_T = 126;
 
 export const PHASES: Phase[] = [
-  { id: 'boarding', label: '出発', start: 0, end: 8, bias: 'earth', biasW: 0.5 },
-  { id: 'earth', label: '地球周回', start: 8, end: 34, bias: 'earth', biasW: 0.38 },
-  { id: 'moon', label: '月フライバイ', start: 34, end: 48, bias: 'moon', biasW: 0.45 },
-  { id: 'charge', label: 'ワープチャージ', start: 48, end: 56, bias: null, biasW: 0 },
-  { id: 'warp', label: 'ワープ航行', start: 56, end: 64, bias: null, biasW: 0 },
-  { id: 'approach', label: '火星接近', start: 64, end: 82, bias: 'mars', biasW: 0.35 },
-  { id: 'entry', label: '大気圏突入', start: 82, end: SURFACE_IN_T, bias: 'mars', biasW: 0.55 },
-  { id: 'surface', label: '峡谷飛行', start: SURFACE_IN_T, end: 118.5, bias: null, biasW: 0 },
-  { id: 'ascent', label: '上昇', start: 118.5, end: SURFACE_OUT_T, bias: 'canyonExit', biasW: 0.35 },
-  { id: 'departure', label: '軌道離脱', start: SURFACE_OUT_T, end: 140, bias: 'mars', biasW: 0.45 },
-  { id: 'arrival', label: '帰投減速', start: 140, end: TOUR_LENGTH, bias: 'mars', biasW: 0.25 },
+  { id: 'boarding', label: '出発', start: 0, end: 8, bias: 'earth', biasW: 0.5, mood: 'depart' },
+  { id: 'earth', label: '地球周回', start: 8, end: 34, bias: 'earth', biasW: 0.38, mood: 'earth' },
+  { id: 'moon', label: '月フライバイ', start: 34, end: 48, bias: 'moon', biasW: 0.45, mood: 'moon' },
+  { id: 'charge', label: 'ワープチャージ', start: 48, end: 56, bias: null, biasW: 0, mood: 'charge' },
+  { id: 'warp', label: 'ワープ航行', start: 56, end: 64, bias: null, biasW: 0, mood: 'warp' },
+  { id: 'approach', label: '火星接近', start: 64, end: 82, bias: 'mars', biasW: 0.35, mood: 'mars' },
+  { id: 'entry', label: '大気圏突入', start: 82, end: SURFACE_IN_T, bias: 'mars', biasW: 0.55, mood: 'mars' },
+  { id: 'surface', label: '峡谷飛行', start: SURFACE_IN_T, end: 118.5, bias: null, biasW: 0, mood: 'canyon' },
+  { id: 'ascent', label: '上昇', start: 118.5, end: SURFACE_OUT_T, bias: 'canyonExit', biasW: 0.35, mood: 'canyon' },
+  { id: 'departure', label: '軌道離脱', start: SURFACE_OUT_T, end: 140, bias: 'mars', biasW: 0.45, mood: 'homeward' },
+  { id: 'arrival', label: '帰投減速', start: 140, end: TOUR_LENGTH, bias: 'mars', biasW: 0.25, mood: 'homeward' },
 ];
 
 export function phaseAt(t: number): Phase {
@@ -54,6 +57,7 @@ export interface Subtitle {
   t: number;
   dur: number;
   text: string;
+  alert?: true; // 注意を促す音で知らせる
 }
 
 export const SUBTITLES: Subtitle[] = [
@@ -63,12 +67,12 @@ export const SUBTITLES: Subtitle[] = [
   { t: 26, dur: 6, text: 'まもなく昼と夜の境界線——ターミネーターを越えます。' },
   { t: 35, dur: 6.5, text: '月が接近中。クレーターの影が長いのは、太陽が低いからです。' },
   { t: 43.5, dur: 4.5, text: '月面高度およそ10km。静かの海を通過します。' },
-  { t: 49, dur: 4, text: 'ワープ航行の準備に入ります。シートベルトをご確認ください。' },
+  { t: 49, dur: 4, text: 'ワープ航行の準備に入ります。シートベルトをご確認ください。', alert: true },
   { t: 53.2, dur: 2.6, text: 'ワープまで、3… 2… 1…' },
   { t: 57, dur: 5, text: 'ワープ航行中。火星まで、およそ8秒の旅です。' },
   { t: 65, dur: 5.5, text: 'ワープ完了。赤い惑星——火星です。' },
   { t: 72, dur: 5.5, text: 'これより大気圏に突入し、地表へ降下します。' },
-  { t: 78.5, dur: 5, text: '機体が少し揺れます。摩擦光は正常な現象です。ご安心ください。' },
+  { t: 78.5, dur: 5, text: '機体が少し揺れます。摩擦光は正常な現象です。ご安心ください。', alert: true },
   { t: 84.5, dur: 3.5, text: '突入開始。高度、120km——' },
   { t: 90.5, dur: 4, text: '——ようこそ、火星の空へ。' },
   { t: 95.5, dur: 6.5, text: '眼下に広がるのはマリネリス峡谷。深さはグランドキャニオンの約4倍。' },

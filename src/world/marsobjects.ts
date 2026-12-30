@@ -548,6 +548,7 @@ export interface MarsObjects {
   follow(position: THREE.Vector3, view: ViewWedge, lite: boolean): void;
   riseAt(x: number, z: number): number; // 機体より高い岩の上を越えるために、地面をどれだけ持ち上げて扱うか
   boxwork: { x: number; z: number };    // 降り立つ所に近い、網目状の尾根の一帯の中心
+  roar(): number;                       // 塵旋風の風の音の強さ(0..1)
 }
 
 export function createMarsObjects(mars: MarsGround): MarsObjects {
@@ -567,5 +568,6 @@ export function createMarsObjects(mars: MarsGround): MarsObjects {
     },
     riseAt: createObstacles(layers[layers.length - 1].scatter),
     boxwork: boxwork.fieldAt(0, 0)!,
+    roar: devils.roar,
   };
 }

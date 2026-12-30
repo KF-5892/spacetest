@@ -18,6 +18,19 @@ export function landmarkOn(heightAt: (x: number, z: number) => number, name: str
   return { name, pos: point(x, z, 0), from: point(x + dx, z + dz, up) };
 }
 
+// 近くで音を立てている物の、聞こえる強さ(0..1)
+export interface Nearby {
+  reef?: number;   // サンゴ礁
+  vent?: number;   // 熱水噴出孔
+  crater?: number; // 火山の火口
+  devil?: number;  // 塵旋風
+}
+
+// 音源からの距離に応じた、聞こえる強さ。near までは変わらず、far で聞こえなくなる
+export function loudness(distance: number, near: number, far: number): number {
+  return THREE.MathUtils.clamp((far - distance) / (far - near), 0, 1) ** 2;
+}
+
 // 地面に置く物の細かさ。full: すべて。coarse: 岩やサンゴの形を粗くする。lite: さらに、小さな物を省く
 export type Detail = 'full' | 'coarse' | 'lite';
 
@@ -40,4 +53,5 @@ export interface Surface {
   spawn(): Pose;
   // touring: ツアーで飛んでいる間は true
   follow(camera: THREE.PerspectiveCamera, touring: boolean, detail: Detail): void;
+  hear(pos: THREE.Vector3): Nearby;
 }

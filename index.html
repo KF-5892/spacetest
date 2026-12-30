@@ -46,7 +46,7 @@
     <div id="fps"></div>
     <!-- for-keys はマウスとキーボードで、for-touch は指で操作しているときだけ出す -->
     <div id="hint">
-      <span class="for-keys">ドラッグ: 見回す ┆ ダブルクリック/C: 視点リセット ┆ Space: 一時停止 ┆ Q: 画質</span>
+      <span class="for-keys">ドラッグ: 見回す ┆ ダブルクリック/C: 視点リセット ┆ Space: 一時停止 ┆ Q: 画質 ┆ V: 音</span>
       <span class="for-touch">画面をなぞる: 見回す ┆ 2回たたく: 正面に戻す</span>
     </div>
     <div id="toolbar">
@@ -55,6 +55,22 @@
       <button id="full-btn" class="for-touch">全画面</button>
       <button id="quality-btn" class="for-touch"></button>
     </div>
+
+    <!-- 音の入り切りと音量(FR-52)。ロビーでも飛行中でも使う -->
+    <details id="sound">
+      <summary aria-label="音の設定">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="horn" d="M3.5 9.5h4L12.5 5v14l-5-4.5h-4z" />
+          <path class="waves" d="M15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.5a7.8 7.8 0 0 1 0 11" />
+          <path class="cross" d="M15.8 9.6l4.8 4.8M20.6 9.6l-4.8 4.8" />
+        </svg>
+      </summary>
+      <div>
+        <label><input type="checkbox" id="sound-on" /> 音を鳴らす<span class="for-keys">(V)</span></label>
+        <label>音楽<input type="range" id="sound-music" min="0" max="100" step="5" /></label>
+        <label>効果音<input type="range" id="sound-effects" min="0" max="100" step="5" /></label>
+      </div>
+    </details>
 
     <!-- フリーフライトHUD(FR-20〜23) -->
     <div id="reticle" class="hidden" aria-hidden="true">
@@ -69,7 +85,7 @@
       </div>
       <button id="free-prompt" class="hidden"><span class="for-keys">G ─ </span><span id="free-prompt-text"></span></button>
       <div class="fi-touch for-touch">左の丸: 移動 ┆ 画面をなぞる: 向きを変える<br />名前をたたく: そこへ自動で飛ぶ</div>
-      <div class="fi-keys for-keys">W/S/A/D 推進 ┆ R/F 上下 ┆ Shift ブースト ┆ B ブレーキ ┆ ドラッグ 操舵 ┆ 目印クリックで自動接近 ┆ G 降下/上昇 ┆ Esc メニュー</div>
+      <div class="fi-keys for-keys">W/S/A/D 推進 ┆ R/F 上下 ┆ Shift ブースト ┆ B ブレーキ ┆ ドラッグ 操舵 ┆ 目印クリックで自動接近 ┆ G 降下/上昇 ┆ V 音 ┆ Esc メニュー</div>
     </div>
 
     <!-- 指で使う操縦装置。ボタンは data-key のキーと同じ働きをする -->
@@ -100,7 +116,7 @@
         <div class="menu-sub">「自由に飛ぶ」は手動操縦。地球の海にもぐり、月と火星の地表も飛べます</div>
         <div class="menu-sub turn-note">横向きにすると、窓が広く見えます</div>
         <label class="comfort"><input type="checkbox" id="comfort-check" /> 快適モード(揺れ・視野演出を抑える)</label>
-        <div class="footnote">Phase 0 技術検証ビルド ┆ 音声はPhase 1で搭載予定</div>
+        <div class="footnote">Phase 0 技術検証ビルド ┆ 音が出ます。音量は右上のボタンで変えられます</div>
       </div>
     </div>
 

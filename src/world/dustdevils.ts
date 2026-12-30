@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { seededRandom } from './heightfield';
 import type { MarsGround } from './marsobjects';
 import { SHADOW_ORDER } from './rocks';
+import { loudness } from './surface';
 
 // ============================================================
 // 火星の塵旋風。平原を風に流されて横切る、塵の柱
@@ -64,7 +65,13 @@ float widthAt(float h) {
 }
 `;
 
-export function createDustDevils(mars: MarsGround): { group: THREE.Group; follow(camera: THREE.Vector3): void } {
+export interface DustDevils {
+  group: THREE.Group;
+  follow(camera: THREE.Vector3): void;
+  roar(): number; // follow() に渡した位置で聞こえる、風の音の強さ(0..1)
+}
+
+export function createDustDevils(mars: MarsGround): DustDevils {
   const { heightAt, canyonCenter, canyonSpacing, toSun, time } = mars;
   const group = new THREE.Group();
   const noise = { value: createNoise() };
@@ -203,12 +210,15 @@ export function createDustDevils(mars: MarsGround): { group: THREE.Group; follow
   });
 
   const rows = new Map<number, Devil[]>();
+  let roar = 0;
   return {
     group,
+    roar: () => roar,
     follow(camera) {
       const now = time.value;
       const nearest = Math.floor(camera.z / canyonSpacing);
       let n = 0;
+      roar = 0;
       for (let row = nearest - 1; row <= nearest + 1; row++) {
         let devils = rows.get(row);
         if (!devils) rows.set(row, (devils = devilsOf(row, canyonSpacing)));
@@ -226,8 +236,20 @@ export function createDustDevils(mars: MarsGround): { group: THREE.Group; follow
           const strength = Math.min(1, age * 9, (1 - age) * 6) * (1 - THREE.MathUtils.smoothstep(distance, FAR * 0.75, FAR));
           column.visible = shadow.visible = strength > 0.01;
           if (!column.visible) continue;
-          uniforms.uBase.value.set(dx, heightAt(x, z) - 1 - camera.y, dz);
-          uniforms.uSize.value.set(d.radius, d.height * (0.55 + 0.45 * strength), 1.5 * strength, d.phase);
+          const up = camera.y - heightAt(x, z) + 1;
+          const tall = d.height * (0.55 + 0.45 * strength);
+          uniforms.uBase.value.set(dx, -up, dz);
+          uniforms.uSize.value.set(d.radius, tall, 1.5 * strength, d.phase);
+          // 風の音は渦の壁で最も強く、芯では静まる。柱の形は SHAPE_GLSL に合わせる
+          const h = THREE.MathUtils.clamp(up / tall, 0, 1);
+          const lean = d.radius * 1.4 * h;
+          const wide = d.radius * (0.42 + 0.85 * h ** 0.7);
+          const off = Math.hypot(
+            dx + Math.sin(h * 3.1 + now * 0.21 + d.phase) * lean,
+            dz + Math.cos(h * 2.3 + now * 0.17 + d.phase * 1.7) * lean,
+            Math.max(0, up - tall),
+          ) / wide;
+          roar = Math.max(roar, strength * (off < 0.72 ? 0.25 + 0.75 * (off / 0.72) ** 2 : loudness(off, 0.72, 6)));
           // 中に入ったときは、筒の内側の面から描く
           const inside = distance < d.radius * 2.7 && uniforms.uBase.value.y < 1 && uniforms.uBase.value.y > -d.height;
           const mat = column.material;

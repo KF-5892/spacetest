@@ -205,11 +205,15 @@ html, body {
   pointer-events: none;
 }
 
+/* 上の枠の中に収める */
 #fps {
   position: fixed;
-  top: calc(var(--arch) + 10px);
-  left: var(--left);
+  top: env(safe-area-inset-top, 0px);
+  right: var(--right);
   z-index: 6;
+  display: flex;
+  align-items: center;
+  height: 5.2vh;
   font-size: 11px;
   color: var(--dimmer);
   font-variant-numeric: tabular-nums;
@@ -218,7 +222,7 @@ html, body {
 
 #hint {
   position: fixed;
-  top: calc(var(--arch) + 10px);
+  top: calc(var(--arch) + 48px);
   right: var(--right);
   z-index: 6;
   font-size: 11px;
@@ -594,12 +598,12 @@ body.free-mode #free-info { display: flex; }
   max-width: 92vw;
 }
 
-/* 画面の上のボタン。PCでは自由飛行の「メニュー」だけを出す */
+/* 画面の上のボタン。PCでは「メニュー」だけを出す。右端は音のボタンのために空けておく */
 #toolbar {
   position: fixed;
   top: calc(var(--arch) + 8px);
   left: var(--left);
-  right: var(--right);
+  right: calc(var(--right) + 48px);
   z-index: 9;
   display: flex;
   align-items: flex-start;
@@ -620,13 +624,63 @@ body.free-mode #free-info { display: flex; }
 }
 #toolbar button.on { background: rgba(24, 48, 82, 0.9); border-color: var(--cyan); }
 @media (hover: hover) { /* 指では、押したあとも hover のままになる */
-  #toolbar button:hover { background: rgba(24, 48, 82, 0.9); border-color: var(--cyan); }
+  :is(#toolbar button, #sound summary):hover { background: rgba(24, 48, 82, 0.9); border-color: var(--cyan); }
 }
-body:not(.free-mode) #exit-btn { display: none; }
+body.lobby #toolbar { display: none; }
+
+/* 音の入り切りと音量。ロビーでは、スクリーン(z-index: 20)より手前に出す */
+#sound {
+  position: fixed;
+  top: calc(var(--arch) + 8px);
+  right: var(--right);
+  z-index: 9;
+  pointer-events: none; /* 開いているとき、ボタンの左の空いた所で、ほかのボタンをふさがないようにする */
+}
+#sound > * { pointer-events: auto; }
+body.lobby #sound { z-index: 21; }
+#sound summary {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 30px;
+  margin-left: auto;
+  color: #cfe7ff;
+  background: rgba(10, 20, 38, 0.7);
+  border: 1px solid rgba(127, 212, 255, 0.4);
+  border-radius: 8px;
+  cursor: pointer;
+}
+#sound summary::-webkit-details-marker { display: none; }
+#sound svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#sound .horn { fill: currentColor; }
+#sound:not(.off) .cross, #sound.off .waves { display: none; }
+#sound.off summary { color: var(--dim); }
+#sound > div {
+  margin-top: 8px;
+  padding: 8px 16px;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  color: #cfe2ff;
+  background: rgba(4, 10, 22, 0.94);
+  border: 1px solid rgba(127, 212, 255, 0.35);
+  border-radius: 10px;
+}
+#sound label { display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
+#sound input { margin: 0; accent-color: var(--cyan); cursor: pointer; }
+#sound [type="checkbox"] { width: 16px; height: 16px; }
+#sound [type="range"] { width: 150px; margin-left: auto; }
+#sound.off label:has([type="range"]) { opacity: 0.45; }
 
 /* フリーモードではツアー専用の進捗UIを隠し、FPS/ヒントも控えめに */
 body.free-mode #progress, body.free-mode #hint { display: none; }
-body.free-mode #fps { left: auto; right: var(--right); }
 body.free-mode #phase-label { display: none; }
 /* フリーモードの速度計ラベルはそのまま流用(SPEEDクラスタ) */
 
@@ -637,29 +691,21 @@ body.free-mode #phase-label { display: none; }
 body.touch .for-keys, body:not(.touch) .for-touch { display: none; }
 #stick, #thrusters { display: none; }
 
-body.touch #exit-btn { display: block; }
-body.touch #pause-btn { margin-right: auto; }
-body.touch.free-mode #pause-btn { visibility: hidden; } /* 場所は残し、右のボタンを右端に保つ */
-body.touch.lobby :is(#toolbar, #hint) { display: none; }
-body.touch #toolbar { gap: min(8px, 1.8vw); }
+body.touch #quality-btn { margin-left: auto; }
+body.touch.free-mode #pause-btn { display: none; }
+body.touch.lobby #hint { display: none; }
+body.touch #toolbar { gap: min(8px, 1.8vw); right: calc(var(--right) + 44px + min(8px, 1.8vw)); }
+body.touch #sound summary { width: 44px; height: 44px; }
+body.touch #sound label { min-height: 44px; }
 body.touch #toolbar button {
   min-width: 44px;
   min-height: 44px;
-  padding: 0 min(14px, 2.6vw);
+  padding: 0 min(14px, 2.2vw);
   font-size: min(12px, 3.4vw);
   letter-spacing: 0.04em;
 }
 
-/* FPSは、上の枠の中に収める */
-body.touch #fps {
-  top: env(safe-area-inset-top, 0px);
-  left: auto;
-  right: var(--right);
-  height: 5.2vh;
-  display: flex;
-  align-items: center;
-  font-size: 10px;
-}
+body.touch #fps { font-size: 10px; }
 
 /* 操作の説明は、始めの間だけ出す */
 body.touch #hint, .fi-touch {

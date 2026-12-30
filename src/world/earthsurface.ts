@@ -9,9 +9,10 @@ import type { SharedUniforms } from './planets';
 import { createPlumes } from './plumes';
 import { ViewWedge } from './scatter';
 import { createSeaLife } from './sealife';
-import { buildSeaTerrain, COLONY, ISLAND, nearestCopy, SEA_SIZE, SEA_SLOPE_RANGE, VENTS } from './seascape';
+import { buildSeaTerrain, COLONY, ISLAND, nearestCopy, REEF, SEA_SIZE, SEA_SLOPE_RANGE, VENTS } from './seascape';
 import type { SeaTerrain } from './seascape';
 import { createSeaWater, DRIFT_ORDER, NET_GLSL, PLUME_ORDER, SEA_GLSL, SKY_ORDER, WATER_ORDER } from './seawater';
+import { loudness } from './surface';
 import type { Surface } from './surface';
 import { createVents } from './vents';
 
@@ -286,6 +287,17 @@ export function createEarthSurface(shared: SharedUniforms): Surface {
       steam.position.set(x, 0, z);
       steam.visible = !water.submerged;
       drift.follow(position, water.depth > 0, water.froth, lite);
+    },
+    hear(pos) {
+      const from = (home: { x: number; z: number }, y: number) => {
+        const { x, z } = nearestCopy(home, pos);
+        return Math.hypot(pos.x - x, pos.y - y, pos.z - z);
+      };
+      return {
+        reef: loudness(from(REEF, 0), REEF.a, 1400) * loudness(-pos.y, 30, 200),
+        vent: loudness(from(VENTS, VENTS.y + 24), 20, 330),
+        crater: loudness(from(ISLAND, 120), 200, 1800),
+      };
     },
   };
 }

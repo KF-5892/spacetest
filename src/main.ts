@@ -4,7 +4,10 @@ import { CameraRig, Rail } from './rail';
 import { Hud } from './ui/hud';
 import { Controls } from './ui/controls';
 import { Awake } from './ui/awake';
+import { SoundPanel } from './ui/soundpanel';
 import { Pace } from './pace';
+import { Sound } from './audio/sound';
+import type { MoodName } from './audio/score';
 import { WarpEffect } from './effects/warp';
 import { createStarShell, DustField } from './world/stars';
 import { createNebulas, createSunSprite } from './world/nebula';
@@ -15,7 +18,7 @@ import { createEarthSurface } from './world/earthsurface';
 import { createMoonSurface } from './world/moonsurface';
 import type { Detail, Surface } from './world/surface';
 import { FreeFlight, FREE_BODIES, bodyByKind, orbitSpawn, SURFACE_CEILING } from './freeflight';
-import type { BodyKind } from './freeflight';
+import type { BodyKind, FlightTelemetry } from './freeflight';
 import {
   EARTH_RADIUS, MARS_RADIUS, MOON_POS, MOON_RADIUS,
   RAIL_A, RAIL_B1, RAIL_B2, RAIL_C_KEYFRAMES,
@@ -26,11 +29,16 @@ import type { RailKey } from './tour';
 // 太陽は+Z寄り: レールが通る昼側を照らす(シーンの見せ場が明るくなる向き)
 const LIGHT_DIR = new THREE.Vector3(0.25, 0.22, 0.94).normalize();
 const FLASH_T = 63.55; // ワープ出口の閃光時刻
+const COUNT_T = [53.6, 54.4, 55.2]; // 突入までの秒読みの音。字幕の「3… 2… 1…」に合わせる
 // 上昇中に見下ろす「登ってきた峡谷」の注視点
 const CANYON_LOOKBACK = new THREE.Vector3(1000, -40, canyonCenter(1000));
 
 // 降下できる距離(表面からの距離の半径比)。自動接近が止まる位置を含む広さにしてある
 const DESCEND_RANGE = 4.7;
+
+// 外の空気の濃さ。音にだけ使う。同じ物の音が、火星では地球より約20dB(10分の1)小さく聞こえるが、
+// そのままでは機内の音に埋もれるので、差を半分ほどに縮めてある
+const AIR = { earth: 1, moon: 0, mars: 0.35 };
 
 const LANDMARK_NEAR = 70; // 見どころにこれより近づいたら、名前を消す
 const SMALL_SCREEN = 500; // 短い辺がこれより短い画面(px)では、物の形を粗くしても見分けがつかない
@@ -73,6 +81,8 @@ class App {
   private readonly hud: Hud;
   private readonly controls: Controls;
   private readonly awake = new Awake();
+  private readonly sound = new Sound();
+  private readonly soundPanel = new SoundPanel(this.sound);
   private readonly shared: SharedUniforms = {
     uTime: { value: 0 },
     uLightDir: { value: LIGHT_DIR },
@@ -105,6 +115,7 @@ class App {
   // フリーフライト状態
   private readonly free = new FreeFlight();
   private transition: Transition | null = null;
+  private deep = false; // 深い海のBGMにしているか
 
   private comfort = false;
   private quality: 'high' | 'low' = 'high';
@@ -411,21 +422,20 @@ class App {
 
   private bindKeys(): void {
     window.addEventListener('keydown', (e) => {
-      if (this.mode === 'free') {
-        if (e.code === 'Escape' || e.code === 'KeyM') { this.returnToMenu(); return; }
+      if (e.code === 'Escape' || e.code === 'KeyM') {
+        if (this.started) this.returnToMenu();
+      } else if (e.code === 'KeyQ') {
+        this.toggleQuality();
+      } else if (e.code === 'KeyV') {
+        if (!e.repeat) this.soundPanel.toggle();
+      } else if (this.mode === 'free') {
         if (e.code === 'KeyG') { this.changeWorld(); return; }
-        if (e.code === 'KeyQ') { this.toggleQuality(); return; }
         if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
         this.free.setKey(e.code, true);
-        return;
-      }
-      // ツアーモード
-      if (e.code === 'Space') {
+      } else if (e.code === 'Space') { // ここから下はツアーモード
         if (this.started && !this.ended) { e.preventDefault(); this.togglePause(); }
       } else if (e.code === 'KeyC') {
         this.rig.recenter();
-      } else if (e.code === 'KeyQ') {
-        this.toggleQuality();
       } else if (e.code === 'KeyR') {
         if (this.started) this.replayTour();
       }
@@ -439,6 +449,7 @@ class App {
 
   private update(dt: number): void {
     this.awake.keep(this.mode === 'tour' && this.started && !this.paused && !this.ended);
+    this.sound.hold(this.paused);
     this.shared.uTime.value += dt;
     for (const p of this.planets) p.update(dt);
 
@@ -498,6 +509,26 @@ class App {
     this.hud.setRouteLeg(FREE_BODIES.indexOf(tele.body) as 0 | 1 | 2);
 
     this.projectMarkers(surface);
+    this.soundFree(tele, surface);
+  }
+
+  private soundFree({ pace, thrust, altitude, depth }: FlightTelemetry, surface: Surface | null): void {
+    const { transition: tr } = this;
+    // 海面の近くを上下しても、曲が何度も替わらないようにする
+    this.deep = depth > (this.deep ? 50 : 90);
+    const mood: MoodName = !surface ? 'space' : this.deep ? 'deep' : ({ earth: 'sea', moon: 'moonland', mars: 'marsland' } as const)[surface.kind];
+    this.sound.update(mood, {
+      flying: true,
+      thrust,
+      speed: pace,
+      charge: 0,
+      warp: 0,
+      entry: tr && AIR[tr.surface.kind] ? tr.cover : 0,
+      air: surface ? AIR[surface.kind] : 0,
+      altitude,
+      depth,
+      near: surface ? surface.hear(this.free.pos) : {},
+    });
   }
 
   private fmtDist(u: number): string {
@@ -592,8 +623,17 @@ class App {
 
     // ワープ突入時に視点を正面へ戻す/出口の閃光
     const crossed = (mark: number) => this.prevTourTime < mark && t >= mark && t - this.prevTourTime < 0.5;
-    if (crossed(56)) this.rig.recenter();
-    if (crossed(FLASH_T)) this.hud.flash();
+    if (crossed(56)) {
+      this.rig.recenter();
+      this.sound.play('jump');
+    }
+    if (crossed(FLASH_T)) {
+      this.hud.flash();
+      this.sound.play('arrive');
+    }
+    if (COUNT_T.some(crossed)) this.sound.play('count');
+    const said = SUBTITLES.find((s) => crossed(s.t));
+    if (said) this.sound.play(said.alert ? 'alert' : 'navi');
 
     // HUD
     this.hud.setPhase(phase.label);
@@ -609,9 +649,13 @@ class App {
     this.hud.setSubtitle(subtitle);
 
     // 速度表示(レール上の実速度を平滑化した演出値)
+    let gain = 0; // 速さの増え方
     if (this.prevRailPos && dt > 0) {
       const v = this.tmpPos.distanceTo(this.prevRailPos) / dt;
-      if (v * dt < 50) this.speedSm += (v - this.speedSm) * Math.min(1, dt * 3);
+      if (v * dt < 50) {
+        gain = v - this.speedSm;
+        this.speedSm += gain * Math.min(1, dt * 3);
+      }
     }
     this.prevRailPos = (this.prevRailPos ?? new THREE.Vector3()).copy(this.tmpPos);
     if (warpAmt > 0.05) {
@@ -636,7 +680,23 @@ class App {
       this.ended = true;
       this.hud.setSubtitle(null);
       this.hud.showEnd(true);
+      this.sound.play('finish');
     }
+
+    const flying = this.started && !this.ended;
+    const low = seg.world === 'C';
+    this.sound.update(flying ? phase.mood : 'lobby', {
+      flying,
+      thrust: clamp01((phase.id === 'ascent' ? 0.7 : 0.25) + gain * 0.5),
+      speed: clamp01(this.speedSm / 45),
+      charge: flying ? charge : 0,
+      warp: warpAmt,
+      entry: Math.max(entryGlow, 0.6 * haze),
+      air: low ? AIR.mars : 0,
+      altitude: low ? this.tmpPos.y - this.mars.heightAt(this.tmpPos.x, this.tmpPos.z) : 0,
+      depth: 0,
+      near: {},
+    });
 
     this.prevTourTime = t;
   }

@@ -553,5 +553,6 @@ export function createMarsSurface(shared: SharedUniforms): Surface {
       objects.group.visible = !touring;
       if (!touring) objects.follow(position, view, detail === 'lite');
     },
+    hear: () => ({ devil: objects.roar() }),
   };
 }
