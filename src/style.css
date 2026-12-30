@@ -413,6 +413,40 @@ html, body {
   letter-spacing: 0.08em;
   color: var(--dimmer);
 }
+#sources-btn {
+  margin-top: 6px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: #9fb4d8;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+#sources { z-index: 22; }
+#sources .panel {
+  max-width: min(640px, calc(100vw - 20px));
+  max-height: calc(100dvh - 16px);
+  padding: 26px 30px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  background: rgba(4, 9, 20, 0.96);
+}
+#sources dl, #sources p {
+  margin-top: 16px;
+  font-size: 12px;
+  line-height: 1.8;
+  text-align: left;
+  color: #b9cdee;
+}
+#sources dt { margin-top: 10px; font-weight: 700; color: var(--cyan); }
+#sources dd { margin-left: 1em; }
+#sources a { color: #cfe7ff; }
+#sources-close { margin-top: 20px; padding: 10px 34px; }
 #end-screen p {
   margin-top: 14px;
   font-size: 14px;

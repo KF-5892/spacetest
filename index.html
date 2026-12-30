@@ -130,6 +130,21 @@
         <div class="menu-sub turn-note">横向きにすると、窓が広く見えます</div>
         <label class="comfort"><input type="checkbox" id="comfort-check" /> 快適モード(揺れ・視野演出を抑える)</label>
         <div class="footnote">Phase 0 技術検証ビルド ┆ 音が出ます。音量は右上のボタンで変えられます</div>
+        <button id="sources-btn">地図と画像の出典</button>
+      </div>
+    </div>
+
+    <!-- 地図と画像の出典。ロビーの上に重ねて開く -->
+    <div id="sources" class="screen hidden" inert>
+      <div class="panel">
+        <div class="brand-jp">地図と画像の出典</div>
+        <dl>
+          <dt>宇宙から見た地球</dt>
+          <dd>昼と夜の地表: <a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/" target="_blank" rel="noopener">NASA Earth Observatory</a>(Blue Marble: Next Generation / Night Lights 2012)</dd>
+          <dd>雲: <a href="https://registry.opendata.aws/noaa-gmgsi/" target="_blank" rel="noopener">NOAA</a>(静止気象衛星の全球合成画像。2026年10月3日 03時、世界時)</dd>
+        </dl>
+        <p>いずれも、色と明るさを調整して使っています。提供元が、このアプリを推奨しているわけではありません。</p>
+        <button id="sources-close" class="secondary">閉じる</button>
       </div>
     </div>
 

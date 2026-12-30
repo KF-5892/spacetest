@@ -12,7 +12,8 @@ import type { MoodName } from './audio/score';
 import { WarpEffect } from './effects/warp';
 import { createStarShell, DustField } from './world/stars';
 import { createNebulas, createSunSprite } from './world/nebula';
-import { createEarth, createMars, createMoon } from './world/planets';
+import { createEarth, spinFacing } from './world/globe';
+import { createMars, createMoon } from './world/planets';
 import type { Planet, SharedUniforms } from './world/planets';
 import { buildSurfaceRailPoints, canyonCenter, createMarsSurface } from './world/terrain';
 import { createEarthSurface } from './world/earthsurface';
@@ -33,6 +34,9 @@ const FLASH_T = 63.55; // ワープ出口の閃光時刻
 const COUNT_T = [53.6, 54.4, 55.2]; // 突入までの秒読みの音。字幕の「3… 2… 1…」に合わせる
 // 上昇中に見下ろす「登ってきた峡谷」の注視点
 const CANYON_LOOKBACK = new THREE.Vector3(1000, -40, canyonCenter(1000));
+
+// 最初に日の当たっている経度。日本が昼で、よく見える向き
+const FIRST_VIEW_LON = 136;
 
 // 降下できる距離(表面からの距離の半径比)。自動接近が止まる位置を含む広さにしてある
 const DESCEND_RANGE = 4.7;
@@ -99,6 +103,7 @@ class App {
   private readonly moon = createMoonSurface(this.shared); // フリー専用: FR-25
   private readonly sea = createEarthSurface(this.shared); // フリー専用: FR-27
   private readonly surfaces: Surface[] = [this.sea, this.moon, this.mars];
+  private readonly globe = createEarth(EARTH_RADIUS, this.shared); // 自由飛行の地球
   private readonly skybox = new THREE.Group();
   private readonly nebulas = createNebulas();
   private readonly planets: Planet[] = [];
@@ -163,6 +168,7 @@ class App {
     const earth = createEarth(EARTH_RADIUS, this.shared);
     const moon = createMoon(MOON_RADIUS, this.shared);
     moon.group.position.set(MOON_POS[0], MOON_POS[1], MOON_POS[2]);
+    earth.spin.angle = this.globe.spin.angle = spinFacing(FIRST_VIEW_LON, Math.atan2(LIGHT_DIR.z, LIGHT_DIR.x));
     this.worldA.add(earth.group, moon.group);
     // 世界B: 火星(ツアー軌道)
     const mars = createMars(MARS_RADIUS, this.shared);
@@ -172,7 +178,7 @@ class App {
     // フリーフライト用の太陽系(1座標空間に地球・月・火星を配置)
     for (const b of FREE_BODIES) {
       const p =
-        b.kind === 'earth' ? createEarth(b.radius, this.shared)
+        b.kind === 'earth' ? this.globe
         : b.kind === 'moon' ? createMoon(b.radius, this.shared)
         : createMars(b.radius, this.shared);
       p.group.position.copy(b.pos);
@@ -428,6 +434,7 @@ class App {
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Escape' || e.code === 'KeyM') {
         if (this.started) this.returnToMenu();
+        else if (this.hud.readingSources) this.hud.showSources(false);
       } else if (e.code === 'KeyQ') {
         this.toggleQuality();
       } else if (e.code === 'KeyV') {

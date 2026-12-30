@@ -7,7 +7,7 @@ import { createMoonObjects } from './moonobjects';
 import type { MoonObjects } from './moonobjects';
 import { createHeights, createImage } from './images';
 import { createNestedGrid, drawnGroundGlsl, nearReach, periodicGridGlsl, placeLevels } from './nestedgrid';
-import { createEarth } from './planets';
+import { createEarth, spinFacing } from './globe';
 import type { SharedUniforms } from './planets';
 import { ViewWedge } from './scatter';
 import { landmarkOn } from './surface';
@@ -148,6 +148,9 @@ function createGroundMaterial(uniforms: Record<string, THREE.IUniform>): THREE.S
 export function createMoonSurface(shared: SharedUniforms): Surface {
   const group = new THREE.Group();
   const earth = createEarth(EARTH_APPARENT_RADIUS, { uTime: shared.uTime, uLightDir: { value: SUN_DIR } }, 0.5);
+  // 日の当たっている側に、日本のあたりが見える向き
+  earth.spin.angle = spinFacing(135, 2.2);
+  earth.update(0);
   group.add(earth.group);
 
   const grid = createNestedGrid(LEVELS, HALF);

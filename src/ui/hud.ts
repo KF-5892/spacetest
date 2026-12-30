@@ -48,6 +48,7 @@ export class Hud {
   private qualityButton = el<HTMLButtonElement>('quality-btn');
   private startScreen = el<HTMLDivElement>('start-screen');
   private endScreen = el<HTMLDivElement>('end-screen');
+  private sources = el<HTMLDivElement>('sources');
   private hint = el<HTMLDivElement>('hint');
   private routeNodes = [el<HTMLSpanElement>('route-earth'), el<HTMLSpanElement>('route-moon'), el<HTMLSpanElement>('route-mars')];
 
@@ -70,6 +71,8 @@ export class Hud {
     el<HTMLButtonElement>('replay-btn').addEventListener('click', () => cb.onReplay());
     el<HTMLButtonElement>('menu-btn').addEventListener('click', () => cb.onReturnMenu());
     el<HTMLButtonElement>('exit-btn').addEventListener('click', () => cb.onReturnMenu());
+    el<HTMLButtonElement>('sources-btn').addEventListener('click', () => this.showSources(true));
+    el<HTMLButtonElement>('sources-close').addEventListener('click', () => this.showSources(false));
     // 押したボタンが選ばれたままだと、飛行中の Enter や Space でもう一度押されてしまう
     const bind = (button: HTMLButtonElement, press: () => void) => {
       button.addEventListener('click', () => { button.blur(); press(); });
@@ -223,6 +226,18 @@ export class Hud {
 
   showEnd(show: boolean): void {
     this.toggleScreen(this.endScreen, show);
+  }
+
+  // 地図と画像の出典。開いている間は、下のロビーを選べなくする
+  showSources(show: boolean): void {
+    this.sources.classList.toggle('hidden', !show);
+    this.sources.inert = !show;
+    this.startScreen.inert = show;
+    el<HTMLButtonElement>(show ? 'sources-close' : 'sources-btn').focus();
+  }
+
+  get readingSources(): boolean {
+    return !this.sources.inert;
   }
 
   private toggleScreen(screen: HTMLElement, show: boolean): void {
