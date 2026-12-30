@@ -1,0 +1,47 @@
+東京・ニューヨーク・パリの地図データについて / About the map data in this folder
+================================================================================
+
+tokyo/, newyork/, paris/ の tiles.bin・tall.bin・city.json は、Overture Maps(2026-12-16.0)から
+作った派生データベースです。Overture Maps の元になった OpenStreetMap などのデータの条件に従い、
+Open Database License (ODbL) 1.0 で提供します。作り方は docs/04_earth-data.md と tools/earth/ にあります。
+
+The files tiles.bin, tall.bin and city.json in tokyo/, newyork/ and paris/ are a Derivative Database
+made from Overture Maps (release 2026-12-16.0). They are made available under the
+Open Database License (ODbL) 1.0: https://opendatacommons.org/licenses/odbl/1-0/
+Any rights in individual contents of the database are licensed under the
+Database Contents License: https://opendatacommons.org/licenses/dbcl/1-0/
+
+  (c) OpenStreetMap contributors, Overture Maps Foundation
+  https://www.openstreetmap.org/copyright
+  https://docs.overturemaps.org/attribution
+  Buildings also include Microsoft ML Buildings (ODbL) and, in Tokyo,
+  Shi et al. (2023), https://doi.org/10.5281/zenodo.8174931 (CC BY 4.0)
+
+--------------------------------------------------------------------------------
+ground0.webp, ground1.webp, ground2.webp, cover.webp, cover-wide.webp  (CC BY 4.0, modified)
+
+  (c) ESA WorldCover project / Contains modified Copernicus Sentinel data (2021)
+  processed by ESA WorldCover consortium
+  https://worldcover2021.esa.int/download
+  https://creativecommons.org/licenses/by/4.0/
+
+--------------------------------------------------------------------------------
+land.bin  (modified)
+
+  Terrain Tiles: https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+  3DEP data courtesy of the U.S. Geological Survey
+  SRTM data courtesy of the U.S. Geological Survey
+  GMTED2010 data courtesy of the U.S. Geological Survey
+  Produced using Copernicus data and information funded by the European Union - EU-DEM layers.
+  ETOPO1: DOC/NOAA/NESDIS/NCEI > National Centers for Environmental Information, NESDIS, NOAA,
+  U.S. Department of Commerce
+
+  The ground of Tokyo, and the estimated building heights in all three cities, were
+  produced using Copernicus WorldDEM-30 (c) DLR e.V. 2010-2014 and (c) Airbus Defence and
+  Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+  The organisations in charge of the Copernicus programme by law or by delegation do not incur any
+  liability for any use of the Copernicus WorldDEM-30.
+
+--------------------------------------------------------------------------------
+day.webp, night.webp   NASA Earth Observatory (modified)
+cloud.webp, cloud-small.webp   NOAA GMGSI (modified)
