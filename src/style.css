@@ -669,7 +669,7 @@ body.lobby #sound { z-index: 21; }
   font-size: 13px;
   letter-spacing: 0.06em;
   color: #cfe2ff;
-  background: rgba(4, 10, 22, 0.94);
+  background: #040a16;
   border: 1px solid rgba(127, 212, 255, 0.35);
   border-radius: 10px;
 }
