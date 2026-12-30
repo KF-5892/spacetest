@@ -12,11 +12,23 @@ export interface HudCallbacks {
   onReplay(): void;
   onReturnMenu(): void;
   onComfortChange(enabled: boolean): void;
-  onApproach(index: number): void;
+  onMarker(index: number): void;  // 目印を押した
+  onLanding(index: number): void; // 降りる場所を選んだ
   onPrompt(): void; // 降下/上昇の案内を押した
+  onGiveUp(): void; // 地図の読み込みを待つのをやめた
   onPause(): void;
   onQuality(): void;
-  bodyNames: string[];
+  landings: string[]; // 地球で降りられる場所の名前
+}
+
+const MARKERS = 7; // 同時に出せる目印の数
+
+export interface Marker {
+  x: number; // 画面での位置(CSSピクセル)
+  y: number;
+  name: string;
+  dist: string;
+  selected: boolean;
 }
 
 export interface FreeHud {
@@ -59,6 +71,8 @@ export class Hud {
   private freePromptText = el<HTMLSpanElement>('free-prompt-text');
   private markerLayer = el<HTMLDivElement>('marker-layer');
   private markers: HTMLButtonElement[] = [];
+  private landings = el<HTMLDivElement>('landings');
+  private loading = el<HTMLDivElement>('loading');
 
   private lastSubtitle = '';
   private frames = 0;
@@ -98,16 +112,23 @@ export class Hud {
     // 操作ヒントはしばらくしたら控えめに
     window.setTimeout(() => this.hint.classList.add('dim'), 14000);
 
-    // 惑星マーカー(クリックで自動接近: FR-21)を名前の数だけ生成
-    cb.bodyNames.forEach((name, i) => {
+    // 目印(クリックで自動接近: FR-21)
+    for (let i = 0; i < MARKERS; i++) {
       const m = document.createElement('button');
       m.className = 'marker';
-      m.innerHTML = `<span class="marker-dot"></span><span class="marker-label">${name}</span><span class="marker-dist"></span>`;
+      m.innerHTML = '<span class="marker-dot"></span><span class="marker-label"></span><span class="marker-dist"></span>';
       m.style.display = 'none';
-      m.addEventListener('click', (e) => { e.stopPropagation(); m.blur(); cb.onApproach(i); });
+      m.addEventListener('click', (e) => { e.stopPropagation(); m.blur(); cb.onMarker(i); });
       this.markerLayer.appendChild(m);
       this.markers.push(m);
+    }
+    cb.landings.forEach((name, i) => {
+      const button = document.createElement('button');
+      button.textContent = name;
+      bind(button, () => cb.onLanding(i));
+      this.landings.appendChild(button);
     });
+    bind(this.loading.querySelector('button')!, () => cb.onGiveUp());
   }
 
   // ---- フリーフライト ----
@@ -115,9 +136,23 @@ export class Hud {
   setFreeMode(on: boolean): void {
     document.body.classList.toggle('free-mode', on);
     if (!on) {
-      this.hideMarkers();
+      this.setMarkers([]);
+      this.setLandings(null);
+      this.setLoading(null);
       this.freePrompt.classList.add('hidden');
     }
+  }
+
+  // 地球で降りる場所の一覧。chosen は、いま選ばれている番号。降りられない所では null
+  setLandings(chosen: number | null): void {
+    this.landings.classList.toggle('hidden', chosen === null);
+    [...this.landings.children].forEach((button, i) => button.setAttribute('aria-pressed', String(i === chosen)));
+  }
+
+  // 降りる先の地図を待っている間の表示。待っていなければ null
+  setLoading(text: string | null): void {
+    this.loading.classList.toggle('hidden', text === null);
+    this.loading.querySelector('p')!.textContent = text ?? '';
   }
 
   setFreeHud(f: FreeHud): void {
@@ -141,20 +176,18 @@ export class Hud {
     this.warpFill.style.width = txt === 'BOOST' ? '100%' : txt === 'AUTO' ? '60%' : '0%';
   }
 
-  setMarker(i: number, visible: boolean, x: number, y: number, name: string, dist: string, selected: boolean): void {
-    const m = this.markers[i];
-    if (!m) return;
-    if (!visible) { m.style.display = 'none'; return; }
-    m.style.display = 'flex';
-    m.style.setProperty('--x', `${x}px`);
-    m.style.top = `${y}px`;
-    m.classList.toggle('selected', selected);
-    (m.querySelector('.marker-label') as HTMLElement).textContent = name;
-    (m.querySelector('.marker-dist') as HTMLElement).textContent = dist;
-  }
-
-  private hideMarkers(): void {
-    for (const m of this.markers) m.style.display = 'none';
+  // 並びの番号が、onMarker に渡る番号になる。null の番号には何も出さない
+  setMarkers(marks: (Marker | null)[]): void {
+    this.markers.forEach((m, i) => {
+      const mark = marks[i];
+      m.style.display = mark ? 'flex' : 'none';
+      if (!mark) return;
+      m.style.setProperty('--x', `${mark.x}px`);
+      m.style.top = `${mark.y}px`;
+      m.classList.toggle('selected', mark.selected);
+      (m.querySelector('.marker-label') as HTMLElement).textContent = mark.name;
+      (m.querySelector('.marker-dist') as HTMLElement).textContent = mark.dist;
+    });
   }
 
   setSubtitle(text: string | null): void {
@@ -233,7 +266,7 @@ export class Hud {
     this.sources.classList.toggle('hidden', !show);
     this.sources.inert = !show;
     this.startScreen.inert = show;
-    el<HTMLButtonElement>(show ? 'sources-close' : 'sources-btn').focus();
+    el<HTMLButtonElement>(show ? 'sources-close' : 'sources-btn').focus({ preventScroll: true }); // 長い一覧の、上から読めるように
   }
 
   get readingSources(): boolean {

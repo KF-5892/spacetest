@@ -10,7 +10,7 @@ import { createNestedGrid, drawnGroundGlsl, nearReach, periodicGridGlsl, placeLe
 import { createEarth, spinFacing } from './globe';
 import type { SharedUniforms } from './planets';
 import { ViewWedge } from './scatter';
-import { landmarkOn } from './surface';
+import { landmarkOn, LOW_CEILING, SHORT_RANGE } from './surface';
 import type { Landmark, Surface } from './surface';
 
 // ============================================================
@@ -185,7 +185,11 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
   };
 
   return {
+    id: 'moon',
     kind: 'moon',
+    ceiling: LOW_CEILING,
+    cruise: 0,
+    range: SHORT_RANGE,
     label: '月面',
     group,
     sunDir: SUN_DIR,

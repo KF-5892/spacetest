@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import './style.css';
 import { CameraRig, Rail } from './rail';
 import { Hud } from './ui/hud';
+import type { Marker } from './ui/hud';
 import { Controls } from './ui/controls';
 import { Awake } from './ui/awake';
 import { SoundPanel } from './ui/soundpanel';
 import { InfoCard } from './ui/infocard';
+import { CARDS } from './cards';
 import { Pace } from './pace';
 import { Sound } from './audio/sound';
 import type { MoodName } from './audio/score';
@@ -18,8 +20,11 @@ import type { Planet, SharedUniforms } from './world/planets';
 import { buildSurfaceRailPoints, canyonCenter, createMarsSurface } from './world/terrain';
 import { createEarthSurface } from './world/earthsurface';
 import { createMoonSurface } from './world/moonsurface';
-import type { Detail, Surface } from './world/surface';
-import { FreeFlight, FREE_BODIES, bodyByKind, orbitSpawn, SURFACE_CEILING } from './freeflight';
+import { SHORT_RANGE } from './world/surface';
+import type { Detail, Pose, Surface } from './world/surface';
+import { createCity } from './world/city/city';
+import { CITY_PLACES } from './world/city/places';
+import { FreeFlight, FREE_BODIES, bodyByKind, orbitSpawn } from './freeflight';
 import type { BodyKind, FlightTelemetry } from './freeflight';
 import {
   EARTH_RADIUS, MARS_RADIUS, MOON_POS, MOON_RADIUS,
@@ -37,9 +42,13 @@ const CANYON_LOOKBACK = new THREE.Vector3(1000, -40, canyonCenter(1000));
 
 // 最初に日の当たっている経度。日本が昼で、よく見える向き
 const FIRST_VIEW_LON = 136;
+const SUN_AZIMUTH = Math.atan2(LIGHT_DIR.z, LIGHT_DIR.x);
+const SEA_SPOT = { name: '海', lat: 27.25, lon: 140.87 }; // 海へ降りる所。手本にした西之島の位置
 
 // 降下できる距離(表面からの距離の半径比)。自動接近が止まる位置を含む広さにしてある
 const DESCEND_RANGE = 4.7;
+const PREPARE_RANGE = 2.6; // 街の地図を取り寄せ始める距離。降りる場所を選んだら、もっと遠くからでも始める
+const HOME_REACH = 700;    // 降りた所からこの距離までは、街そのものの解説を出す
 
 // 外の空気の濃さ。音にだけ使う。同じ物の音が、火星では地球より約20dB(10分の1)小さく聞こえるが、
 // そのままでは機内の音に埋もれるので、差を半分ほどに縮めてある
@@ -49,6 +58,8 @@ const LANDMARK_NEAR = 70; // 見どころにこれより近づいたら、名前
 const CARD_KEEP = 1.3;    // 解説を出したら、出した距離のこの倍率まで離れても、出したままにする
 const SMALL_SCREEN = 500; // 短い辺がこれより短い画面(px)では、物の形を粗くしても見分けがつかない
 const MARKER_REACH = 120; // 目印の幅の半分より少し長い(px)。画面の端からこれより外にある目印は出さない
+const MARKER_ROW = 27;    // 重なった目印を、上へずらす幅(px)
+const MARKER_TRIES = 8;
 
 type Mode = 'tour' | 'free';
 
@@ -58,6 +69,24 @@ interface Transition {
   down: boolean;
   cover: number; // 画面を覆う濃さ 0..1
   swapped: boolean;
+  waited: number; // 覆いきってから、地表の用意ができるのを待った時間(秒)
+}
+
+// 地球で降りられる場所
+interface Landing {
+  surface: Surface;
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+// 画面に出す目印
+interface Mark {
+  name: string;
+  pos: THREE.Vector3;
+  dist: string;
+  far: number; // 近い順に並べるための距離
+  pick(): void;
 }
 
 function clamp01(x: number): number {
@@ -122,6 +151,11 @@ class App {
 
   // フリーフライト状態
   private readonly free = new FreeFlight();
+  private readonly landings: Landing[];
+  private landing: Landing; // 地球で降りる場所
+  private chosen = false;   // 降りる場所を選んだか。選ぶまでは、地図の取り寄せを控える
+  private marks: (Mark | null)[] = [];
+  private readonly touchdown = new THREE.Vector3(); // 降りた直後にいた所
   private transition: Transition | null = null;
   private deep = false; // 深い海のBGMにしているか
   private place: string | null = null; // 解説を出している見どころ
@@ -168,7 +202,7 @@ class App {
     const earth = createEarth(EARTH_RADIUS, this.shared);
     const moon = createMoon(MOON_RADIUS, this.shared);
     moon.group.position.set(MOON_POS[0], MOON_POS[1], MOON_POS[2]);
-    earth.spin.angle = this.globe.spin.angle = spinFacing(FIRST_VIEW_LON, Math.atan2(LIGHT_DIR.z, LIGHT_DIR.x));
+    earth.spin.angle = spinFacing(FIRST_VIEW_LON, SUN_AZIMUTH);
     this.worldA.add(earth.group, moon.group);
     // 世界B: 火星(ツアー軌道)
     const mars = createMars(MARS_RADIUS, this.shared);
@@ -186,6 +220,16 @@ class App {
       this.planets.push(p);
     }
 
+    // 地球で降りられる所。最初は東京
+    const cities = CITY_PLACES.map((place) => createCity(this.renderer, place, this.shared, () => this.detail));
+    this.surfaces.push(...cities);
+    this.landings = [
+      ...cities.map((surface) => ({ surface, name: surface.label, lat: surface.place.lat, lon: surface.place.lon })),
+      { surface: this.sea, ...SEA_SPOT },
+    ];
+    this.landing = this.landings[0];
+    this.globe.spin.angle = spinFacing(this.landing.lon, SUN_AZIMUTH);
+
     this.scene.add(this.worldA, this.worldB, this.freeWorld, ...this.surfaces.map((s) => s.group));
 
     this.hud = new Hud({
@@ -194,15 +238,13 @@ class App {
       onReplay: () => this.replayTour(),
       onReturnMenu: () => this.returnToMenu(),
       onComfortChange: (v) => { this.comfort = v; },
-      onApproach: (i) => {
-        const { surface } = this.free;
-        if (surface) this.free.visit(surface.landmarks[i]);
-        else this.free.requestApproach(FREE_BODIES[i]);
-      },
+      onMarker: (i) => this.marks[i]?.pick(),
+      onLanding: (i) => this.choose(this.landings[i]),
       onPrompt: () => this.changeWorld(),
+      onGiveUp: () => this.giveUp(),
       onPause: () => this.togglePause(),
       onQuality: () => this.toggleQuality(),
-      bodyNames: FREE_BODIES.map((b) => b.name),
+      landings: this.landings.map((l) => l.name),
     });
     this.controls = new Controls(canvas, {
       onLook: (dx, dy) => (this.mode === 'free' ? this.free : this.rig).addLook(dx, dy),
@@ -226,11 +268,21 @@ class App {
       key: (code: string, down: boolean) => this.free.setKey(code, down),
       look: (dx: number, dy: number) => this.free.addLook(dx, dy),
       pos: () => this.free.pos.toArray().map((n) => Math.round(n)),
-      surface: () => this.free.surface?.kind ?? null,
-      ready: (kind: BodyKind) => this.surfaces.find((s) => s.kind === kind)!.ready,
+      surface: () => this.free.surface?.id ?? null,
+      busy: () => this.free.surface?.busy ?? false, // 地形や地面の絵を、まだ作っている途中か
+      info: () => { const { render, memory } = this.renderer.info; return { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures }; },
+      ready: (id: string) => this.surfaces.find((s) => s.id === id || s.kind === id)!.ready,
+      choose: (id: string) => this.choose(this.landings.find((l) => l.surface.id === id)!),
       place: (pos: THREE.Vector3Tuple, look: THREE.Vector3Tuple) =>
         this.free.reset({ pos: new THREE.Vector3(...pos), look: new THREE.Vector3(...look) }, this.free.surface),
       ground: (x: number, z: number) => this.free.surface?.heightAt(x, z),
+      exact: () => this.free.pos.toArray(),
+      floor: () => this.free.surface?.heightAt(this.free.pos.x, this.free.pos.z, this.free.pos.y),
+      walled: () => { const p = this.free.pos.clone(); this.free.surface?.keepOffWalls(p); return p.distanceTo(this.free.pos) > 2; }, // 壁にめり込んでいるか
+      sights: () => this.free.surface?.landmarks.map((l) => l.name),
+      cards: () => Object.keys(CARDS),
+      card: (place: string) => this.card.show(place),
+      off: (i: number) => this.free.pos.distanceTo(this.free.surface!.landmarks[i].from),
       camera: () => this.rig.camera.position.toArray(),
       facing: () => this.rig.camera.getWorldDirection(new THREE.Vector3()).toArray(),
       fov: () => this.rig.camera.fov,
@@ -301,6 +353,8 @@ class App {
   }
 
   private returnToMenu(): void {
+    for (const surface of this.surfaces) surface.close?.();
+    this.chosen = false;
     this.mode = 'tour';
     this.started = false;
     this.ended = false;
@@ -325,7 +379,14 @@ class App {
     for (const g of [this.worldA, this.worldB, this.freeWorld, ...this.surfaces.map((s) => s.group)]) {
       g.visible = g === group;
     }
-    surface?.follow(this.rig.camera, this.mode === 'tour', this.detail);
+    const { camera } = this.rig;
+    const [near, far] = surface?.range ?? SHORT_RANGE;
+    if (camera.near !== near || camera.far !== far) {
+      camera.near = near;
+      camera.far = far;
+      camera.updateProjectionMatrix();
+    }
+    surface?.follow(camera, this.mode === 'tour', this.detail);
 
     // 空気のない地表では、星空をそのまま使い、太陽の位置だけを地形の影の向きに合わせる
     const sun = surface ? surface.sunDir : LIGHT_DIR;
@@ -337,11 +398,32 @@ class App {
 
   // 降りられる距離にある天体の地表
   private surfaceInRange(): Surface | null {
-    for (const surface of this.surfaces) {
-      const body = bodyByKind(surface.kind);
-      if (this.free.pos.distanceTo(body.pos) < body.radius * (1 + DESCEND_RANGE)) return surface;
-    }
-    return null;
+    const body = FREE_BODIES.find(({ pos, radius }) => this.free.pos.distanceTo(pos) < radius * (1 + DESCEND_RANGE));
+    return body ? this.surfaceOf(body.kind) : null;
+  }
+
+  private surfaceOf(kind: BodyKind): Surface {
+    return kind === 'earth' ? this.landing.surface : this.surfaces.find((s) => s.kind === kind)!;
+  }
+
+  // 地球で降りる場所を選ぶ。そこが昼の側へ来るように地球が回り、機体はその上空へ向かう
+  private choose(landing: Landing): void {
+    if (this.free.surface || this.transition) return;
+    if (landing !== this.landing) this.landing.surface.close?.();
+    this.landing = landing;
+    this.chosen = true;
+    this.free.hover(landing.name, this.above(landing));
+  }
+
+  // 降りる場所の上空。地球が回り終えたときの位置
+  private above({ lat }: Landing): Pose {
+    return orbitSpawn(bodyByKind('earth'), new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - lat), Math.PI / 2 - SUN_AZIMUTH));
+  }
+
+  private turnGlobe(dt: number): void {
+    const { spin } = this.globe;
+    const left = spinFacing(this.landing.lon, SUN_AZIMUTH) - spin.angle;
+    spin.angle += (left - 2 * Math.PI * Math.round(left / (2 * Math.PI))) * (1 - Math.exp(-2.4 * dt));
   }
 
   // 宇宙→地表
@@ -349,7 +431,7 @@ class App {
     if (this.mode !== 'free' || this.free.surface || this.transition) return;
     const surface = this.surfaceInRange();
     if (!surface) return;
-    this.transition = { surface, down: true, cover: 0, swapped: false };
+    this.transition = { surface, down: true, cover: 0, swapped: false, waited: 0 };
     this.free.dive(bodyByKind(surface.kind));
   }
 
@@ -357,7 +439,7 @@ class App {
   private tryAscend(): void {
     const surface = this.free.surface;
     if (this.mode !== 'free' || !surface || this.transition) return;
-    this.transition = { surface, down: false, cover: 0, swapped: false };
+    this.transition = { surface, down: false, cover: 0, swapped: false, waited: 0 };
     this.free.climb();
   }
 
@@ -374,14 +456,33 @@ class App {
       if (tr.cover === 0) this.transition = null;
     } else {
       tr.cover = Math.min(1, tr.cover + dt / 0.5);
-      if (tr.cover === 1 && tr.surface.ready) {
+      if (tr.cover === 1 && (!tr.down || tr.surface.ready)) {
         tr.swapped = true;
-        const body = bodyByKind(tr.surface.kind);
-        if (tr.down) this.free.reset(tr.surface.spawn(), tr.surface, 140);
-        else this.free.reset(orbitSpawn(body), null, -body.radius);
-      }
+        if (tr.down) {
+          const start = tr.surface.spawn();
+          this.free.reset(start, tr.surface, tr.surface.cruise ? 60 : 140);
+          this.touchdown.copy(start.pos);
+        } else this.leaveFor(tr.surface.kind);
+      } else if (tr.cover === 1) tr.waited += dt;
     }
     this.hud.setHaze(tr.cover, tr.surface.kind);
+    const { progress } = tr.surface;
+    const waiting = !tr.swapped && tr.waited > 0.3 && progress !== undefined;
+    this.hud.setLoading(waiting ? `${tr.surface.label}の地図を読み込んでいます ${Math.floor(100 * progress)}%` : null);
+  }
+
+  // 天体を見下ろす軌道へ出る。地球では、降りていた場所の上空
+  private leaveFor(kind: BodyKind): void {
+    const body = bodyByKind(kind);
+    this.free.reset(kind === 'earth' ? this.above(this.landing) : orbitSpawn(body), null, -body.radius);
+  }
+
+  // 地図の読み込みを待つのをやめて、宇宙へ戻る
+  private giveUp(): void {
+    const tr = this.transition;
+    if (!tr || tr.swapped) return;
+    tr.swapped = true;
+    this.leaveFor(tr.surface.kind);
   }
 
   private setQuality(q: 'high' | 'low'): void {
@@ -492,13 +593,18 @@ class App {
     if (surface) {
       prompt = '上昇して軌道へ';
       // 高く昇りすぎたら自動で離脱
-      if (tele.altitude > SURFACE_CEILING) this.tryAscend();
+      if (tele.altitude > surface.ceiling) this.tryAscend();
     } else {
       // 近づいていく天体の地形を、着く前に用意しておく
-      this.surfaces.find((s) => s.kind === tele.body.kind)?.prepare();
+      const next = this.surfaceOf(tele.body.kind);
+      if (next.progress === undefined || this.chosen || this.transition || tele.bodyDist < tele.body.radius * PREPARE_RANGE) next.prepare();
+      if (tele.body.kind !== 'earth') this.landing.surface.close?.(); // 地球を離れたら、街のデータを手放す
       const below = this.surfaceInRange();
       if (below) prompt = `${below.label}へ降下`;
+      this.turnGlobe(dt);
     }
+    const choosing = !this.transition && !surface && this.surfaceInRange()?.kind === 'earth';
+    this.hud.setLandings(choosing ? this.landings.indexOf(this.landing) : null);
 
     // HUDテレメトリ
     const diving = tele.depth > 0;
@@ -532,7 +638,7 @@ class App {
       return below && bodyByKind(below.kind).name;
     }
     const bound = this.free.approaching; // 自動操縦の途中で通り過ぎるだけの場所は、出さない
-    let place: string | null = null;
+    let place = bound === null && surface.label in CARDS && this.free.pos.distanceTo(this.touchdown) < HOME_REACH ? surface.label : null;
     let nearest = 1;
     for (const { name, pos, from } of surface.landmarks) {
       if (bound !== null && bound !== name) continue;
@@ -549,7 +655,8 @@ class App {
     const { transition: tr } = this;
     // 海面の近くを上下しても、曲が何度も替わらないようにする
     this.deep = depth > (this.deep ? 50 : 90);
-    const mood: MoodName = !surface ? 'space' : this.deep ? 'deep' : ({ earth: 'sea', moon: 'moonland', mars: 'marsland' } as const)[surface.kind];
+    const mood: MoodName = !surface ? 'space' : this.deep ? 'deep'
+      : ({ earth: surface.sea ? 'sea' : 'city', moon: 'moonland', mars: 'marsland' } as const)[surface.kind];
     this.sound.update(mood, {
       flying: true,
       thrust,
@@ -572,30 +679,55 @@ class App {
     return `${Math.round(km)} km`;
   }
 
-  // 宇宙では惑星、地表では見どころの名前と距離を、画面の上の位置に出す
+  // 今いる世界の目印。宇宙では天体と、地球の近くでは降りられる場所。地表では見どころ
+  private listMarks(surface: Surface | null): (Mark | null)[] {
+    const eye = this.rig.camera.position;
+    if (surface) {
+      return surface.landmarks.map((landmark) => {
+        const pos = landmark.pos.clone().sub(eye);
+        surface.wrap(pos); // 同じ地形が繰り返す地表では、近い方を指す
+        const far = pos.length();
+        const dist = far < 1000 ? `${Math.round(far)} m` : `${(far / 1000).toFixed(1)} km`;
+        return far < LANDMARK_NEAR ? null : { name: landmark.name, pos: pos.add(eye), dist, far, pick: () => this.free.visit(landmark) };
+      });
+    }
+    const near = this.surfaceInRange()?.kind === 'earth';
+    const bodies = FREE_BODIES.map((body) => {
+      const far = eye.distanceTo(body.pos);
+      return near && body.kind === 'earth' ? null
+        : { name: body.name, pos: body.pos, dist: this.fmtDist(Math.max(0, far - body.radius)), far, pick: () => this.free.requestApproach(body) };
+    });
+    if (!near) return bodies;
+    const { pos: centre, radius } = bodyByKind('earth');
+    return [...bodies, ...this.landings.map((landing) => {
+      const up = this.globe.towards(landing.lat, landing.lon, new THREE.Vector3());
+      const pos = up.clone().multiplyScalar(radius).add(centre);
+      const hidden = this.projV.copy(eye).sub(pos).dot(up) < 0.12 * radius; // 地球の裏か、縁の近く
+      return hidden ? null : { name: landing.name, pos, dist: '', far: eye.distanceTo(pos), pick: () => this.choose(landing) };
+    })];
+  }
+
+  // 目印の名前と距離を、画面の上の位置に出す。重なるときは、遠い方を上へずらす
   private projectMarkers(surface: Surface | null): void {
     const cam = this.rig.camera;
     cam.getWorldDirection(this.camFwd);
-    const target = this.free.approaching;
-    const marks = surface ? surface.landmarks : FREE_BODIES;
-    for (let i = 0; i < FREE_BODIES.length; i++) {
-      const mark = i < marks.length ? marks[i] : null;
-      if (mark) {
-        this.projV.copy(mark.pos).sub(cam.position);
-        surface?.wrap(this.projV); // 同じ地形が繰り返す地表では、近い方を指す
-      }
-      const d = this.projV.length();
-      if (!mark || this.projV.dot(this.camFwd) <= 0 || (surface && d < LANDMARK_NEAR)) {
-        this.hud.setMarker(i, false, 0, 0, '', '', false);
-        continue;
-      }
-      const dist = 'radius' in mark ? this.fmtDist(Math.max(0, d - mark.radius)) : d < 1000 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(1)} km`;
-      this.projV.add(cam.position).project(cam);
+    const target = this.free.approaching ?? (surface ? null : this.landing.name);
+    this.marks = this.listMarks(surface);
+    const shown: (Marker | null)[] = this.marks.map((mark) => {
+      if (!mark || this.projV.copy(mark.pos).sub(cam.position).dot(this.camFwd) <= 0) return null;
+      this.projV.copy(mark.pos).project(cam);
       const x = (this.projV.x * 0.5 + 0.5) * this.view.x;
       const y = (-this.projV.y * 0.5 + 0.5) * this.view.y;
-      const seen = x > -MARKER_REACH && x < this.view.x + MARKER_REACH;
-      this.hud.setMarker(i, seen, x, y, mark.name, dist, target === mark.name);
-    }
+      return x > -MARKER_REACH && x < this.view.x + MARKER_REACH ? { x, y, name: mark.name, dist: mark.dist, selected: target === mark.name } : null;
+    });
+    const half = ({ name, dist }: Marker) => 6.5 * name.length + 3.4 * dist.length + 20;
+    const order = shown.map((_, i) => i).filter((i) => shown[i]).sort((a, b) => this.marks[a]!.far - this.marks[b]!.far);
+    order.forEach((i, n) => {
+      const mark = shown[i]!;
+      const hit = () => order.slice(0, n).map((k) => shown[k]!).find((o) => Math.abs(o.x - mark.x) < half(o) + half(mark) && Math.abs(o.y - mark.y) < MARKER_ROW - 1);
+      for (let o = hit(), tries = 0; o && tries < MARKER_TRIES; o = hit(), tries++) mark.y = o.y - MARKER_ROW;
+    });
+    this.hud.setMarkers(shown);
   }
 
   private applyTour(dt: number): void {

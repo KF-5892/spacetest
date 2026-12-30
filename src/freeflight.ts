@@ -9,6 +9,7 @@ import { EARTH_RADIUS, MARS_RADIUS, MOON_POS, MOON_RADIUS } from './tour';
 //  - 慣性つきだが減衰が効く「扱いやすい」宇宙船モデル
 //  - 惑星クリックで自動接近(FR-21)
 //  - 地表では地形クリアランスで地面にめり込まない。地球の海では水面を抜けてもぐれる(FR-27)
+//  - 街では、建物の間でも避けられるよう、低いほどゆっくり飛ぶ(FR-28)
 // ============================================================
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -36,8 +37,8 @@ export function bodyByKind(kind: BodyKind): Body {
 
 const SURFACE_CLEARANCE = 10; // 地面からの最低クリアランス
 const SEABED_CLEARANCE = 4;   // 水の中では見通しが短いので、海底の近くまで寄れるようにする
-export const SURFACE_CEILING = 760; // これを超えて上昇したら離脱判定
 const BODY_CLEARANCE = 1.12; // 宇宙で天体にめり込まない最短距離(半径比。大気の表示より外側)
+const DETOUR = 1.7;          // 自動操縦で、天体の裏へ回り込むときに離れる距離(半径比)
 
 export interface FlightTelemetry {
   speed: number;        // u/s
@@ -74,6 +75,7 @@ export class FreeFlight {
   private readonly stick = new THREE.Vector2();
   private approach: Approach | null = null;
   private thrust = 0;
+  private altitude = 0; // 前のコマでの、対地高度
 
   // 作業用
   private readonly quat = new THREE.Quaternion();
@@ -135,9 +137,14 @@ export class FreeFlight {
     this.approach = { name, pos, look: null, stop: radius * (kind === 'earth' ? 3.0 : 4.2), gain: 1.4, accel: 320, brake: 1500 };
   }
 
+  // 天体の近くの、決まった位置へ向かい、着いたら look を見る
+  hover(name: string, { pos, look }: Pose): void {
+    this.approach = { name, pos, look, stop: 0, gain: 1.4, accel: 320, brake: 1500 };
+  }
+
   // 地表の見どころへ飛ぶ
   visit({ name, pos, from }: Landmark): void {
-    this.approach = { name, pos: from, look: pos, stop: 0, gain: 0.9, accel: 110, brake: 260 };
+    this.approach = { name, pos: from, look: pos, stop: 0, gain: this.surface?.cruise ? 0.6 : 0.9, accel: 110, brake: 260 };
   }
 
   // 降下の暗転に入るとき、天体へ飛び込む
@@ -158,9 +165,14 @@ export class FreeFlight {
     return this.approach?.name ?? null;
   }
 
+  // 速さと加速の加減。街では、地面に近いほど小さくする
+  private get ease(): number {
+    return this.surface?.cruise ? THREE.MathUtils.clamp(this.altitude / 260, 0.35, 1) : 1;
+  }
+
   private topSpeed(boosting: boolean): number {
     if (this.submerged) return boosting ? 110 : 46;
-    if (this.surface) return boosting ? 520 : 240;
+    if (this.surface) return (boosting ? 520 : 240) * this.ease;
     return boosting ? 1900 : 760;
   }
 
@@ -185,9 +197,8 @@ export class FreeFlight {
     else this.steerByKeys(dt, boosting);
     this.pos.addScaledVector(this.vel, dt);
 
-    let altitude = 0;
-    if (this.surface) altitude = this.skimGround(this.surface, dt);
-    else this.keepOutsideBodies();
+    this.altitude = this.surface ? this.skimGround(this.surface, dt) : 0;
+    if (!this.surface) this.keepOutsideBodies();
     const depth = this.submerged ? -this.pos.y : 0;
 
     // --- カメラ姿勢 ---
@@ -210,18 +221,25 @@ export class FreeFlight {
       body: near.body,
       bodyDist: near.dist,
       approaching: this.approaching,
-      altitude,
+      altitude: this.altitude,
       depth,
     };
   }
 
   // 自動接近(FR-21)。速度を残り距離に比例させるので、行き過ぎずに止まる
   private steerToward(ap: Approach, dt: number): void {
+    const { surface } = this;
     const dir = this.tmp.copy(ap.pos).sub(this.pos);
-    this.surface?.wrap(dir); // 同じ地形が繰り返す地表では、近い方へ向かう
+    surface?.wrap(dir); // 同じ地形が繰り返す地表では、近い方へ向かう
     let left = dir.length() - ap.stop;
     const across = Math.hypot(dir.x, dir.z);
-    const depth = this.surface?.sea ? -ap.pos.y : 0;
+    if (surface?.cruise) {
+      // 街では、建物の上まで昇ってから向かい、近づいたら降りる
+      const high = Math.max(ap.pos.y, surface.heightAt(this.pos.x, this.pos.z) + surface.cruise);
+      const near = Math.min(1, 300 / across);
+      dir.set(dir.x * near, Math.min(high, ap.pos.y + 0.5 * Math.max(0, across - 200)) - this.pos.y, dir.z * near);
+    } else if (!surface) this.detour(dir);
+    const depth = surface?.sea ? -ap.pos.y : 0;
     if (this.pos.y > 0 && depth > 0 && across > depth) {
       // 水の中では速度が出ないので、目標まで斜め45°で潜れる所まで、空を行く
       const rest = depth / across;
@@ -229,19 +247,34 @@ export class FreeFlight {
       left = dir.length() + depth * Math.SQRT2;
     }
     const ahead = this.ahead.copy(this.pos).add(dir);
+    if (surface?.cruise) ahead.y -= 0.65 * dir.y; // 昇り降りの間も、行く手の街を見せる
     if (ap.look) {
-      const turn = 1 - THREE.MathUtils.smoothstep(left, 40, 260);
+      const turn = 1 - (surface?.cruise ? THREE.MathUtils.smoothstep(left, 100, 800) : THREE.MathUtils.smoothstep(left, 40, 260));
       ahead.addScaledVector(ap.look, turn).addScaledVector(ap.pos, -turn);
     }
     const aimed = this.aimTowardEased(ahead, dt, 2.4);
     dir.normalize();
     const now = this.vel.dot(dir);
-    const goal = THREE.MathUtils.clamp(left * ap.gain, 0, this.submerged ? 95 : this.surface ? 240 : 620);
+    const goal = THREE.MathUtils.clamp(left * ap.gain, 0, this.submerged ? 95 : !surface ? 620 : surface.cruise ? 420 * this.ease : 240);
     const next = now + THREE.MathUtils.clamp(goal - now, -ap.brake * dt, ap.accel * dt);
     this.thrust = goal > now ? 0.6 : 0.15;
     // 目標方向の成分だけを置き換え、横ずれは減衰させる
     this.vel.addScaledVector(dir, -now).multiplyScalar(Math.exp(-3 * dt)).addScaledVector(dir, next);
     if (left < 2 && aimed) this.approach = null;
+  }
+
+  // 行く手を天体がふさいでいたら、その縁の外を回る向きに変える
+  private detour(dir: THREE.Vector3): void {
+    for (const { pos, radius } of FREE_BODIES) {
+      const { ahead } = this;
+      const along = THREE.MathUtils.clamp(ahead.copy(pos).sub(this.pos).dot(dir) / dir.lengthSq(), 0, 1);
+      const out = ahead.copy(this.pos).addScaledVector(dir, along).sub(pos); // 天体の中心から、行く手のいちばん近い所へ
+      const short = DETOUR * radius - out.length();
+      if (along === 0 || along === 1 || short <= 0) continue;
+      if (out.lengthSq() < 1) out.set(0, 1, 0);
+      dir.multiplyScalar(along).addScaledVector(out.normalize(), short);
+      return;
+    }
   }
 
   private steerByKeys(dt: number, boosting: boolean): void {
@@ -262,7 +295,7 @@ export class FreeFlight {
     const wet = this.submerged;
     this.thrust = push * (boosting ? 1 : 0.55);
     if (this.accel.lengthSq() > 0) {
-      const thrust = wet ? 70 : this.surface ? 150 : 520; // 加速度の基準(u/s^2相当)
+      const thrust = wet ? 70 : this.surface ? 150 * this.ease : 520; // 加速度の基準(u/s^2相当)
       this.vel.addScaledVector(this.accel.normalize(), thrust * push * (boosting ? 3.2 : 1) * dt);
     }
     // 減衰(手を離すと滑らかに停止)+ ブレーキ(B)
@@ -283,14 +316,15 @@ export class FreeFlight {
       tmp.sub(pos).normalize(); // 壁へ向かう速度を消し、壁に沿って滑らせる
       vel.addScaledVector(tmp, -Math.max(0, vel.dot(tmp)));
     }
-    const ground = surface.heightAt(pos.x, pos.z);
+    const land = surface.heightAt(pos.x, pos.z);
+    const ground = surface.heightAt(pos.x, pos.z, pos.y); // 屋根の上では、屋根の高さ
     let rise = ground;
     tmp.copy(pos);
     for (const step of [0.12, 0.13, 0.15]) { // 0.4秒先まで。壁があれば、機体と同じくその手前で止める
       tmp.addScaledVector(vel, step);
       tmp.y = Math.min(tmp.y, pos.y); // 上昇中でも、壁を越えるまでは壁の内側として扱う
       surface.keepOffWalls(tmp);
-      rise = Math.max(rise, surface.heightAt(tmp.x, tmp.z));
+      rise = Math.max(rise, surface.heightAt(tmp.x, tmp.z, tmp.y));
     }
     const gap = surface.sea
       ? THREE.MathUtils.lerp(SEABED_CLEARANCE, SURFACE_CLEARANCE, THREE.MathUtils.clamp(pos.y / SURFACE_CLEARANCE, 0, 1))
@@ -305,7 +339,7 @@ export class FreeFlight {
       pos.y = floor;
       if (vel.y < 0) vel.y = 0;
     }
-    return pos.y - (surface.sea ? Math.max(ground, 0) : ground);
+    return pos.y - (surface.sea ? Math.max(land, 0) : land);
   }
 
   // 天体を突き抜けないよう、表面の少し外で受け止めて滑らせる
@@ -347,8 +381,8 @@ const MOVE_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
 ]);
 
-// 地表から離脱したときの位置: 昼側から天体を見下ろす軌道上
-export function orbitSpawn(body: Body): Pose {
-  const pos = new THREE.Vector3(2.6, 1.4, 3.4).multiplyScalar(body.radius).add(body.pos);
-  return { pos, look: body.pos.clone() };
+// 天体を見下ろす軌道上の位置。towards は、天体の中心から見た向き。省くと、昼の側になる
+export function orbitSpawn({ pos, radius }: Body, towards?: THREE.Vector3): Pose {
+  const out = towards ? towards.clone().multiplyScalar(3) : new THREE.Vector3(2.6, 1.4, 3.4);
+  return { pos: out.multiplyScalar(radius).add(pos), look: pos.clone() };
 }

@@ -49,6 +49,18 @@ const EARTH_CHORDS = [
 
 const MOON_CHORDS = ['B1 F#3 D4 F#4 C#5', 'G1 D3 B3 F#4 C#5', 'E2 G3 D4 F#4 B4', 'F#1 E3 A3 C#4 B4'];
 
+// 街の旋律。1周(8つの和音、32拍)で歌い切る
+const CITY_TUNE: Tune['notes'] = [
+  [0, 2, 'C#5'], [2, 1, 'E5'], [3, 1, 'B4'],
+  [4, 3, 'C#5'],
+  [8, 2, 'A4'], [10, 1, 'C#5'], [11, 1, 'E5'],
+  [12, 3, 'F#5'],
+  [16, 2, 'E5'], [18, 1, 'C#5'], [19, 1, 'B4'],
+  [20, 3, 'G#4'],
+  [24, 2, 'A4'], [26, 1, 'B4'], [27, 1, 'C#5'],
+  [28, 3, 'B4'],
+];
+
 export const SCORE = {
   // ---- ロビー ----
   lobby: {
@@ -121,6 +133,12 @@ export const SCORE = {
   sea: {
     beat: 0.75, hold: 8, chords: ['F2 A3 C4 E4 G4', 'C2 G3 C4 D4 E4 G4', 'D2 F3 A3 C4 E4', 'A#1 F3 A3 D4 F4 C5'],
     pad: 0.85, bright: 2100, bass: 0.7, pluck: { steps: 2, level: 0.7 }, bell: { chance: 0.15, level: 0.7 },
+  },
+  city: {
+    beat: 0.62, hold: 4,
+    chords: ['A1 E3 G#3 C#4 E4 B4', 'F#1 E3 A3 C#4 E4 G#4', 'D2 F#3 A3 C#4 E4 A4', 'E2 D3 F#3 A3 B3 E4', 'A1 E3 G#3 B3 C#4 E4', 'C#2 E3 G#3 B3 E4 G#4', 'D2 F#3 A3 C#4 F#4 A4', 'B1 F#3 A3 D4 E4 A4'],
+    pad: 0.8, bright: 2300, bass: 0.8, pluck: { steps: 2, level: 0.65 }, bell: { chance: 0.1, level: 0.6 },
+    tune: { voice: 'lead', level: 0.55, every: 2, notes: CITY_TUNE }, drum: { steps: 'x.-.x.-.x.-.x.--', level: 0.4 },
   },
   deep: {
     beat: 1.5, hold: 8, chords: ['D2 A3 C4 F4 E5', 'A#1 F3 D4 A4 E5', 'G1 D3 A#3 F4 A4', 'A1 E3 C4 G4 D5'],

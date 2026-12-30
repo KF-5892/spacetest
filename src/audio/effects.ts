@@ -152,7 +152,7 @@ const tunnel: Voice = {
 
 // 寄せては返す波の音
 const surf: Voice = {
-  level: (f) => (f.depth > 0 || f.air < 1 ? 0 : 0.2 * Math.exp(-f.altitude / 80)),
+  level: (f) => (f.depth > 0 ? 0 : 0.2 * (f.near.waves ?? 0) * Math.exp(-f.altitude / 80)),
   build(kit, out) {
     const swell = gain(kit.ctx, 0.55, out);
     sway(kit, swell.gain, 0.45, 0.35);
@@ -207,6 +207,23 @@ const vent: Voice = {
   },
 };
 
+// 街のざわめき。遠くの車の低い響きが重なり、ときどき近くを通り過ぎる
+const town: Voice = {
+  echo: 0.15,
+  level: (f) => 0.3 * (f.near.town ?? 0),
+  build(kit, out) {
+    const { ctx } = kit;
+    const far = gain(ctx, 0.7, out);
+    sway(kit, far.gain, 0.2, 0.3);
+    loop(kit, kit.noise, 0.5, filter(ctx, 'highpass', 60, 0.5, filter(ctx, 'lowpass', 480, 0.5, far)));
+    loop(kit, sprinkle(kit, 27, 8000, 12, 4, (t, seed) => {
+      const hz = (62 + 50 * seed) * (1.06 - 0.03 * t); // 遠ざかるほど、低く聞こえる
+      return (sine(hz, t) + 0.7 * sine(2.02 * hz, t) + 0.5 * sine(3.05 * hz, t)) * Math.sin((Math.PI * t) / 4) ** 4;
+    }), 1, gain(ctx, 0.12, out));
+    return still;
+  },
+};
+
 // 火山島の火口から、湯気の噴き出す音
 const crater: Voice = {
   level: (f) => (f.depth > 0 ? 0 : 0.22 * (f.near.crater ?? 0)),
@@ -233,7 +250,7 @@ const devil: Voice = {
   },
 };
 
-const VOICES = [engine, jet, wind, entry, charge, tunnel, surf, water, bubbles, reef, vent, crater, devil];
+const VOICES = [engine, jet, wind, entry, charge, tunnel, surf, water, bubbles, reef, vent, crater, town, devil];
 
 const AUDIBLE = 0.0015; // これより小さい音は鳴らさない
 

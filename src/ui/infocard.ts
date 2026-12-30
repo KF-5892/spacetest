@@ -43,7 +43,7 @@ export class InfoCard {
   }
 
   private fill(place: string, card: Card): void {
-    const [title, figures, text, note, source] = this.panel.querySelectorAll<HTMLElement>('h2, dl, .card-text, .card-note, a');
+    const [title, figures, text, note, sources] = this.panel.querySelectorAll<HTMLElement>('h2, dl, .card-text, .card-note, .card-sources');
     title.textContent = place;
     figures.replaceChildren(...card.figures.map((pair) => {
       const row = document.createElement('div');
@@ -56,8 +56,11 @@ export class InfoCard {
     }));
     text.textContent = joined(card.text);
     note.textContent = joined(card.note ?? '');
-    source.textContent = `出典: ${card.source[0]}`;
-    (source as HTMLAnchorElement).href = card.source[1];
+    sources.replaceChildren('出典: ', ...card.sources.flatMap(([name, url], i) => {
+      const link = document.createElement('a');
+      Object.assign(link, { textContent: name, href: url, target: '_blank', rel: 'noopener' });
+      return i === 0 ? [link] : ['、', link];
+    }));
     this.panel.scrollTop = 0;
   }
 }

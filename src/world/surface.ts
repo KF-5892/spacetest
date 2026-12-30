@@ -20,6 +20,8 @@ export function landmarkOn(heightAt: (x: number, z: number) => number, name: str
 
 // 近くで音を立てている物の、聞こえる強さ(0..1)
 export interface Nearby {
+  waves?: number;  // 海の波
+  town?: number;   // 街のざわめき
   reef?: number;   // サンゴ礁
   vent?: number;   // 熱水噴出孔
   crater?: number; // 火山の火口
@@ -34,20 +36,32 @@ export function loudness(distance: number, near: number, far: number): number {
 // 地面に置く物の細かさ。full: すべて。coarse: 岩やサンゴの形を粗くする。lite: さらに、小さな物を省く
 export type Detail = 'full' | 'coarse' | 'lite';
 
+// 建物のない地表の、飛べる高さと描く範囲
+export const LOW_CEILING = 760;
+export const SHORT_RANGE: [number, number] = [0.5, 12000];
+
 // 降下して自由に飛べる地表。操縦側は地形の中身を知らず、この形だけに依存する。
 // 座標は地表ごとのローカル座標で、1単位 = 1m として表示する。
 export interface Surface {
-  readonly kind: 'earth' | 'moon' | 'mars';
+  readonly id: string; // 地表ごとに違う名前
+  readonly kind: 'earth' | 'moon' | 'mars'; // どの天体の上か
   readonly label: string;
   readonly group: THREE.Group;
   // 空気がなく星空がそのまま見える地表だけが持つ太陽の向き。自前の空を持つ地表は null
   readonly sunDir: THREE.Vector3 | null;
   readonly sea: boolean; // 高さ0に水面があり、もぐれる。その下にある地面の heightAt() は負になる
-  readonly landmarks: Landmark[]; // 画面に名前と距離を出す場所。3つまで
+  readonly landmarks: Landmark[]; // 画面に名前と距離を出す場所。6つまで
+  readonly ceiling: number; // これより高く昇ったら、宇宙へ戻る
+  readonly cruise: number;  // 自動操縦で遠くへ向かうときの、地面からの高さ。0なら、まっすぐ向かう
+  readonly range: [number, number]; // 描く範囲。カメラからの最短と最長の距離
   // false の間は、降下の暗転を保ったまま待つ
   readonly ready: boolean;
+  readonly progress?: number; // ready になるまでの進み具合(0..1)。データを取り寄せる地表だけが持つ
+  readonly busy?: boolean; // 見えている範囲の一部を、まだ作っている途中か
   prepare(): void;
-  heightAt(x: number, z: number): number;
+  close?(): void; // 使い終わったら、大きなデータを手放す
+  // 地面の標高。機体の高さ y を渡すと、その下にある屋根も地面とみなす
+  heightAt(x: number, z: number, y?: number): number;
   wrap(pos: THREE.Vector3): void; // 同じ地形が繰り返す地表では、座標を1周期の範囲へ折り返す
   keepOffWalls(pos: THREE.Vector3): void; // 垂直な壁や柱があれば、その手前まで押し戻す
   spawn(): Pose;

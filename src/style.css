@@ -27,7 +27,7 @@ html, body {
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
 }
-.fi-actions button, body.touch button { font-family: inherit; }
+#free-info button, body.touch button { font-family: inherit; }
 
 #gl {
   position: fixed;
@@ -309,6 +309,30 @@ html, body {
   z-index: 3;
   background: #020307;
 }
+
+/* 降りる先の地図を待つ間の表示 */
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 14;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 0 20px;
+}
+#loading.hidden { display: none; }
+#loading p {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: 0.08em;
+  text-align: center;
+  color: #16304c;
+  font-variant-numeric: tabular-nums;
+}
+#loading button { padding: 10px 26px; font-size: 14px; letter-spacing: 0.1em; background: rgba(20, 40, 72, 0.78); }
+#loading small { order: 1; font-size: 11px; text-align: center; color: #33506f; }
 
 #fade {
   position: fixed;
@@ -625,7 +649,30 @@ body.free-mode #free-info { display: flex; }
   cursor: pointer;
   pointer-events: auto;
 }
-.fi-actions .hidden { display: none; }
+.fi-actions .hidden, #landings.hidden { display: none; }
+/* 地球で降りる場所 */
+#landings {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: rgba(6, 12, 24, 0.6);
+  border: 1px solid rgba(127, 212, 255, 0.3);
+  border-radius: 999px;
+}
+#landings button {
+  padding: 5px 13px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  color: #cfe7ff;
+  background: none;
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+#landings button[aria-pressed="true"] { color: #1a1204; background: #ffd27f; }
+@media (hover: hover) { #landings button:not([aria-pressed="true"]):hover { background: rgba(127, 212, 255, 0.18); } }
 .fi-actions #card-btn {
   color: #cfe7ff;
   background: rgba(10, 20, 38, 0.7);
@@ -680,7 +727,8 @@ body.free-mode.card-open #card { display: block; }
 #card p { margin: 0; }
 #card p.card-note { margin-top: 6px; font-size: 12px; color: #a9bddd; }
 #card p:empty { display: none; }
-#card a { display: inline-block; margin-top: 6px; font-size: 11px; color: var(--dim); }
+#card p.card-sources { margin-top: 6px; font-size: 11px; color: var(--dim); }
+#card a { color: inherit; }
 #card-close {
   position: absolute;
   top: 8px;
@@ -857,6 +905,8 @@ body.touch .fi-actions button {
   font-size: 15px;
 }
 body.touch .fi-actions #card-btn { padding: 0 18px; }
+body.touch #landings button { min-width: 44px; min-height: 38px; padding: 0 min(12px, 2.6vw); font-size: 13px; letter-spacing: 0.02em; }
+body.touch #loading button { min-height: 44px; }
 body.touch #card {
   top: calc(var(--arch) + 60px);
   max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 86px);
@@ -936,6 +986,17 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
     top: calc(var(--arch) + 172px);
     max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 198px);
   }
+}
+/* タブレットでは解説を開いたままにするので、操作の案内より下に置く */
+@media (orientation: portrait) and (min-width: 641px) {
+  body.touch #card {
+    top: calc(var(--arch) + 224px);
+    max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 250px);
+  }
+}
+/* 背の低い画面では、降りる場所を選ぶ間は操作の案内を出さない */
+@media (max-height: 540px) {
+  body.touch #free-info:has(#landings:not(.hidden)) .fi-touch { display: none; }
 }
 
 /* ======================================================= */

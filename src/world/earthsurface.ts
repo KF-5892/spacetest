@@ -12,7 +12,7 @@ import { createSeaLife } from './sealife';
 import { buildSeaTerrain, COLONY, ISLAND, nearestCopy, REEF, SEA_SIZE, SEA_SLOPE_RANGE, VENTS } from './seascape';
 import type { SeaTerrain } from './seascape';
 import { createSeaWater, DRIFT_ORDER, NET_GLSL, PLUME_ORDER, SEA_GLSL, SKY_ORDER, WATER_ORDER } from './seawater';
-import { loudness } from './surface';
+import { loudness, LOW_CEILING, SHORT_RANGE } from './surface';
 import type { Surface } from './surface';
 import { createVents } from './vents';
 
@@ -230,7 +230,11 @@ export function createEarthSurface(shared: SharedUniforms): Surface {
   };
 
   return {
+    id: 'sea',
     kind: 'earth',
+    ceiling: LOW_CEILING,
+    cruise: 0,
+    range: SHORT_RANGE,
     label: '地球の海',
     group,
     sunDir: null,
@@ -294,6 +298,7 @@ export function createEarthSurface(shared: SharedUniforms): Surface {
         return Math.hypot(pos.x - x, pos.y - y, pos.z - z);
       };
       return {
+        waves: 1,
         reef: loudness(from(REEF, 0), REEF.a, 1400) * loudness(-pos.y, 30, 200),
         vent: loudness(from(VENTS, VENTS.y + 24), 20, 330),
         crater: loudness(from(ISLAND, 120), 200, 1800),

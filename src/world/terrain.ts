@@ -5,7 +5,7 @@ import { createNestedGrid, drawnGroundGlsl, MORPH_GLSL, nearReach } from './nest
 import { BAKED_NOISE_GLSL, bakedNoise, NOISE_GLSL } from './noise';
 import type { SharedUniforms } from './planets';
 import { ViewWedge } from './scatter';
-import { landmarkOn } from './surface';
+import { landmarkOn, LOW_CEILING, SHORT_RANGE } from './surface';
 import type { Surface } from './surface';
 
 // ============================================================
@@ -518,7 +518,11 @@ export function createMarsSurface(shared: SharedUniforms): Surface {
   group.add(objects.group);
   const view = new ViewWedge();
   return {
+    id: 'mars',
     kind: 'mars',
+    ceiling: LOW_CEILING,
+    cruise: 0,
+    range: SHORT_RANGE,
     label: '火星地表',
     group,
     sunDir: null,
