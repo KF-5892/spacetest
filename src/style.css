@@ -27,7 +27,7 @@ html, body {
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
 }
-#free-prompt, body.touch button { font-family: inherit; }
+.fi-actions button, body.touch button { font-family: inherit; }
 
 #gl {
   position: fixed;
@@ -558,6 +558,8 @@ body.free-mode #marker-layer { pointer-events: none; }
   flex-direction: column;
   align-items: center;
   gap: 8px;
+  width: max-content;
+  max-width: 92vw;
   pointer-events: none;
   text-align: center;
 }
@@ -575,19 +577,27 @@ body.free-mode #free-info { display: flex; }
 }
 #free-target-name.approaching { color: #ffd27f; }
 #free-target-dist { font-size: 12px; color: #a9bddd; font-variant-numeric: tabular-nums; }
-#free-prompt {
+.fi-actions { display: flex; gap: 8px; }
+.fi-actions button {
   padding: 6px 16px;
   font-size: 13px;
   letter-spacing: 0.1em;
+  white-space: nowrap;
   color: #03101f;
   background: linear-gradient(180deg, #9fdcff, #59b7f0);
-  border: none;
+  border: 1px solid transparent;
   border-radius: 999px;
   box-shadow: 0 0 20px rgba(110, 190, 255, 0.5);
   cursor: pointer;
   pointer-events: auto;
 }
-#free-prompt.hidden { display: none; }
+.fi-actions .hidden { display: none; }
+.fi-actions #card-btn {
+  color: #cfe7ff;
+  background: rgba(10, 20, 38, 0.7);
+  border-color: rgba(127, 212, 255, 0.5);
+  box-shadow: none;
+}
 .fi-keys {
   font-size: 11px;
   letter-spacing: 0.04em;
@@ -595,8 +605,64 @@ body.free-mode #free-info { display: flex; }
   background: rgba(6, 12, 24, 0.5);
   padding: 5px 12px;
   border-radius: 8px;
-  max-width: 92vw;
 }
+
+/* 今いる場所の解説。景色の中央を隠さないよう、左の端に出す */
+#card {
+  position: fixed;
+  top: calc(var(--arch) + 48px);
+  left: var(--left);
+  z-index: 8;
+  display: none;
+  width: 320px;
+  max-height: calc(100vh - var(--arch) - var(--console) - 64px);
+  padding: 14px 18px 12px;
+  overflow-y: auto;
+  touch-action: pan-y;
+  font-size: 13px;
+  line-height: 1.75;
+  color: #cfe2ff;
+  background: rgba(4, 10, 22, 0.82);
+  border: 1px solid rgba(127, 212, 255, 0.35);
+  border-radius: 12px;
+}
+body.free-mode.card-open #card { display: block; }
+#card h2 {
+  margin: 0 28px 8px 0;
+  font-size: 17px;
+  letter-spacing: 0.1em;
+  line-height: 1.5;
+  color: #e6f2ff;
+}
+#card dl {
+  margin: 0 0 8px;
+  border: solid rgba(127, 212, 255, 0.2);
+  border-width: 1px 0;
+  padding: 5px 0;
+}
+#card dl div { display: flex; justify-content: space-between; gap: 12px; }
+#card dt { color: var(--dim); }
+#card dd { margin: 0; color: var(--cyan); font-variant-numeric: tabular-nums; }
+#card p { margin: 0; }
+#card p.card-note { margin-top: 6px; font-size: 12px; color: #a9bddd; }
+#card p:empty { display: none; }
+#card a { display: inline-block; margin-top: 6px; font-size: 11px; color: var(--dim); }
+#card-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+  color: #cfe7ff;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+@media (hover: hover) { #card-close:hover { background: rgba(127, 212, 255, 0.16); } }
 
 /* 画面の上のボタン。PCでは「メニュー」だけを出す。右端は音のボタンのために空けておく */
 #toolbar {
@@ -743,16 +809,25 @@ body.touch #free-info {
   bottom: calc(var(--console) + 14px);
   left: calc(var(--left) + var(--stick) + 24px);
   right: calc(var(--right) + var(--thruster) * 2 + 24px);
+  width: auto;
+  max-width: none;
   transform: none;
 }
-body.touch #free-prompt {
+body.touch .fi-actions {
   order: 1;
   margin-top: auto;
+}
+body.touch .fi-actions button {
   min-height: 44px;
   padding: 0 24px;
   font-size: 15px;
-  white-space: nowrap;
 }
+body.touch .fi-actions #card-btn { padding: 0 18px; }
+body.touch #card {
+  top: calc(var(--arch) + 60px);
+  max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 86px);
+}
+body.touch #card-close { top: 2px; right: 2px; width: 44px; height: 44px; }
 
 /* 指は画面の端のすぐ内側では使えない(前のページへ戻る操作などに取られる) */
 body.touch.free-mode #stick {
@@ -823,6 +898,10 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
     left: 12px;
     right: 12px;
   }
+  body.touch #card {
+    top: calc(var(--arch) + 172px);
+    max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 198px);
+  }
 }
 
 /* ======================================================= */
@@ -861,6 +940,20 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   }
   #pause-badge { top: 50%; font-size: 14px; letter-spacing: 0.2em; white-space: nowrap; }
 
+  /* 解説は、開いている間だけ、行き先やボタンのある所に出す */
+  body.card-open #free-info { visibility: hidden; }
+  #card, body.touch #card {
+    top: auto;
+    left: 12px;
+    right: 12px;
+    bottom: calc(var(--console) + 14px);
+    width: auto;
+    max-height: calc(100dvh - var(--arch) - var(--console) - 72px);
+    padding: 8px 14px 10px;
+    line-height: 1.65;
+  }
+  #card h2 { margin-bottom: 5px; font-size: 16px; }
+
   .panel {
     max-width: calc(100vw - 20px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
     max-height: calc(100dvh - 16px);
@@ -882,10 +975,23 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   .menu-sub { margin-top: 10px; letter-spacing: 0.04em; }
   .footnote { margin-top: 4px; letter-spacing: 0.04em; }
 }
+@media (max-width: 640px) and (orientation: portrait) {
+  body.touch #card {
+    bottom: calc(var(--console) + var(--stick) + 28px);
+    max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 86px);
+  }
+}
 /* 横向きでは高さが足りないので、計器盤を1行にする */
 @media (max-height: 480px) {
   :root { --console: calc(46px + env(safe-area-inset-bottom, 0px) * 0.6); }
   body.touch { --stick: 116px; --thruster: 54px; }
   .cluster:not(.wide) { flex-direction: row; gap: 8px; }
   .gauge-label { display: none; }
+  body.touch #card {
+    left: calc(var(--left) + var(--stick) + 24px);
+    right: calc(var(--right) + var(--thruster) * 2 + 24px);
+    font-size: 12px;
+  }
+  #card dl { display: flex; flex-wrap: wrap; gap: 0 18px; }
+  #card dl div { gap: 8px; }
 }

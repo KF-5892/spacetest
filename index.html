@@ -83,10 +83,23 @@
         <div id="free-target-name">地球</div>
         <div id="free-target-dist">--</div>
       </div>
-      <button id="free-prompt" class="hidden"><span class="for-keys">G ─ </span><span id="free-prompt-text"></span></button>
+      <div class="fi-actions">
+        <button id="free-prompt" class="hidden"><span class="for-keys">G ─ </span><span id="free-prompt-text"></span></button>
+        <button id="card-btn" class="hidden" aria-controls="card"><span class="for-keys">I ─ </span>解説</button>
+      </div>
       <div class="fi-touch for-touch">左の丸: 移動 ┆ 画面をなぞる: 向きを変える<br />名前をたたく: そこへ自動で飛ぶ</div>
-      <div class="fi-keys for-keys">W/S/A/D 推進 ┆ R/F 上下 ┆ Shift ブースト ┆ B ブレーキ ┆ ドラッグ 操舵 ┆ 目印クリックで自動接近 ┆ G 降下/上昇 ┆ V 音 ┆ Esc メニュー</div>
+      <div class="fi-keys for-keys">W/S/A/D 推進 ┆ R/F 上下 ┆ Shift ブースト ┆ B ブレーキ ┆ ドラッグ 操舵 ┆ 目印クリックで自動接近 ┆ G 降下/上昇 ┆ I 解説 ┆ V 音 ┆ Esc メニュー</div>
     </div>
+
+    <!-- 今いる場所の解説(FR-22)。中身は src/cards.ts -->
+    <section id="card" aria-label="解説">
+      <button id="card-close" aria-label="解説を閉じる">×</button>
+      <h2></h2>
+      <dl></dl>
+      <p class="card-text"></p>
+      <p class="card-note"></p>
+      <a target="_blank" rel="noopener"></a>
+    </section>
 
     <!-- 指で使う操縦装置。ボタンは data-key のキーと同じ働きをする -->
     <div id="stick" aria-hidden="true"><span></span></div>

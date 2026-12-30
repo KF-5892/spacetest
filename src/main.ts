@@ -5,6 +5,7 @@ import { Hud } from './ui/hud';
 import { Controls } from './ui/controls';
 import { Awake } from './ui/awake';
 import { SoundPanel } from './ui/soundpanel';
+import { InfoCard } from './ui/infocard';
 import { Pace } from './pace';
 import { Sound } from './audio/sound';
 import type { MoodName } from './audio/score';
@@ -41,6 +42,7 @@ const DESCEND_RANGE = 4.7;
 const AIR = { earth: 1, moon: 0, mars: 0.35 };
 
 const LANDMARK_NEAR = 70; // 見どころにこれより近づいたら、名前を消す
+const CARD_KEEP = 1.3;    // 解説を出したら、出した距離のこの倍率まで離れても、出したままにする
 const SMALL_SCREEN = 500; // 短い辺がこれより短い画面(px)では、物の形を粗くしても見分けがつかない
 const MARKER_REACH = 120; // 目印の幅の半分より少し長い(px)。画面の端からこれより外にある目印は出さない
 
@@ -83,6 +85,7 @@ class App {
   private readonly awake = new Awake();
   private readonly sound = new Sound();
   private readonly soundPanel = new SoundPanel(this.sound);
+  private readonly card = new InfoCard();
   private readonly shared: SharedUniforms = {
     uTime: { value: 0 },
     uLightDir: { value: LIGHT_DIR },
@@ -116,6 +119,7 @@ class App {
   private readonly free = new FreeFlight();
   private transition: Transition | null = null;
   private deep = false; // 深い海のBGMにしているか
+  private place: string | null = null; // 解説を出している見どころ
 
   private comfort = false;
   private quality: 'high' | 'low' = 'high';
@@ -430,6 +434,7 @@ class App {
         if (!e.repeat) this.soundPanel.toggle();
       } else if (this.mode === 'free') {
         if (e.code === 'KeyG') { this.changeWorld(); return; }
+        if (e.code === 'KeyI') { if (!e.repeat) this.card.toggle(); return; }
         if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
         this.free.setKey(e.code, true);
       } else if (e.code === 'Space') { // ここから下はツアーモード
@@ -509,7 +514,28 @@ class App {
     this.hud.setRouteLeg(FREE_BODIES.indexOf(tele.body) as 0 | 1 | 2);
 
     this.projectMarkers(surface);
+    if (this.card.show(this.transition ? null : this.placeNearby(surface))) this.sound.play('navi');
     this.soundFree(tele, surface);
+  }
+
+  // 解説を出す場所。宇宙では降りられる距離にある天体、地表では、見渡せる所まで近づいた見どころ
+  private placeNearby(surface: Surface | null): string | null {
+    if (!surface) {
+      const below = this.surfaceInRange();
+      return below && bodyByKind(below.kind).name;
+    }
+    const bound = this.free.approaching; // 自動操縦の途中で通り過ぎるだけの場所は、出さない
+    let place: string | null = null;
+    let nearest = 1;
+    for (const { name, pos, from } of surface.landmarks) {
+      if (bound !== null && bound !== name) continue;
+      this.projV.copy(pos).sub(this.free.pos);
+      surface.wrap(this.projV);
+      const reach = Math.max(LANDMARK_NEAR, 1.15 * pos.distanceTo(from)) * (name === this.place ? CARD_KEEP : 1);
+      const share = this.projV.length() / reach;
+      if (share < nearest) [place, nearest] = [name, share];
+    }
+    return this.place = place;
   }
 
   private soundFree({ pace, thrust, altitude, depth }: FlightTelemetry, surface: Surface | null): void {

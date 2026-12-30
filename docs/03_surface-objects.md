@@ -1,6 +1,6 @@
 # 地表のオブジェクト — 調査の根拠と再現のしかた
 
-- 版数: 1.3
+- 版数: 1.4
 - 作成日: 2026-12-28 / 最終更新: 2026-12-30
 - 関連文書: [02_requirements.md(要件定義書)](./02_requirements.md) の FR-26・FR-27・FR-51
 
@@ -25,7 +25,7 @@
 | 明るい地層 | マリネリス峡谷の北にあるジュベンタエ谷などでは、谷の縁に近い台地に明るい地層が重なる。厚さは43±11mで、最も厚い所では33〜39枚が見える([Kite ほか 2011](https://arxiv.org/pdf/1101.0253)〔本文〕) | 谷の縁のすぐ下に、1枚が約1mの明るい縞を、合わせて約43m重ねる。所々で崩れて途切れる |
 | 浅いクレーター | 平原には、崩れて砂に埋まりかけたくぼみが多い。インサイトの周り21km²には、直径20m以上のものが2,260個あり、うち68個は100m以上。深さは、できたばかりなら直径の約15%だが、ほとんどは1.6〜5.6%まで浅くなっている([Warner ほか 2020](https://ntrs.nasa.gov/api/citations/20205003548/downloads/Warner_impact_origin_InSight_2020_2019JE006333_optimized.pdf)〔本文〕) | 平原に、直径20〜175m、深さが直径の1.6〜5.6%で、縁がわずかに盛り上がったくぼみを、1km²に約107個描く(実測は約108個)。地面の形は変えず、面の明暗だけで見せる |
 | 砂の尾根 | 風で少しずつ動くメガリップルは、間隔が1〜35m(平均5m)([Silvestro ほか 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7583471/)〔本文〕)。ガンジス谷など赤道域のものは、間隔5〜25m、高さ約1〜2m([Silvestro ほか 2025](https://www.hou.usra.edu/meetings/dunes2025/pdf/3014.pdf)〔予稿〕) | 谷底では、谷に沿う風を横切る高さ0.7〜1.8mの尾根を15mおきに並べる。平原では、砂の吹きだまりに低い尾根が群れる。岩は尾根を避けて置く |
-| 網目状の尾根(ボックスワーク) | キュリオシティが2025年から調べている。幅約5mの硬い尾根が、差し渡し10〜20m、深さ1〜2mの多角形をなす([Siebach ほか 2026](https://www.hou.usra.edu/meetings/lpsc2026/pdf/1716.pdf)〔予稿〕)。尾根の間隔は約15m、間の溝の深さは0.5〜1mの所が多い([Dietrich ほか 2026](https://www.hou.usra.edu/meetings/lpsc2026/pdf/1400.pdf)〔予稿〕)。尾根の中央には、地下水の通った割れ目が暗い筋になって残る([JPL](https://www.jpl.nasa.gov/news/nasas-curiosity-rover-sees-martian-spiderwebs-up-close/)〔抜粋〕) | 平原の平らな所に、差し渡し400〜600mほどの網目を約2.8kmおきに置く。尾根から尾根までは約17m、幅は約5m、高さは0.4〜1.3mで、所々崩れて途切れる |
+| 網目状の尾根(ボックスワーク) | キュリオシティが2025年から調べている。幅約5mの硬い尾根が、差し渡し10〜20m、深さ1〜2mの多角形をなす([Siebach ほか 2026](https://www.hou.usra.edu/meetings/lpsc2026/pdf/1716.pdf)〔予稿〕)。尾根の間隔は約15m、間の溝の深さは0.5〜1mの所が多い([Dietrich ほか 2026](https://www.hou.usra.edu/meetings/lpsc2026/pdf/1400.pdf)〔予稿〕)。地下水が運んだ鉱物で割れ目のまわりが固まり、ほかの所が削られて尾根が残ったと考えられている([NASA](https://science.nasa.gov/resource/hirise-views-mount-sharps-boxwork/)〔広報〕)。尾根の中央には、地下水の通った割れ目が暗い筋になって残る([JPL](https://www.jpl.nasa.gov/news/nasas-curiosity-rover-sees-martian-spiderwebs-up-close/)〔抜粋〕) | 平原の平らな所に、差し渡し400〜600mほどの網目を約2.8kmおきに置く。尾根から尾根までは約17m、幅は約5m、高さは0.4〜1.3mで、所々崩れて途切れる |
 | 塵旋風 | 軌道から測った205個では、直径の中央値が63m、高さの中央値が450m。別の47個では75mと530mで、どちらも高さは直径の約7倍([Jackson 2022](https://arxiv.org/pdf/2204.00709)〔本文〕のまとめ)。続く時間は、直径を d(m)とすると約40×d^0.66 秒で、直径40mなら約8分([Lorenz・Reiss 2014](https://pmc.ncbi.nlm.nih.gov/articles/PMC6350794/)〔本文〕)。速さは最大で秒速44m([DLR](https://www.dlr.de/en/latest/news/2025/how-fast-winds-sweep-across-mars)〔抜粋〕) | 直径14〜66m、高さは直径の4〜12倍(中央値は約7倍)。秒速6〜44mで平原を横切り、地面に影を落とし、4〜11分で消える |
 
 ---
@@ -37,13 +37,13 @@
 | 岩の分布 | 北緯60度から南緯60度までに、直径4.5mを超える岩が約9,580万個ある。直径の平均は、高地で約6.8m、海で約6.0m。海のほうが密だが小ぶり([Aussel ほか 2025](https://www.hou.usra.edu/meetings/lpsc2025/pdf/1515.pdf)〔予稿〕)。直径 D 以上の個数は、高地で D の−3.0乗、海で−4.6乗に比例する([Aussel ほか 2026](https://www.hou.usra.edu/meetings/lpsc2026/pdf/1398.pdf)〔予稿〕) | 約8km四方の地形に、直径2m以上の岩を約14,500個、クレーターの縁・壁のふもと・谷の壁に多く置く。大きい岩ほど減る割合も、実測に合わせる。4.5mを超える岩の平均は約6.0m、最大は16m |
 | クレーターの深さ | 新しいクレーターの深さは、直径30〜100mで直径の約12%、100〜200mで約15%、200〜400mで約17%、400mを超えると約20%([LROC](https://www.lroc.im-ldi.com/images/975)〔広報〕) | 直径の12〜17%の深さに掘り、古いものほど浅く、なだらかにする |
 | クレーターが飛ばした岩 | 表面を覆う砂の層は、海で厚さ約4m、高地で約6mあり、これより深く掘れたクレーターだけが岩を飛ばす([Rajšić ほか 2026](https://iopscience.iop.org/article/10.3847/PSJ/ae7a6f)〔本文〕)。直径2.2kmの若いリンネ・クレーターの周りには、4.4m以上の岩が約12,000個あり、最大は30.8m([Pajola ほか 2018](https://arxiv.org/pdf/1812.00590)〔本文〕) | 岩盤まで掘れたかどうかを、同じ論文の式で決める。岩の数と最大の大きさは、リンネと、次の行のクレーターの実測を結んで決める |
-| できたてのクレーター | 2024年の春に、直径222m、深さ43mのクレーターができた。132年に1度ほどの規模で、明るい岩くずが中心から126〜360mまでを覆う。4mを超える岩の86%(25個)がこの中にあり、最大は13×9×3m([Robinson ほか 2026](https://pmc.ncbi.nlm.nih.gov/articles/PMC13580579/)〔本文〕) | 同じ寸法のものを1つ置く。岩くずの広がり、北へ伸びる暗い舌、東の壁を滑り落ちかけた塊、最も大きな2個の岩も、画像と論文に合わせる |
-| 海の小さな尾根 | 月の海の表面が、押し縮められて持ち上がった尾根。幅約100m、長さ約1kmのものが、並んで群れる。詳しく測られた3本の高さは約7、8、14m([Nypaver ほか 2025](https://iopscience.iop.org/article/10.3847/PSJ/ad9eaa)〔本文〕)。5か所の年代は5千万〜3億1千万年前で、月では若い([Nypaver ほか 2025b](https://iopscience.iop.org/article/10.3847/PSJ/ae226a)〔本文〕) | 高さ7〜14m、幅90〜120m、長さ0.8〜1.4kmの尾根を8本、群れにして置く。頂に岩を残す |
+| できたてのクレーター | 2024年の春に、直径222m、深さ43mのクレーターができた。今の時代にできたものとしては、太陽系で見つかっている中で最大。月では132年に1度ほどの規模で、明るい岩くずが中心から126〜360mまでを覆う。4mを超える岩の86%(25個)がこの中にあり、最大は13×9×3m([Robinson ほか 2026](https://pmc.ncbi.nlm.nih.gov/articles/PMC13580579/)〔本文〕) | 同じ寸法のものを1つ置く。岩くずの広がり、北へ伸びる暗い舌、東の壁を滑り落ちかけた塊、最も大きな2個の岩も、画像と論文に合わせる |
+| 海の小さな尾根 | 月の海の表面が、押し縮められて持ち上がった尾根。幅約100m、長さ約1kmのものが、並んで群れる。詳しく測られた3本の高さは約7、8、14m([Nypaver ほか 2025](https://iopscience.iop.org/article/10.3847/PSJ/ad9eaa)〔本文〕)。5か所の年代は5千万〜3億1千万年前で、月では若い。月全体が縮むことと、地球の潮汐の力などが合わさってできたと考えられている([Nypaver ほか 2025b](https://iopscience.iop.org/article/10.3847/PSJ/ae226a)〔本文〕) | 高さ7〜14m、幅90〜120m、長さ0.8〜1.4kmの尾根を8本、群れにして置く。頂に岩を残す |
 | 岩の寿命 | クレーターの縁の岩は、隕石に砕かれて、数千万年で約半分、2億〜3億年で90〜99%が壊れる([Basilevsky ほか](https://ntrs.nasa.gov/citations/20150001903)〔要旨〕) | クレーターの新しさを年代に直し、同じ割合で減らす。古いクレーターの周りに岩はほとんどない |
 | 割れた岩 | 軌道からの画像で割れて見える岩は、どの年代でも2割に満たない([Rüsch・Bickel 2023](https://iopscience.iop.org/article/10.3847/PSJ/acd1ef)〔本文〕) | 直径8m以上の岩の18%を、割れた2つと破片にする |
 | 転がった跡 | 69本の計測では、幅は岩の直径の平均0.69倍、斜面の傾きは平均約15°([Hovland・Mitchell 1971](https://ntrs.nasa.gov/api/citations/19720006167/downloads/19720006167.pdf)〔本文〕)。溝の深さは幅の約1割([Moore 1970](https://pubs.usgs.gov/of/1970/0229/report.pdf)〔本文〕の表から計算)。転がった岩の多くは直径7〜10m([Bickel ほか 2020](https://www.sciencedaily.com/releases/2020/06/200608122339.htm)〔抜粋〕) | 若いクレーターの壁から岩を転がす。傾きが約15°より緩くなると勢いを失って止まる。先端に岩がある跡を94本(長さ75〜810m)、同じ幅と深さで残す |
 | 縁の大岩 | アポロ16号が訪れたノースレイ・クレーター(直径約0.9km、約5千万年前)の縁に、高さ12m、差し渡し16×20mの岩がある([Apollo Lunar Surface Journal](https://www.nasa.gov/wp-content/uploads/static/history/alsj/a16/a16.house_rock.html)〔抜粋〕) | 大クレーターの縁に、同じ寸法の岩を1つ置く |
-| 縦孔 | 静かの海の縦孔は、直径140〜146m・深さ約20mのすり鉢の底から、直径88〜100mの穴が落ち込む([LROC](https://www.lroc.im-ldi.com/atlases/pits/3)〔広報〕)。底は、最も高い所でまわりの地面から112m下にある。西へ下り、縁から約25m奥へ引っ込んだ壁に、約135mの深さで着く。壁には、高さ1〜3mの明るい溶岩の層が13枚、4〜11mおきに見える。深さ約50mの段は、西側で6m以上えぐれている([Wagner・Robinson 2026](https://www.hou.usra.edu/meetings/lpsc2026/pdf/1627.pdf)〔予稿〕)。2024年には、底から続く横穴がレーダーで報告された([Carrer ほか 2024](https://ui.adsabs.harvard.edu/abs/2024NatAs...8.1119C)〔抜粋〕) | 同じ寸法の縦孔を1つ置く。中へ降りられる |
+| 縦孔 | 静かの海の縦孔は、直径140〜146m・深さ約20mのすり鉢の底から、直径88〜100mの穴が落ち込む([LROC](https://www.lroc.im-ldi.com/atlases/pits/3)〔広報〕)。底は、最も高い所でまわりの地面から112m下にある。西へ下り、縁から約25m奥へ引っ込んだ壁に、約135mの深さで着く。壁には、高さ1〜3mの明るい溶岩の層が13枚、4〜11mおきに見える。深さ約50mの段は、西側で6m以上えぐれている([Wagner・Robinson 2026](https://www.hou.usra.edu/meetings/lpsc2026/pdf/1627.pdf)〔予稿〕)。2024年には、底から続く横穴がレーダーで報告された([Carrer ほか 2024](https://ui.adsabs.harvard.edu/abs/2024NatAs...8.1119C)〔抜粋〕)。溶岩が流れたあとの空洞の天井が抜けたとする説があるが、それをはっきり示す地形は見つかっていない([月の縦孔の一覧](https://www.hou.usra.edu/meetings/lpsc2021/pdf/2530.pdf)〔抜粋〕) | 同じ寸法の縦孔を1つ置く。中へ降りられる |
 
 ---
 
@@ -60,7 +60,7 @@
 | 巨大なサンゴ | 2024年にソロモン諸島で見つかったシコロサンゴの仲間の群体は、34×32m、高さ5.5m。2026年には、グレートバリアリーフで長さ111mのものも報告された([トンガの巨大群体の論文](https://researchonline.jcu.edu.au/92751/1/92751.pdf)〔本文〕) | ソロモン諸島の群体と同じ大きさのものを1つ、礁の斜面の途中(深さ約12m)に置く |
 | 魚とエイ | ギンガメアジは体長約60cmで、昼は礁の水路や外側に大群で集まる([FishBase](https://www.fishbase.se/summary/1917)〔広報〕)。オニイトマキエイは幅が最大8mになり、ふだんは1匹で泳ぐ([NOAA](https://www.fisheries.noaa.gov/species/giant-manta-ray)〔広報〕) | 礁の斜面の深さ約9mで、体長約60cmの魚680匹が渦を巻く。巨大なサンゴのまわりを、幅4.6mのエイが1匹回る |
 | 火山島 | 西之島は2020年の噴火で2.5×2.5kmまで広がった。火砕丘の高さは約250m、火口は直径150mから570mに広がり、その底は標高約50m([Frontiers in Earth Science 2021](https://www.frontiersin.org/journals/earth-science/articles/10.3389/feart.2021.773819/full)〔本文〕)。まわりの海は、火山の成分で変色している([Frontiers in Marine Science 2024](https://www.frontiersin.org/journals/marine-science/articles/10.3389/fmars.2024.1406381/full)〔本文〕)。海の中の斜面は、アナタハン島では水深1,000mまでが15〜25°([Chadwick ほか](https://www.pmel.noaa.gov/eoi/staff/chadwick/pubs/Chadwick_2006_Anatahan_JVGR.pdf)〔本文〕) | 陸の広さ4.4km²、最高点255m、火口の直径570mの島。火口から湯気が昇り、岸の近くの海は茶色から黄緑色ににごる。海の中の斜面は約23° |
-| 熱水噴出孔 | 2026年に、東青ヶ島カルデラで高さ40mの活動中の煙突が報告された。頂上の水深は約711m、カルデラの底は深い所で820m([Scientific Reports 2026](https://doi.org/10.1038/s41598-026-58760-z)〔本文〕)。エンデバー熱水域の煙突は、高さが平均8.6mで、1km²に250〜320本ある([エンデバー熱水域の測量](https://repository.library.noaa.gov/view/noaa/30625)〔本文〕)。煙は、20m昇ると幅14mほどに広がる([Di Iorio ほか 2012](https://tos.org/oceanography/assets/docs/25-1_di_iorio.pdf)〔本文〕) | 同じ高さ・深さの煙突を1本置き、そのまわりに高さ3.5〜20mの煙突を12本並べる。混み具合はエンデバーと同じくらい。煙の広がり方も同じにする |
+| 熱水噴出孔 | 2026年に、東青ヶ島カルデラで高さ40mの活動中の煙突が報告された。頂上の水深は約711m、噴き出す水は242〜280℃、カルデラの底は深い所で820m([Scientific Reports 2026](https://doi.org/10.1038/s41598-026-58760-z)〔本文〕)。海底にしみ込んだ水がマグマに熱せられ、溶けた金属が冷たい海水に触れて固まり、煙のような粒と煙突になる([NOAA](https://www.pmel.noaa.gov/eoi/nemo/explorer/concepts/hydrothermal.html)〔広報〕)。エンデバー熱水域の煙突は、高さが平均8.6mで、1km²に250〜320本ある([エンデバー熱水域の測量](https://repository.library.noaa.gov/view/noaa/30625)〔本文〕)。煙は、20m昇ると幅14mほどに広がる([Di Iorio ほか 2012](https://tos.org/oceanography/assets/docs/25-1_di_iorio.pdf)〔本文〕) | 同じ高さ・深さの煙突を1本置き、そのまわりに高さ3.5〜20mの煙突を12本並べる。混み具合はエンデバーと同じくらい。煙の広がり方も同じにする |
 | 深い海 | 日の光は、水深200〜1,000mではわずかしか届かず、1,000mより下には届かない([NOAA](https://oceanexplorer.noaa.gov/ocean-fact/light-distributed/)〔広報〕)。カリフォルニア沖の海面から水深3,900mまでで見つかった生き物の76%が、光る能力を持っていた([Martini・Haddock 2017](https://pmc.ncbi.nlm.nih.gov/articles/PMC5379559/)〔本文〕)。マリンスノーは1日に16〜46m沈む([Biogeosciences 2025](https://bg.copernicus.org/articles/22/3485/2025/)〔本文〕) | 灯りに浮かぶ粒が、1日35mの速さで沈む。水深200mあたりから、ところどころで青い光がまたたく |
 
 ---
@@ -130,6 +130,7 @@
 | 岩の形と影 | `rocks.ts` |
 | カメラの周りへの並べ方(共通) | `scatter.ts` |
 
+- 見どころに着くと出る解説カードの文は、`src/cards.ts` にある。本書の数値を直したら、カードの文も合わせる。
 - 音は `src/audio/` にある。鳴り続ける効果音は `effects.ts`、一度だけ鳴る音は `cues.ts`、BGMの譜面は `score.ts`。
 - 物の足元は、画面に描かれている地面の高さに合わせている(`nestedgrid.ts` の `drawnGroundGlsl`)。地面を粗く描いている遠くでも、浮いたり埋まったりしない。
 - 物の並びは場所だけで決まる。離れて戻っても、同じ物が同じ所にある。
