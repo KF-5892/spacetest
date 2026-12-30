@@ -135,6 +135,8 @@ export class Hud {
   // 表示は body.free-mode のCSSで切り替える(個別トグルより堅牢)
   setFreeMode(on: boolean): void {
     document.body.classList.toggle('free-mode', on);
+    document.body.classList.remove('warping');
+    for (const gauge of document.querySelectorAll<HTMLButtonElement>('.gauge')) gauge.disabled = !on; // 解説は、自由飛行でだけ開ける
     if (!on) {
       this.setMarkers([]);
       this.setLandings(null);
@@ -224,6 +226,7 @@ export class Hud {
   }
 
   setWarp(fill: number, status: string, mode: 'cruise' | 'charge' | 'warp'): void {
+    document.body.classList.toggle('warping', fill > 0);
     this.warpFill.style.width = `${(fill * 100).toFixed(1)}%`;
     this.status.textContent = status;
     this.status.dataset.mode = mode;

@@ -7,6 +7,9 @@ import { Controls } from './ui/controls';
 import { Awake } from './ui/awake';
 import { SoundPanel } from './ui/soundpanel';
 import { InfoCard } from './ui/infocard';
+import { Gauges } from './ui/gauges';
+import { hull, marsAir, MARS_AU, MARS_EDGE, MARS_FLOOR } from './atmosphere';
+import type { Outside } from './atmosphere';
 import { CARDS } from './cards';
 import { Pace } from './pace';
 import { Sound } from './audio/sound';
@@ -25,11 +28,11 @@ import type { Detail, Pose, Surface } from './world/surface';
 import { createCity } from './world/city/city';
 import { CITY_PLACES } from './world/city/places';
 import { FreeFlight, FREE_BODIES, bodyByKind, orbitSpawn } from './freeflight';
-import type { BodyKind, FlightTelemetry } from './freeflight';
+import type { Body, BodyKind, FlightTelemetry } from './freeflight';
 import {
   EARTH_RADIUS, MARS_RADIUS, MOON_POS, MOON_RADIUS,
   RAIL_A, RAIL_B1, RAIL_B2, RAIL_C_KEYFRAMES,
-  SUBTITLES, TOUR_LENGTH, WORLD_SWAP_T, phaseAt, segmentAt,
+  SUBTITLES, SURFACE_IN_T, TOUR_LENGTH, WORLD_SWAP_T, phaseAt, segmentAt,
 } from './tour';
 import type { RailKey } from './tour';
 
@@ -109,6 +112,24 @@ function entryGlowEnvelope(t: number): number {
   return Math.min(ramp(t, 82, 86.5), 1 - ramp(t, 88, 89.5));
 }
 
+const TOUR_MARS: Body[] = [{ name: '火星', kind: 'mars', pos: new THREE.Vector3(), radius: MARS_RADIUS }];
+
+// 宇宙で、太陽までの距離(天文単位)。火星は実際よりずっと近くに置いてあるので、地球と火星の間のどこにいるかで決める
+function sunDistance(pos: THREE.Vector3): number {
+  const [earth, mars] = [bodyByKind('earth'), bodyByKind('mars')].map((body) => pos.distanceTo(body.pos));
+  return 1 + (MARS_AU - 1) * THREE.MathUtils.smoothstep(earth / (earth + mars), 0.2, 0.9);
+}
+
+// 宇宙での船体の温度。天体が太陽をさえぎる所では、日かげになる
+const away = new THREE.Vector3();
+function hullAt(pos: THREE.Vector3, bodies: Body[], au: number): Outside {
+  const shadow = bodies.find((body) => {
+    const along = away.copy(pos).sub(body.pos).dot(LIGHT_DIR);
+    return along < 0 && away.addScaledVector(LIGHT_DIR, -along).length() < body.radius;
+  });
+  return hull(au, shadow?.name ?? null);
+}
+
 class App {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -119,6 +140,7 @@ class App {
   private readonly sound = new Sound();
   private readonly soundPanel = new SoundPanel(this.sound);
   private readonly card = new InfoCard();
+  private readonly gauges = new Gauges(() => this.card.toggleAir());
   private readonly shared: SharedUniforms = {
     uTime: { value: 0 },
     uLightDir: { value: LIGHT_DIR },
@@ -343,6 +365,7 @@ class App {
     this.hud.showStart(false);
     this.hud.showEnd(false);
     this.hud.setFreeMode(true);
+    this.card.toggleAir(false);
     this.hud.setFade(0);
     this.hud.setHaze(0);
     this.hud.setEntryGlow(0);
@@ -543,6 +566,7 @@ class App {
       } else if (this.mode === 'free') {
         if (e.code === 'KeyG') { this.changeWorld(); return; }
         if (e.code === 'KeyI') { if (!e.repeat) this.card.toggle(); return; }
+        if (e.code === 'KeyT') { if (!e.repeat) this.card.toggleAir(); return; }
         if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
         this.free.setKey(e.code, true);
       } else if (e.code === 'Space') { // ここから下はツアーモード
@@ -628,6 +652,10 @@ class App {
 
     this.projectMarkers(surface);
     if (this.card.show(this.transition ? null : this.placeNearby(surface))) this.sound.play('navi');
+    const { pos } = this.free;
+    const outside = surface ? surface.sense(pos) : hullAt(pos, FREE_BODIES, sunDistance(pos));
+    this.gauges.show(outside, dt);
+    this.card.feel(outside, diving ? tele.depth : pos.y / 1000);
     this.soundFree(tele, surface);
   }
 
@@ -728,6 +756,17 @@ class App {
       for (let o = hit(), tries = 0; o && tries < MARKER_TRIES; o = hit(), tries++) mark.y = o.y - MARKER_ROW;
     });
     this.hud.setMarkers(shown);
+  }
+
+  // ツアーの機体の外の様子。火星の空気には、画面を覆う砂塵(hazeEnvelope)に合わせて出入りする
+  private outsideTour(t: number): Outside {
+    const { world } = segmentAt(t);
+    const down = t < SURFACE_IN_T + 10 ? ramp(t, 84.5, 90) : 1 - ramp(t, 121, 128.5);
+    if (down > 0) {
+      const low = MARS_FLOOR + (world === 'C' ? this.tmpPos.y / 1000 : 0);
+      return marsAir(low + (MARS_EDGE - low) * (1 - down) ** 2);
+    }
+    return hullAt(this.tmpPos, world === 'A' ? FREE_BODIES : TOUR_MARS, 1 + (MARS_AU - 1) * ramp(t, 56, 64));
   }
 
   private applyTour(dt: number): void {
@@ -836,6 +875,8 @@ class App {
     else if (phase.id === 'entry' || phase.id === 'ascent') this.hud.setWarp(0, 'ENTRY', 'charge');
     else if (seg.world === 'C') this.hud.setWarp(0, 'TERRAIN', 'cruise');
     else this.hud.setWarp(0, 'CRUISE', 'cruise');
+
+    this.gauges.show(this.outsideTour(t), dt);
 
     // 終幕: フェード→終了画面
     const fadeStart = TOUR_LENGTH - 3;

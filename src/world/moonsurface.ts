@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { moonGround, MOON_HPA } from '../atmosphere';
 import { Heightfield } from './heightfield';
-import { PIT } from './moonpit';
+import { fromPit, PIT, pitRadius } from './moonpit';
 import { buildMoonTerrain, MOON_SLOPE_RANGE, MOON_SUN_ELEVATION, NEWEST, RIDGES } from './moonscape';
 import type { MoonTerrain } from './moonscape';
 import { createMoonObjects } from './moonobjects';
@@ -28,6 +29,8 @@ const GROUND_RADIUS = 14000;
 const EARTH_DIR = new THREE.Vector3(0.88, 0.2, -0.43).normalize();
 const EARTH_DISTANCE = 2900;
 const EARTH_APPARENT_RADIUS = 293;
+
+const PIT_SHADE = 17; // 縦孔の底の、日の当たらない所の温度(℃)。昼も夜もほとんど変わらない
 
 const LEVELS = 5;
 const HALF = 96; // 1段あたりの半径(セル数)
@@ -157,11 +160,13 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
   const view = new ViewWedge();
   const placement = Array.from({ length: LEVELS }, () => new THREE.Vector4());
   let field: Heightfield | null = null;
+  let texels: MoonTerrain['texels'] | null = null;
   let objects: MoonObjects | null = null;
   const landmarks: Landmark[] = [];
   let loading = false;
   const receive = (t: MoonTerrain) => {
     field = new Heightfield(t.n, t.size, t.height);
+    texels = t.texels;
     const heightAt = field.at.bind(field);
     landmarks.push(
       landmarkOn(heightAt, 'できたてのクレーター', NEWEST, -300, 330, 190),
@@ -237,5 +242,18 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
       earth.group.position.copy(position).addScaledVector(EARTH_DIR, EARTH_DISTANCE);
     },
     hear: () => ({}), // 空気がないので、外の音は伝わらない
+    // 空気がないので、真下の地面の温度を測る
+    sense({ x, z }) {
+      const ground = (celsius: number, when: string) => ({ zone: 'moon' as const, celsius, hpa: MOON_HPA, when });
+      if (!field || !texels) return ground(0, '');
+      const [px, pz] = fromPit(x, z, field.size);
+      if (Math.hypot(px, pz) < pitRadius(Math.atan2(pz, px))) return ground(PIT_SHADE, '縦孔の底');
+      const { n, cell } = field;
+      const at = 4 * ((Math.round(z / cell) & (n - 1)) * n + (Math.round(x / cell) & (n - 1)));
+      const [dx, dz] = [texels[at], texels[at + 1]].map((v) => (v / 127.5 - 1) * MOON_SLOPE_RANGE);
+      const sunlit = texels[at + 2] / 255;
+      const slant = (SUN_DIR.y - dx * SUN_DIR.x - dz * SUN_DIR.z) / Math.hypot(dx, 1, dz);
+      return ground(moonGround(sunlit, slant), sunlit > 0.5 && slant > 0 ? '日なた' : '日かげ');
+    },
   };
 }

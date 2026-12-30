@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { earthAir } from '../../atmosphere';
 import { bakedNoise } from '../noise';
 import type { SharedUniforms } from '../planets';
 import { ViewWedge } from '../scatter';
@@ -133,6 +134,7 @@ export function createCity(renderer: THREE.WebGLRenderer, place: CityPlace, shar
       open?.follow(camera, level);
     },
     hear: (pos) => ({ town: loudness(pos.y - land(pos.x, pos.z), 15, 700) }),
+    sense: (pos) => earthAir(place.climate, pos.y),
   };
 }
 

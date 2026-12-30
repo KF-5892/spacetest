@@ -1,3 +1,4 @@
+import type { Climate } from '../../atmosphere';
 import type { CityName } from './palette';
 
 // 降りられる街。座標は、中心に接する平面の上で x=東、z=南(m)。中心は tools/earth/places.py と同じ
@@ -16,6 +17,7 @@ export interface CityPlace {
   sun: [number, number];        // 太陽の方位(北から時計回り)と高さ(度)
   sunlight: [number, number, number];
   murk: [number, number, number]; // 川や海の、水そのものの色
+  climate: Climate;             // 9月の平年値。太陽の向きに合う時刻のもの
   start: { at: [number, number, number]; look: [number, number, number] }; // 降りた直後の位置。高さは地面から
   cruise: number;               // 自動操縦で遠くへ向かうときの高さ
   screens?: [number, number, number]; // 広告の画面が集まる所。x, z, 広がり
@@ -26,6 +28,7 @@ export const CITY_PLACES: CityPlace[] = [
   {
     name: 'tokyo', label: '東京', lat: 35.6655, lon: 139.7555,
     sun: [128, 40], sunlight: [1.98, 1.84, 1.60], murk: [0.050, 0.090, 0.092],
+    climate: { celsius: 23.3, hpa: 1013, when: '9月の朝' },
     start: { at: [100, 250, 405], look: [-1900, 130, 1120] },
     cruise: 380,
     screens: [-4977, 666, 170],
@@ -41,6 +44,7 @@ export const CITY_PLACES: CityPlace[] = [
   {
     name: 'newyork', label: 'ニューヨーク', lat: 40.7400, lon: -73.9900,
     sun: [222, 41], sunlight: [2.02, 1.84, 1.56], murk: [0.055, 0.086, 0.084],
+    climate: { celsius: 24.6, hpa: 1013.25, when: '9月の昼すぎ' },
     start: { at: [-2500, 260, 5150], look: [-900, 170, 1200] },
     cruise: 470,
     screens: [380, -1990, 330],
@@ -56,6 +60,7 @@ export const CITY_PLACES: CityPlace[] = [
   {
     name: 'paris', label: 'パリ', lat: 48.8620, lon: 2.3150,
     sun: [158, 44], sunlight: [1.95, 1.84, 1.63], murk: [0.070, 0.092, 0.062],
+    climate: { celsius: 19.4, hpa: 1013.25, when: '9月の昼前' },
     start: { at: [-620, 150, 1050], look: [-1650, 120, 330] },
     cruise: 300,
     sights: [

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { marsAir, MARS_FLOOR } from '../atmosphere';
 import { HeightWindow } from './heightwindow';
 import { createMarsObjects } from './marsobjects';
 import { createNestedGrid, drawnGroundGlsl, MORPH_GLSL, nearReach } from './nestedgrid';
@@ -558,5 +559,9 @@ export function createMarsSurface(shared: SharedUniforms): Surface {
       if (!touring) objects.follow(position, view, detail === 'lite');
     },
     hear: () => ({ devil: objects.roar() }),
+    sense({ y }) {
+      const air = marsAir(MARS_FLOOR + y / 1000);
+      return { ...air, hpa: air.hpa - objects.dip() };
+    },
   };
 }

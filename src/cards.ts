@@ -1,8 +1,14 @@
+import { EARTH_AIR, MARS_AIR, SEA_WATER } from './atmosphere';
+import type { Zone } from './atmosphere';
+import type { Profile } from './ui/profile';
+
 // 解説カードの中身(FR-22)。天体や見どころの名前で引く。
-// 数値の根拠は、月・火星・海の見どころは docs/03_surface-objects.md に、街は docs/04_earth-data.md に、確認の度合いとともにまとめてある
+// 数値の根拠は、月・火星・海の見どころは docs/03_surface-objects.md に、街は docs/04_earth-data.md に、
+// 気温と大気は docs/05_atmosphere.md に、確認の度合いとともにまとめてある
 
 export interface Card {
   readonly figures: readonly (readonly [name: string, value: string])[];
+  readonly chart?: Profile;
   readonly text: string;
   readonly note?: string; // この画面での見せ方が、実際と違うところ
   readonly sources: readonly (readonly [name: string, url: string])[];
@@ -14,6 +20,7 @@ export const CARDS: Readonly<Record<string, Card | undefined>> = {
       ['直径', '12,756 km'],
       ['太陽から', '約1億5,000万 km'],
       ['海の広さ', '表面の約71%'],
+      ['大気', '窒素78%、酸素21%'],
     ],
     text: '水が液体のままでいられる気温に恵まれ、生き物にあふれた惑星です。海の深さは平均約3.6 kmで、火山のほとんどは海の底に隠れています。',
     sources: [['NASA', 'https://science.nasa.gov/earth/facts/']],
@@ -23,8 +30,9 @@ export const CARDS: Readonly<Record<string, Card | undefined>> = {
       ['直径', '3,475 km'],
       ['地球から', '平均38万4,400 km'],
       ['重力', '地球の約6分の1'],
+      ['大気', 'ほとんどない'],
     ],
-    text: '地球との間には、地球が30個並びます。暗く見える「海」は、大昔の溶岩が固まった平原です。日なたは約127℃まで熱くなり、日の当たらない所は約−173℃まで冷えます。',
+    text: '地球との間には、地球が30個並びます。暗く見える「海」は、大昔の溶岩が固まった平原です。昼と夜の温度の差は、約300℃にもなります。',
     note: 'この画面では、実際の約8分の1の近さに置いています。',
     sources: [['NASA', 'https://science.nasa.gov/moon/facts/']],
   },
@@ -33,6 +41,8 @@ export const CARDS: Readonly<Record<string, Card | undefined>> = {
       ['直径', '約6,780 km'],
       ['太陽から', '約2億2,800万 km'],
       ['1日の長さ', '24.6時間'],
+      ['大気', '二酸化炭素95%'],
+      ['地面の気圧', '地球の約160分の1'],
     ],
     text: '赤いのは、土に含まれる鉄がさびているためです。太陽系で最も大きい峡谷、マリネリス峡谷があります。長さは約3,870 km、最も深い所は約9.3 kmです。',
     note: 'この画面では、実際よりずっと地球の近くに置いています。',
@@ -121,10 +131,11 @@ export const CARDS: Readonly<Record<string, Card | undefined>> = {
       ['23区の広さ', '627.5 km²'],
       ['23区の人口', '約998万人'],
       ['満潮の海より低い土地', '23区の約2割'],
+      ['9月の気温', '平均23.3℃、最高27.5℃'],
     ],
     text: '西側は標高8〜50 mほどの台地、東側は8 m以下の低い土地です。海に近い「ゼロメートル地帯」には約150万人が暮らし、堤防と水門で水を防いでいます。',
     note: '建物の形と位置は地図のとおりです。高さや外壁には推定が混じり、遠くの郊外は架空です。',
-    sources: [['東京都の統計', 'https://www.toukei.metro.tokyo.lg.jp/kurasi/2026/ku26-23.htm'], ['東京都港湾局', 'https://www.kouwan.metro.tokyo.lg.jp/inquiry/madoguchi/kensetsu-jimusyo/umetatekankyo']],
+    sources: [['東京都の統計', 'https://www.toukei.metro.tokyo.lg.jp/kurasi/2026/ku26-23.htm'], ['東京都港湾局', 'https://www.kouwan.metro.tokyo.lg.jp/inquiry/madoguchi/kensetsu-jimusyo/umetatekankyo'], ['気象庁', 'https://www.data.jma.go.jp/stats/etrn/view/nml_sfc_ym.php?prec_no=44&block_no=47662']],
   },
   東京タワー: {
     figures: [
@@ -187,10 +198,11 @@ export const CARDS: Readonly<Record<string, Card | undefined>> = {
       ['陸地の広さ', '約778 km²'],
       ['人口', '約880万人'],
       ['マンハッタンの人口', '約169万人'],
+      ['9月の気温', '平均20.7℃、最高24.6℃'],
     ],
     text: 'マンハッタンの碁盤の目の道は、1811年の計画から生まれました。155本の通りと12本の大通りを引き、通りと通りの間は、どこも約61 mにそろえています。',
     note: '建物の形と位置は地図のとおりです。外壁には推定が混じり、遠くの郊外は架空です。',
-    sources: [['米国国勢調査局', 'https://www.census.gov/quickfacts/newyorkcitynewyork'], ['ニューヨーク市博物館', 'https://thegreatestgrid.mcny.org/greatest-grid/making-the-plan']],
+    sources: [['米国国勢調査局', 'https://www.census.gov/quickfacts/newyorkcitynewyork'], ['ニューヨーク市博物館', 'https://thegreatestgrid.mcny.org/greatest-grid/making-the-plan'], ['米国国立気象局', 'https://www.weather.gov/media/okx/Climate/CentralPark/nycnormals.pdf']],
   },
   自由の女神: {
     figures: [
@@ -253,10 +265,11 @@ export const CARDS: Readonly<Record<string, Card | undefined>> = {
       ['広さ', '105.4 km²'],
       ['人口', '約210万人'],
       ['建てられる高さ', '最大37 m'],
+      ['9月の気温', '平均17.2℃、最高21.5℃'],
     ],
     text: '屋根の高さがそろって見えるのは、道の幅に合わせて建物の高さを決めてきたためです。19世紀には、知事のオスマンが古い街を切り開き、まっすぐな大通りを何本も通しました。',
     note: '建物の形と位置は地図のとおりです。高さや外壁には推定が混じり、遠くの郊外は架空です。',
-    sources: [['フランス国立統計経済研究所', 'https://www.insee.fr/fr/statistiques/1405599?geo=COM-75056'], ['パリ市', 'https://www.paris.fr/pages/haussmann-l-homme-qui-a-transforme-paris-23091']],
+    sources: [['フランス国立統計経済研究所', 'https://www.insee.fr/fr/statistiques/1405599?geo=COM-75056'], ['パリ市', 'https://www.paris.fr/pages/haussmann-l-homme-qui-a-transforme-paris-23091'], ['フランス気象局', 'https://donneespubliques.meteofrance.fr/FichesClim/FICHECLIM_75114001.pdf']],
   },
   エッフェル塔: {
     figures: [
@@ -311,5 +324,74 @@ export const CARDS: Readonly<Record<string, Card | undefined>> = {
     ],
     text: '傷ついた兵士や年老いた兵士のために、ルイ14世が建てました。金色のドームは、エッフェル塔ができるまでパリで最も高い建物でした。ドームの下に、ナポレオンの墓があります。',
     sources: [['軍事博物館', 'https://www.musee-armee.fr/fileadmin/user_upload/Ressources_pedagogiques/2025/DossierPedagogique_Hotel_des_invalides_BATVF.pdf']],
+  },
+};
+
+const AIR_CHART = { title: '高さごとの気温', measure: '高さ', unit: 'km', down: false, ticks: [0, 40, 80, 120], heat: [-150, -100, -50, 0, 50, 100] };
+const EARTH_LINE = { name: '地球', points: EARTH_AIR };
+const MARS_LINE = { name: '火星', points: MARS_AIR };
+
+// 大気の解説(FR-34)。計器を押すと、今いる所のものを開く
+export const AIR_CARDS: Readonly<Record<Zone, Card & { readonly title: string }>> = {
+  earth: {
+    title: '地球の大気',
+    figures: [
+      ['海面での気圧', '約1,013 hPa'],
+      ['1 km昇るごとに', '約6.5℃下がる'],
+    ],
+    chart: {
+      ...AIR_CHART,
+      lines: [EARTH_LINE, MARS_LINE],
+      layers: [['熱圏', 104], ['中間圏', 68], ['成層圏', 32], ['対流圏', 6]],
+    },
+    text: '空気の重さの約8割は、高さ約11 kmまでの対流圏にあります。その上の成層圏では、オゾンが太陽の紫外線を吸って暖まるので、昇るほど気温が上がります。火星には、この暖かい層がありません。二酸化炭素は増え続けていて、2026年9月の世界の平均は425 ppmでした。',
+    note: '計器の値は、9月の平年値と高さから計算したもので、今日の天気ではありません。',
+    sources: [['米国海洋大気庁', 'https://www.noaa.gov/jetstream/atmosphere'], ['二酸化炭素の観測', 'https://gml.noaa.gov/ccgg/trends/global.html'], ['標準大気', 'https://ntrs.nasa.gov/citations/19770009539']],
+  },
+  sea: {
+    title: '海の水温と水圧',
+    figures: [
+      ['水圧', '10 mごとに約1気圧増える'],
+      ['9月の海面', '約28℃'],
+      ['深さ1,000 m', '約4℃'],
+    ],
+    chart: { title: '深さごとの水温', measure: '深さ', unit: 'm', down: true, ticks: [0, 200, 400, 600, 800, 1000], heat: [0, 10, 20, 30], lines: [{ name: '水温', points: SEA_WATER }] },
+    text: '太陽の光で暖まるのは海面の近くだけで、潜るほど冷たくなります。水は空気の約800倍も重いので、圧力もすぐに増えます。熱水噴出孔の根元の、深さ約750 mでは、1 cm四方に約77 kgの重さがかかります。',
+    note: '計器の水温は、小笠原の近くで測られた値をつないだものです。',
+    sources: [['東京都の海洋観測', 'https://www.ifarc.metro.tokyo.lg.jp/survey/uploads/1830daf7dd93409c9cb10034ac2aea43.pdf'], ['北海道大学の観測', 'https://eprints.lib.hokudai.ac.jp/repo/huscap/all/64982/Data.Rec.Oceanogr.Obs.Expl.Fish.58.61.pdf']],
+  },
+  moon: {
+    title: '月の大気',
+    figures: [
+      ['気圧', '地球の約300兆分の1'],
+      ['赤道の正午の地面', '114〜124℃'],
+      ['夜明け前の地面', '約−178℃'],
+    ],
+    text: '熱を運ぶ空気がないので、日なたと日かげの温度は大きく違います。2023年に南緯69度で測ったときは、日なたの斜面が82℃、1 m離れた平らな所が59℃でした。ヘリウムやネオン、アルゴンなどがごくわずかにあり、2024年の太陽嵐では、昼の側の気体が10倍以上に増えました。',
+    note: '計器の値は、日の当たり方から計算した、真下の地面の温度です。',
+    sources: [['NASA', 'https://nssdc.gsfc.nasa.gov/planetary/factsheet/moonfact.html'], ['月面の温度の地図', 'https://diviner.ucla.edu/single-post/2018/04/20/new-diviner-level-4-data-products'], ['インド宇宙研究機関', 'https://www.isro.gov.in/India_Bags_Credit_First-Ever_In-Situ_Measurement.html']],
+  },
+  mars: {
+    title: '火星の大気',
+    figures: [
+      ['平均の気圧', '約6.4 hPa'],
+      ['1日の気温', '−83〜−23℃'],
+      ['音の速さ', '1秒に約240 m'],
+    ],
+    chart: { ...AIR_CHART, lines: [MARS_LINE, EARTH_LINE] },
+    text: '空気が薄くて熱をためられないので、昼と夜の差が大きくなります。探査車のいるジェゼロ・クレーターでは、正午の地面が5℃まで暖まりますが、空気は−23℃までしか上がりません。冬には二酸化炭素が極で凍って地面に積もり、気圧が季節で大きく変わります。2025年には、塵旋風などで起きる小さな放電も見つかりました。',
+    note: '計器の値は、1976年にバイキング1号が降りながら測った値を、谷底の深さまで延ばしたものです。',
+    sources: [['NASA', 'https://nssdc.gsfc.nasa.gov/planetary/factsheet/marsfact.html'], ['バイキング1号の観測', 'https://pds-atmospheres.nmsu.edu/data_and_services/atmospheres_data/MARS/viking/logs/Seiff%20JGR%201977.pdf'], ['探査車の気温の記録', 'https://science.nasa.gov/blog/daily-records-of-atmospheric-temperature-with-perseverance/'], ['放電の発見', 'https://www.jpl.nasa.gov/news/nasa-rover-detects-electric-sparks-in-mars-dust-devils-storms/']],
+  },
+  space: {
+    title: '宇宙空間',
+    figures: [
+      ['地球の近くの日なた', '約121℃'],
+      ['火星の近くの日なた', '約46℃'],
+      ['日かげ', '約−157℃'],
+    ],
+    text: '空気がないので、気温は測れません。計器は、船体の表面の温度を示します。国際宇宙ステーションの外側も、日なたで約121℃、日かげで約−157℃になります。約90分で地球を1周するたびに、その両方を通ります。空気は急には途切れず、地球の高さ400 kmのあたりにも、ごくわずかに残っています。',
+    note: '火星の近くの値は、太陽からの距離をもとにした計算です。',
+    sources: [['欧州宇宙機関', 'https://www.esa.int/media/bathed-in-sunlight']],
   },
 };

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Outside } from '../atmosphere';
 
 export interface Pose {
   pos: THREE.Vector3;
@@ -68,4 +69,5 @@ export interface Surface {
   // touring: ツアーで飛んでいる間は true
   follow(camera: THREE.PerspectiveCamera, touring: boolean, detail: Detail): void;
   hear(pos: THREE.Vector3): Nearby;
+  sense(pos: THREE.Vector3): Outside; // 機体の外の温度と圧力
 }

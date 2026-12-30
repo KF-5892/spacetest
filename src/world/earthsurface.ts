@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { earthAir, seaWater } from '../atmosphere';
 import { CARPET_GLSL, colonyRise, CORAL_GLSL, createCorals } from './corals';
 import { createDrift } from './drift';
 import { Heightfield } from './heightfield';
@@ -21,6 +22,8 @@ import { createVents } from './vents';
 //  - 高さ0の水面をはさんで、上は空、下は水深820mの海底まで続く。機体は水面を通り抜けてもぐれる
 //  - 地形は月と同じ端のない周期地形。遠くは霞に、水の中は水の色に溶かして果てを隠す
 // ============================================================
+
+const CLIMATE = { celsius: 27.7, hpa: 1011.5, when: '9月の昼' }; // 小笠原・父島の、9月の平年値
 
 const LEVELS = 5;
 const HALF = 96; // 1段あたりの半径(セル数)
@@ -304,5 +307,6 @@ export function createEarthSurface(shared: SharedUniforms): Surface {
         crater: loudness(from(ISLAND, 120), 200, 1800),
       };
     },
+    sense: ({ y }) => (y < 0 ? seaWater(CLIMATE, -y) : earthAir(CLIMATE, y)),
   };
 }

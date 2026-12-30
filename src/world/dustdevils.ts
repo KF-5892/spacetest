@@ -14,6 +14,7 @@ const ROWS = 3;          // 峡谷と峡谷の間の平原を、近い順に何�
 const PER_ROW = 6;       // 1本の平原にいる数
 const PERIOD = 6400;     // 同じ旋風が次に現れるまでの距離(霞の向こうなので、入れ替わりは見えない)
 const FAR = 3000;
+const CORE_DIP = 0.05;   // 渦の芯で下がる気圧(hPa)。塵を巻き上げる渦の実測は、0.026〜0.077
 
 interface Devil {
   x: number; offset: number; speed: number; drift: number;
@@ -68,7 +69,9 @@ float widthAt(float h) {
 export interface DustDevils {
   group: THREE.Group;
   follow(camera: THREE.Vector3): void;
-  roar(): number; // follow() に渡した位置で聞こえる、風の音の強さ(0..1)
+  // どちらも、follow() に渡した位置での値
+  roar(): number; // 聞こえる風の音の強さ(0..1)
+  dip(): number;  // 渦に引かれて下がっている気圧(hPa)
 }
 
 export function createDustDevils(mars: MarsGround): DustDevils {
@@ -211,14 +214,16 @@ export function createDustDevils(mars: MarsGround): DustDevils {
 
   const rows = new Map<number, Devil[]>();
   let roar = 0;
+  let dip = 0;
   return {
     group,
     roar: () => roar,
+    dip: () => dip,
     follow(camera) {
       const now = time.value;
       const nearest = Math.floor(camera.z / canyonSpacing);
       let n = 0;
-      roar = 0;
+      roar = dip = 0;
       for (let row = nearest - 1; row <= nearest + 1; row++) {
         let devils = rows.get(row);
         if (!devils) rows.set(row, (devils = devilsOf(row, canyonSpacing)));
@@ -250,6 +255,7 @@ export function createDustDevils(mars: MarsGround): DustDevils {
             Math.max(0, up - tall),
           ) / wide;
           roar = Math.max(roar, strength * (off < 0.72 ? 0.25 + 0.75 * (off / 0.72) ** 2 : loudness(off, 0.72, 6)));
+          dip = Math.max(dip, (strength * CORE_DIP) / (1 + (off / 0.72) ** 2));
           // 中に入ったときは、筒の内側の面から描く
           const inside = distance < d.radius * 2.7 && uniforms.uBase.value.y < 1 && uniforms.uBase.value.y > -d.height;
           const mat = column.material;

@@ -116,7 +116,7 @@ html, body {
   gap: 4px;
   padding: 4px 10px;
 }
-.cluster.wide { flex: 2.2; }
+.cluster.wide { flex: 2.8; min-width: 0; }
 
 .gauge-label {
   font-size: 10px;
@@ -140,6 +140,127 @@ html, body {
   text-shadow: 0 0 14px rgba(180, 130, 255, 0.6);
 }
 
+/* 気温計と気圧計(FR-34)。PCでは #air を無いものとして扱い、航路の左右に分けて置く */
+#air { display: contents; }
+#thermometer { order: 1; }
+.cluster.wide { order: 2; }
+#barometer { order: 3; }
+#warp { order: 4; }
+.gauge {
+  flex: 1.2;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+  white-space: nowrap;
+  background: none;
+  border: none;
+  border-radius: 10px;
+}
+body.free-mode .gauge { pointer-events: auto; cursor: pointer; }
+@media (hover: hover) { body.free-mode .gauge:hover { background: rgba(127, 212, 255, 0.08); } }
+.cluster#thermometer { flex-direction: row; gap: 18px; }
+.gauge-face { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.gauge .readout { font-size: clamp(20px, min(3.2vh, 2.5vw), 30px); }
+.gauge b { font-weight: inherit; }
+.gauge small { margin-left: 4px; font-size: 12px; font-weight: 400; color: var(--dim); text-shadow: none; }
+/* ガラスの管。左の目盛りは、下から −100、0、100℃ */
+.tube {
+  position: relative;
+  flex: none;
+  width: 9px;
+  height: min(64px, 7.4vh);
+  min-height: 50px;
+  margin-bottom: 9px;
+  background: #0a1326;
+  border: solid rgba(127, 212, 255, 0.5);
+  border-width: 1px 1px 0;
+  border-radius: 5px 5px 0 0;
+}
+.tube i {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  left: 2px;
+  height: var(--at);
+  background: #ff8a5c;
+}
+.tube::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 13px;
+  bottom: 0;
+  width: 8px;
+  background:
+    linear-gradient(var(--dimmer) 0 0) 100% 14.3% / 5px 1px no-repeat,
+    linear-gradient(var(--cyan) 0 0) 100% 42.9% / 8px 1px no-repeat,
+    linear-gradient(var(--dimmer) 0 0) 100% 71.4% / 5px 1px no-repeat;
+}
+.tube::after {
+  content: "";
+  position: absolute;
+  bottom: -11px;
+  left: 50%;
+  width: 15px;
+  height: 15px;
+  margin-left: -7.5px;
+  background: #ff8a5c;
+  border: 1px solid rgba(127, 212, 255, 0.5);
+  border-radius: 50%;
+}
+/* 桁数で割り振った目盛り。名前の位置は ui/gauges.ts の level() に合わせる */
+.scale { position: relative; width: min(100%, 170px); height: 19px; font-size: 9px; color: var(--dim); }
+.scale::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 0;
+  left: 0;
+  height: 4px;
+  background: linear-gradient(90deg, #14203a, #2e79c9);
+  border-radius: 2px;
+}
+.scale i {
+  position: absolute;
+  top: -1px;
+  left: var(--at);
+  width: 3px;
+  height: 10px;
+  margin-left: -1.5px;
+  background: #e6f2ff;
+  border-radius: 2px;
+  box-shadow: 0 0 6px rgba(127, 212, 255, 0.9);
+}
+.scale em { position: absolute; bottom: 0; line-height: 1; font-style: normal; transform: translateX(-50%); }
+.scale em:nth-of-type(1) { left: 30%; }
+.scale em:nth-of-type(2) { left: 64.6%; }
+.scale em:nth-of-type(3) { right: 0; transform: none; }
+
+/* 空気の成分。計器盤と、大気の解説に出す */
+.gas-bar { display: flex; gap: 2px; border-radius: 4px; overflow: hidden; }
+.gas-bar i { min-width: 2px; }
+.gas { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gas::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  background: var(--gas);
+  border-radius: 2px;
+}
+#gases {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 10px;
+  width: min(100%, 400px);
+  font-size: min(11px, 1.4vw);
+  color: var(--dim);
+}
+#gases .gas-bar { flex: 0 0 100%; height: 5px; }
+body:not(.free-mode) #gases .gas-bar { display: none; } /* 同じ所に、ツアーの進み具合が出る */
+
 #route {
   display: flex;
   align-items: center;
@@ -156,7 +277,7 @@ html, body {
 }
 
 #progress {
-  width: min(46vw, 520px);
+  width: min(100%, 520px);
   height: 4px;
   background: #14203a;
   border-radius: 2px;
@@ -697,7 +818,7 @@ body.free-mode #free-info { display: flex; }
   display: none;
   width: 320px;
   max-height: calc(100vh - var(--arch) - var(--console) - 64px);
-  padding: 14px 18px 12px;
+  padding: 0 18px 12px;
   overflow-y: auto;
   touch-action: pan-y;
   font-size: 13px;
@@ -710,6 +831,7 @@ body.free-mode #free-info { display: flex; }
 body.free-mode.card-open #card { display: block; }
 #card h2 {
   margin: 0 28px 8px 0;
+  padding-top: 14px;
   font-size: 17px;
   letter-spacing: 0.1em;
   line-height: 1.5;
@@ -724,22 +846,49 @@ body.free-mode.card-open #card { display: block; }
 #card dl div { display: flex; justify-content: space-between; gap: 12px; }
 #card dt { color: var(--dim); }
 #card dd { margin: 0; color: var(--cyan); font-variant-numeric: tabular-nums; }
+/* 大気の成分と、高さごとの気温のグラフ */
+.card-gases { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; margin-bottom: 8px; }
+.card-gases .gas-bar { grid-column: 1 / -1; height: 8px; margin-bottom: 4px; }
+.card-chart { margin: 0 0 8px; }
+.card-gases:empty, .card-chart:empty { display: none; }
+.card-chart figcaption { display: flex; justify-content: space-between; font-size: 12px; color: #a9bddd; font-variant-numeric: tabular-nums; }
+.card-chart svg { display: block; width: 100%; cursor: crosshair; }
+.card-chart line { stroke: rgba(127, 212, 255, 0.16); }
+.card-chart text { font-size: 10px; fill: #a9bddd; }
+.card-chart text.main { fill: #e6f2ff; font-weight: 700; }
+.card-chart polyline { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.card-chart polyline.main { stroke: var(--cyan); }
+.card-chart polyline.other { stroke: var(--dimmer); }
+.card-chart span.here::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  background: #ffd27f;
+  border-radius: 50%;
+}
+.card-chart circle.here { fill: #ffd27f; stroke: #040a16; stroke-width: 2; }
+.card-chart .cross { stroke: #cfe2ff; visibility: hidden; }
+.card-chart .pointed .cross { visibility: visible; }
 #card p { margin: 0; }
 #card p.card-note { margin-top: 6px; font-size: 12px; color: #a9bddd; }
 #card p:empty { display: none; }
 #card p.card-sources { margin-top: 6px; font-size: 11px; color: var(--dim); }
 #card a { color: inherit; }
+/* 長い解説を送っても、右上に残す。負の余白は、ほかの中身を押しのけないようにするため */
 #card-close {
-  position: absolute;
+  position: sticky;
   top: 8px;
-  right: 8px;
+  float: right;
   width: 30px;
   height: 30px;
+  margin: 8px -10px -38px 0;
   padding: 0;
   font-size: 20px;
   line-height: 1;
   color: #cfe7ff;
-  background: none;
+  background: radial-gradient(circle, rgba(4, 10, 22, 0.9) 14px, transparent 15px);
   border: none;
   border-radius: 8px;
   cursor: pointer;
@@ -872,6 +1021,7 @@ body.touch #hint {
   max-width: calc(100vw - 24px);
 }
 .fi-touch {
+  word-break: keep-all; /* 画面が狭いときは、項目の間で行を変える */
   font-size: 12px;
   line-height: 1.7;
   letter-spacing: 0.04em;
@@ -911,7 +1061,7 @@ body.touch #card {
   top: calc(var(--arch) + 60px);
   max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 86px);
 }
-body.touch #card-close { top: 2px; right: 2px; width: 44px; height: 44px; }
+body.touch #card-close { top: 2px; width: 44px; height: 44px; margin: 2px -16px -46px 0; }
 
 /* 指は画面の端のすぐ内側では使えない(前のページへ戻る操作などに取られる) */
 body.touch.free-mode #stick {
@@ -991,7 +1141,7 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
 @media (orientation: portrait) and (min-width: 641px) {
   body.touch #card {
     top: calc(var(--arch) + 224px);
-    max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 250px);
+    max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 310px);
   }
 }
 /* 背の低い画面では、降りる場所を選ぶ間は操作の案内を出さない */
@@ -1019,8 +1169,18 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   .gauge-sub { font-size: 10px; letter-spacing: 0.06em; }
   #route { gap: 6px; font-size: 12px; letter-spacing: 0.04em; }
   #route .leg { width: 16px; }
-  #progress { width: 100%; }
   #warp-gauge { width: 100%; min-width: 0; max-width: 90px; }
+
+  /* 右端に気温と気圧を並べる。ツアーのワープの間だけ、ワープの計器に替える */
+  .tube, .scale, #gases, .gauge .gauge-sub { display: none; }
+  #air { order: 3; flex: 1.2; display: flex; flex-direction: column; justify-content: center; }
+  .cluster.gauge, .gauge-face { flex: 0 1 28px; flex-direction: row; justify-content: space-between; gap: 5px; }
+  .gauge-face { flex: 1; }
+  .gauge .gauge-label { display: block; font-size: 10px; letter-spacing: 0; color: var(--dim); }
+  .gauge .readout { font-size: 15px; }
+  .gauge small { margin-left: 2px; font-size: 10px; }
+  body:not(.warping) #warp, body.free-mode #warp { display: none; }
+  body.warping:not(.free-mode) #air { display: none; }
 
   #phase-label { display: none; } /* 計器盤にも同じ表示がある */
   #free-target-name { font-size: 14px; letter-spacing: 0.06em; }
@@ -1044,10 +1204,11 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
     bottom: calc(var(--console) + 14px);
     width: auto;
     max-height: calc(100dvh - var(--arch) - var(--console) - 72px);
-    padding: 8px 14px 10px;
+    padding: 0 14px 10px;
     line-height: 1.65;
   }
-  #card h2 { margin-bottom: 5px; font-size: 16px; }
+  #card h2 { margin-bottom: 5px; padding-top: 8px; font-size: 16px; }
+  body.touch #card-close { margin-right: -12px; }
 
   .panel {
     max-width: calc(100vw - 20px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
@@ -1076,12 +1237,18 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
     max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 86px);
   }
 }
+/* とくに小さなスマホでは、行き先とボタンが操縦装置に重ならないよう、装置を小さくする */
+@media (max-height: 480px) and (orientation: portrait) {
+  body.touch { --stick: 108px; --thruster: 50px; }
+}
 /* 横向きでは高さが足りないので、計器盤を1行にする */
-@media (max-height: 480px) {
+@media (max-height: 480px) and (orientation: landscape) {
   :root { --console: calc(46px + env(safe-area-inset-bottom, 0px) * 0.6); }
   body.touch { --stick: 116px; --thruster: 54px; }
   .cluster:not(.wide) { flex-direction: row; gap: 8px; }
   .gauge-label { display: none; }
+  #air { flex-direction: row; }
+  .cluster.gauge { flex: 0 1 auto; }
   body.touch #card {
     left: calc(var(--left) + var(--stick) + 24px);
     right: calc(var(--right) + var(--thruster) * 2 + 24px);

@@ -1,7 +1,11 @@
-// 今いる場所の解説カード(FR-22)
+// 今いる場所の解説(FR-22)と、大気の解説(FR-34)のカード
 
-import { CARDS } from '../cards';
+import { GASES } from '../atmosphere';
+import type { Outside, Zone } from '../atmosphere';
+import { AIR_CARDS, CARDS } from '../cards';
 import type { Card } from '../cards';
+import { gasBar, gasName } from './gauges';
+import { ProfileChart } from './profile';
 
 // 空白は数字と単位の間にしかない。そこで行が変わらないようにする
 const joined = (words: string) => words.replaceAll(' ', '\u00a0');
@@ -9,42 +13,74 @@ const joined = (words: string) => words.replaceAll(' ', '\u00a0');
 export class InfoCard {
   private readonly panel = document.getElementById('card')!;
   private readonly button = document.getElementById('card-btn') as HTMLButtonElement;
+  private readonly chart = new ProfileChart(this.panel.querySelector('.card-chart')!);
   private place: string | null = null;
-  private card: Card | undefined;
+  private zone: Zone = 'space';
+  private shown: Card | undefined; // カードに書いてある解説
   // 開くか閉じるかは、次の場所へ行っても引き継ぐ。スマホでは景色が隠れるので、ボタンを押すまで開かない
   private wanted = window.matchMedia('(min-width: 641px) and (min-height: 481px)').matches;
+  private airing = false; // 大気の解説を開いているか。開いている間は、場所の解説に代えて出す
 
   constructor() {
-    for (const button of [this.button, document.getElementById('card-close') as HTMLButtonElement]) {
-      button.addEventListener('click', () => { button.blur(); this.toggle(); });
-    }
+    this.button.addEventListener('click', () => { this.button.blur(); this.toggle(); });
+    document.getElementById('card-close')!.addEventListener('click', () => {
+      if (this.airing) this.airing = false;
+      else this.wanted = false;
+      this.refresh();
+    });
   }
 
   // 今いる場所を伝える。近くに何もなければ null。新しい場所に来たときだけ true を返す
   show(place: string | null): boolean {
     if (place === this.place) return false;
     this.place = place;
-    this.card = place === null ? undefined : CARDS[place];
-    if (place !== null && this.card) this.fill(place, this.card);
     this.refresh();
     return this.card !== undefined;
   }
 
+  // 機体の外の様子を伝える。height は高さ(km)で、水の中では深さ(m)
+  feel({ zone, celsius }: Outside, height: number): void {
+    if (zone !== this.zone) {
+      this.zone = zone;
+      this.refresh();
+    }
+    if (this.airing) this.chart.mark(height, celsius);
+  }
+
+  // 場所の解説を開け閉めする
   toggle(): void {
     if (!this.card) return;
-    this.wanted = !this.wanted;
+    this.wanted = this.airing || !this.wanted;
+    this.airing = false;
     this.refresh();
   }
 
-  private refresh(): void {
-    this.button.classList.toggle('hidden', !this.card);
-    this.button.setAttribute('aria-expanded', String(this.wanted));
-    document.body.classList.toggle('card-open', this.card !== undefined && this.wanted);
+  // 大気の解説を開け閉めする
+  toggleAir(open = !this.airing): void {
+    this.airing = open;
+    this.refresh();
   }
 
-  private fill(place: string, card: Card): void {
-    const [title, figures, text, note, sources] = this.panel.querySelectorAll<HTMLElement>('h2, dl, .card-text, .card-note, .card-sources');
-    title.textContent = place;
+  private get card(): Card | undefined {
+    return this.place === null ? undefined : CARDS[this.place];
+  }
+
+  private refresh(): void {
+    const { card, airing } = this;
+    const open = airing ? AIR_CARDS[this.zone] : this.wanted ? card : undefined;
+    this.button.classList.toggle('hidden', !card);
+    this.button.setAttribute('aria-expanded', String(open !== undefined && !airing));
+    document.body.classList.toggle('card-open', open !== undefined);
+    if (!open || open === this.shown) return;
+    this.shown = open;
+    this.fill(airing ? AIR_CARDS[this.zone].title : this.place!, open, airing ? GASES[this.zone] : undefined);
+  }
+
+  private fill(name: string, card: Card, gases: (typeof GASES)[Zone]): void {
+    const [title, air, figures, text, note, sources] =
+      this.panel.querySelectorAll<HTMLElement>('h2, .card-gases, dl, .card-text, .card-note, .card-sources');
+    title.textContent = name;
+    air.replaceChildren(...(gases ? [gasBar(gases), ...gases.map((gas) => gasName(gas, 2))] : []));
     figures.replaceChildren(...card.figures.map((pair) => {
       const row = document.createElement('div');
       row.append(...pair.map((words, i) => {
@@ -54,11 +90,12 @@ export class InfoCard {
       }));
       return row;
     }));
+    this.chart.draw(card.chart);
     text.textContent = joined(card.text);
     note.textContent = joined(card.note ?? '');
-    sources.replaceChildren('出典: ', ...card.sources.flatMap(([name, url], i) => {
+    sources.replaceChildren('出典: ', ...card.sources.flatMap(([source, url], i) => {
       const link = document.createElement('a');
-      Object.assign(link, { textContent: name, href: url, target: '_blank', rel: 'noopener' });
+      Object.assign(link, { textContent: source, href: url, target: '_blank', rel: 'noopener' });
       return i === 0 ? [link] : ['、', link];
     }));
     this.panel.scrollTop = 0;
