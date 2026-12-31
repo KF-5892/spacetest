@@ -26,6 +26,12 @@ export interface Readout extends Spot {
   grain?: readonly [photo: number, height: number]; // 使っているデータの細かさ。写真の1画素と、標高の点の間隔(m)
 }
 
+// ある地点の標高
+export interface Sample {
+  height: number; // m
+  grain: number;  // その値のもとになった、標高の点の間隔(m)
+}
+
 // 色で表した値の読み方
 export interface Legend {
   low: number;
@@ -44,6 +50,7 @@ export interface Charted {
   readonly layer: Layer;
   readonly views: readonly (keyof Views)[]; // 使える切り替え
   readonly legend: Legend | null;
+  readonly credit: string; // 写真や標高の出典
   grid?: boolean; // 経緯線を引くか。宇宙から見た惑星では、別に受け取る
   nameOf(layer: Layer): string;
   setLayer(layer: Layer): void;
@@ -52,4 +59,7 @@ export interface Charted {
   find(spot: Spot, eye: THREE.Vector3, out: THREE.Vector3): number;
   hides?(at: THREE.Vector3, eye: THREE.Vector3): boolean; // at が、手前の地形の陰になっているか
   aim(eye: THREE.Vector3, way: THREE.Vector3): Readout | null; // eye から way の向きに見える地点
+  // 標高。grain(m)より細かい起伏は、ならす。標高のデータがなければ null
+  sample(spot: Spot, grain: number): Sample | null;
+  axes(spot: Spot, up: THREE.Vector3, north: THREE.Vector3): void; // その地点での、真上と真北の向き
 }

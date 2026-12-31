@@ -3,6 +3,7 @@ import { ALL, FACTS, LIGHT_AU, distanceText, factText, factsCsv, lightText, sigh
 import { AU_KM, BODIES, PLANETS } from '../sky/bodies';
 import type { BodyKind, PlanetKind } from '../sky/bodies';
 import { FIRST_DATE, LAST_DATE, orbitPath, planetAt } from '../sky/orbits';
+import { saveCsv } from './save';
 
 // ============================================================
 // 太陽系の地図(FR-71)。その日の惑星の並びを北から見下ろし、行き先を選ぶ。惑星を比べる表(FR-73)も、ここで見る
@@ -55,14 +56,6 @@ function draw(tag: string, set: Record<string, string | number>, into: Element):
   return node;
 }
 
-function save(name: string, text: string): void {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
-  link.download = name;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-}
-
 export class Chart {
   private readonly panel = document.getElementById('chart')!;
   private readonly map = document.getElementById('chart-map') as unknown as SVGSVGElement;
@@ -87,8 +80,8 @@ export class Chart {
     const press = (id: string, run: () => void) => document.getElementById(id)!.addEventListener('click', run);
     press('chart-close', () => this.show(false));
     press('chart-today', () => { this.clock.set(Date.now()); this.play(0); });
-    press('chart-sights-csv', () => save(`cosmoliner-planets-${this.stamp}.csv`, sightsCsv(this.clock.date)));
-    press('chart-facts-csv', () => save('cosmoliner-facts.csv', factsCsv()));
+    press('chart-sights-csv', () => saveCsv(`cosmoliner-planets-${this.stamp}.csv`, sightsCsv(this.clock.date)));
+    press('chart-facts-csv', () => saveCsv('cosmoliner-facts.csv', factsCsv()));
     this.go.addEventListener('click', () => { this.show(false); this.cb.onVisit(this.chosen); });
     this.day.min = new Date(FIRST_DATE).toISOString().slice(0, 10);
     this.day.max = new Date(LAST_DATE).toISOString().slice(0, 10);

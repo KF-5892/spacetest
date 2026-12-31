@@ -1,21 +1,22 @@
 import type { Named, Place } from '../sky/names';
 import type { Charted, Layer, Legend, Readout, Views } from '../world/charted';
+import { rule } from './picture';
+import { about, length, number, spotText } from './words';
 
 // 惑星と地表の地図の欄(FR-72): 照準の先の読み取り、地図の種類と重ねるものの切り替え、地名の検索、色の凡例
 
 interface Callbacks {
   onLayer(layer: Layer): void;
   onFind(place: Place): void;
+  onRuler(): void; // 2点の間を測る
+  onLink(): void;
+  onPicture(): void;
 }
 
-const minus = (text: string) => text.replace('-', '−');
-const number = (value: number, digits = 0) => minus(value.toLocaleString('ja-JP', { minimumFractionDigits: digits, maximumFractionDigits: digits }));
-const length = (km: number) => (km < 1 ? `${number(1000 * km)} m` : `${number(km)} km`);
-const about = (metres: number) => (metres < 1000 ? `約${number(Math.max(1, metres))} m` : `約${number(metres / 1000, metres < 9950 ? 1 : 0)} km`);
 const AIM = '照準を合わせた所の、緯度と経度を読めます';
 const NAMELESS = '名前の付いていない所';
 
-function title({ place, around, near }: Named): string {
+export function titleOf({ place, around, near }: Named): string {
   const { size } = place;
   const long = size >= 1 ? `${number(size)} km` : size >= 0.01 ? `${Math.round(1000 * size)} m` : '';
   if (around) return `${around.title} (${place.title}${near ? ' 付近' : long && ` ${long}`})`;
@@ -41,6 +42,7 @@ export class MapTools {
   private readonly grain = document.getElementById('grain')!;
   private readonly readout = document.getElementById('readout')!;
   private readonly line: Record<'place' | 'at' | 'ground' | 'scale', HTMLElement>;
+  private readonly north: SVGElement;
   private chart: Charted | null = null;
   private places: readonly Place[] = [];
   private layer: Layer | null = null;
@@ -53,9 +55,14 @@ export class MapTools {
     this.words.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') this.words.blur(); });
     this.words.addEventListener('keyup', (e) => e.stopPropagation());
     this.button.addEventListener('click', () => { this.button.blur(); this.open(true); });
+    for (const [id, run] of [['ruler-btn', cb.onRuler], ['link-btn', cb.onLink], ['picture-btn', cb.onPicture]] as const) {
+      const button = document.getElementById(id)!;
+      button.addEventListener('click', () => { button.blur(); this.open(false); run(); });
+    }
     document.getElementById('map-close')!.addEventListener('click', () => this.open(false));
     const part = (name: string) => this.readout.querySelector<HTMLElement>(`.ro-${name}`)!;
     this.line = { place: part('place'), at: part('at'), ground: part('ground'), scale: part('scale') };
+    this.north = this.readout.querySelector('svg')!;
     this.paint();
   }
 
@@ -64,11 +71,13 @@ export class MapTools {
     document.body.classList.toggle('map-open', on);
   }
 
-  // 近くにいる惑星や、降りている地表の欄を出す。離れているときは null
-  use(chart: Charted | null, places: readonly Place[]): void {
-    this.panel.classList.toggle('hidden', !chart);
-    this.button.classList.toggle('hidden', !chart);
-    if (!chart) this.open(false);
+  // 近くにいる惑星や、降りている地表の欄を出す。離れているときや、緯度と経度のない地表では null。off なら、欄ごと隠す
+  use(chart: Charted | null, places: readonly Place[], off: boolean): void {
+    this.panel.classList.toggle('hidden', off);
+    this.button.classList.toggle('hidden', off);
+    this.panel.classList.toggle('bare', !chart);
+    put(this.button, chart ? '地図' : '記録');
+    if (off || (!chart && this.chart)) this.open(false);
     if (chart) this.explain(chart.legend);
     if (chart && chart === this.chart && chart.layer === this.layer && places === this.places) return;
     if (chart !== this.chart) {
@@ -158,24 +167,24 @@ export class MapTools {
     } else if (!exact) this.words.select();
   }
 
-  // 照準の先の地点。perKm は、そこでの1kmの長さ(px)
-  read(at: Readout | null, named: Named | null, perKm: number): void {
+  // 照準の先の地点。perKm は、そこでの1kmの長さ(px)で、north は、画面での北の向き(真上から右へ回る角度、ラジアン)
+  read(at: Readout | null, named: Named | null, perKm: number, north: number): void {
     this.readout.classList.toggle('off', !at);
     if (!at) return put(this.line.at, AIM);
-    put(this.line.place, named ? title(named) : this.places.length ? NAMELESS : '');
+    put(this.line.place, named ? titleOf(named) : this.places.length ? NAMELESS : '');
     this.line.place.classList.toggle('none', !named);
-    const { lat, lon, height, slope, grain } = at;
+    const { height, slope, grain } = at;
     const landed = this.chart!.unit < 1;
     const digits = landed ? 4 : 1;
     const high = height === null ? '' : `標高 ${landed ? `${number(height)} m` : `${number(height / 1000, 1)} km`}`;
-    const spot = `${lat < 0 ? '南緯' : '北緯'} ${Math.abs(lat).toFixed(digits)}° ${lon < 0 ? '西経' : '東経'} ${Math.abs(lon).toFixed(digits)}°`;
+    const spot = spotText(at, digits);
     put(this.line.at, landed || !high ? spot : `${spot} ${high}`);
     put(this.line.ground, landed ? `${high}${slope === undefined ? '' : ` 傾き ${number(slope)}°`}` : '');
     put(this.grain, grain ? `細かさ: ${this.chart!.nameOf('look')} ${about(grain[0])}、標高 ${about(grain[1])}` : '');
-    const step = 10 ** Math.floor(Math.log10(110 / perKm));
-    const km = [5, 2, 1].map((n) => n * step).find((long) => long * perKm <= 110)!;
-    (this.line.scale.firstElementChild as HTMLElement).style.width = `${(km * perKm).toFixed(0)}px`;
-    put(this.line.scale.lastElementChild!, length(km));
+    const { km, px } = rule(perKm, 110);
+    this.line.scale.querySelector('i')!.style.width = `${px.toFixed(0)}px`;
+    put(this.line.scale.querySelector('b')!, length(km));
+    this.north.style.rotate = `${north.toFixed(2)}rad`;
     const value = this.key?.value(at) ?? null;
     this.now.style.display = value === null ? 'none' : '';
     if (value !== null) this.now.style.left = this.along(value);

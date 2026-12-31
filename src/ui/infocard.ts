@@ -55,6 +55,11 @@ export class InfoCard {
     this.refresh();
   }
 
+  close(): void {
+    this.wanted = this.airing = false;
+    this.refresh();
+  }
+
   // 大気の解説を開け閉めする
   toggleAir(open = !this.airing): void {
     this.airing = open;

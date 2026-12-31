@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import type { Place } from '../sky/names';
 import type { Charted } from '../world/charted';
+import { font } from './section';
 
 // 惑星や地表に重ねる地名(FR-72)。見えている側の、画面でほどよい大きさに見える地形を、重ならないように選ぶ
 
 const REFRESH = 0.25; // 選び直す間隔(秒)
 const LEAST = 26;     // これより小さく見える地形の名前は出さない(px)
 // 地名が重ならないようにする表示
-const PANELS = '#toolbar button, #sound summary, .fi-target, #landings, #map, #map-tools, #readout, .fi-actions button, .fi-keys, .fi-touch, #card, #console, .marker';
+const PANELS = '#toolbar button, #sound summary, .fi-target, #landings, #map, #map-tools, #readout, #ruler, #ruler-layer g, .fi-actions button, .fi-keys, .fi-touch, #card, #console, .marker';
 const SEEN: CheckVisibilityOptions = { opacityProperty: true, visibilityProperty: true };
 
 export class PlaceLabels {
@@ -15,6 +16,7 @@ export class PlaceLabels {
   private readonly pool: HTMLElement[] = [];
   private places: readonly Place[] = [];
   private shown: Place[] = [];
+  private spots: (readonly [place: Place, x: number, y: number])[] = []; // 画面での位置
   private chart: Charted | null = null;
   private wait = 0;
   private readonly at = new THREE.Vector3();
@@ -80,15 +82,34 @@ export class PlaceLabels {
 
   private draw(places: readonly Place[], camera: THREE.PerspectiveCamera, view: THREE.Vector2): void {
     while (this.pool.length < places.length) this.pool.push(this.layer.appendChild(document.createElement('span')));
+    this.spots = [];
     this.pool.forEach((label, i) => {
       const place = places[i];
       label.style.display = place ? '' : 'none';
       if (!place) return;
       this.chart!.find(place, camera.position, this.at);
       const [x, y] = this.project(camera, view);
+      this.spots.push([place, x, y]);
       label.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
       if (label.textContent !== place.title) label.textContent = place.title;
       label.classList.toggle('famous', place.famous);
     });
+  }
+
+  // 保存する画像に、同じ名前を描く
+  paint(c: CanvasRenderingContext2D): void {
+    c.save();
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.lineJoin = 'round';
+    c.lineWidth = 3;
+    c.strokeStyle = 'rgba(0, 0, 0, 0.8)';
+    for (const [{ title, famous }, x, y] of this.spots) {
+      c.font = famous ? font(12, 700) : font(11);
+      c.fillStyle = famous ? '#fff3d6' : '#e9f3ff';
+      c.strokeText(title, x, y);
+      c.fillText(title, x, y);
+    }
+    c.restore();
   }
 }

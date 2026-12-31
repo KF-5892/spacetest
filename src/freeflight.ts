@@ -93,6 +93,11 @@ export class FreeFlight {
     this.vel.set(0, 0, -speed).applyQuaternion(this.quat);
   }
 
+  // way の向きを向く
+  face(way: THREE.Vector3): void {
+    this.aimAt(this.tmp.copy(this.pos).add(way));
+  }
+
   // 現在位置から target を向く yaw/pitch を即時セット
   private aimAt(target: THREE.Vector3): void {
     this.m.lookAt(this.pos, target, UP);

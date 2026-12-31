@@ -859,6 +859,7 @@ body.free-mode #free-info { display: flex; }
 /* ---- 惑星の地図の欄(FR-72): 照準の先の読み取りと、地図の種類や重ねるもの ---- */
 #map { display: contents; }
 #map.hidden, #map .hidden { display: none; }
+#map.bare :is(#readout, #layers, #legend, #grain, #views, #find, #ruler-btn) { display: none; }
 #readout {
   display: flex;
   flex-direction: column;
@@ -876,6 +877,8 @@ body.free-mode #free-info { display: flex; }
 .ro-scale { display: flex; align-items: center; gap: 6px; font-size: 11px; }
 .ro-scale i { height: 5px; border: solid #e6f2ff; border-width: 0 1px 1px; box-shadow: 0 1px 2px #000; }
 .ro-scale b { font-weight: 400; }
+.ro-scale svg { width: 13px; height: 13px; margin-left: 6px; fill: #e6f2ff; filter: drop-shadow(0 0 1px #000); }
+.ro-scale em { margin-left: -3px; font-style: normal; }
 #readout.off :is(.ro-place, .ro-ground, .ro-scale) { display: none; }
 #map-tools { pointer-events: auto; }
 #find input {
@@ -899,6 +902,84 @@ body.free-mode #free-info { display: flex; }
 #legend:has(em) { height: 40px; }
 #legend em { position: absolute; top: 25px; left: -12px; font-style: normal; color: #9fb4d8; }
 #grain { margin: 0; font-size: 11px; line-height: 1.5; color: #9fb4d8; }
+
+/* ---- 2点の間を測る道具(FR-75) ---- */
+#ruler-layer { position: fixed; inset: 0; z-index: 6; width: 100%; height: 100%; pointer-events: none; }
+#ruler-layer path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+#ruler-layer .halo { stroke: rgba(2, 5, 12, 0.75); stroke-width: 5; }
+#ruler-layer .veiled { stroke: rgba(255, 215, 94, 0.5); stroke-width: 1.5; stroke-dasharray: 2 5; } /* 手前の地形に隠れた所 */
+#ruler-layer .seen { stroke: #ffd75e; stroke-width: 2.2; }
+#ruler-layer circle { fill: #ffd75e; stroke: #040a16; stroke-width: 2; }
+#ruler-layer .traced circle { fill: #e6f2ff; }
+#ruler-layer text { font-size: 14px; font-weight: 700; fill: #fff; stroke: #040a16; stroke-width: 4px; stroke-linejoin: round; paint-order: stroke; }
+body.charting #ruler-layer { visibility: hidden; }
+body.choosing #gl:not(:active) { cursor: crosshair; }
+body.choosing .marker { opacity: 0.45; pointer-events: none; } /* 目印の上にも、点を置けるように */
+body.choosing .ret-dot { background: #ffd75e; }
+#ruler { display: none; }
+body.measuring #ruler {
+  display: grid;
+  grid-template: "words acts close" auto "plot plot plot" auto "note note note" auto / 1fr auto auto;
+  gap: 4px 5px;
+  order: 1;
+  width: 100%;
+  max-width: 560px;
+  margin-top: auto;
+  padding: 7px 7px 9px 14px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  color: #cfe2ff;
+  background: rgba(4, 10, 22, 0.82);
+  border: 1px solid rgba(255, 215, 94, 0.45);
+  border-radius: 12px;
+  pointer-events: auto;
+}
+body.measuring .fi-actions { margin-top: 0; }
+body.measuring .fi-keys { display: none; }
+#ruler p { grid-area: words; align-self: center; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; margin: 0; font-size: 13px; line-height: 1.55; }
+#ruler p b { font-size: 16px; color: #fff; }
+#ruler canvas { grid-area: plot; width: 100%; height: clamp(68px, 12vh, 130px); cursor: crosshair; touch-action: none; }
+#ruler small { grid-area: note; font-size: 11px; line-height: 1.55; color: #a9bddd; }
+#ruler:not(.cut) :is(canvas, #ruler-csv, #ruler-fold), #ruler.folded :is(canvas, small), #ruler small:empty { display: none; }
+.ruler-acts { grid-area: acts; display: flex; align-self: start; gap: 5px; }
+#ruler button {
+  min-height: 27px;
+  padding: 0 11px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: #cfe7ff;
+  background: rgba(127, 212, 255, 0.14);
+  border: none;
+  border-radius: 7px;
+  cursor: pointer;
+}
+body.touch #ruler button { min-height: 38px; padding: 0 13px; }
+#ruler #ruler-fold { margin-left: auto; }
+#ruler #ruler-fold[aria-expanded="true"] { color: #03101f; background: #8fd6ff; }
+@media (hover: hover) { #ruler button:hover { background: rgba(127, 212, 255, 0.28); } }
+body.choosing #ruler #ruler-pin { font-weight: 700; color: #1a1204; background: #ffd75e; }
+#ruler #ruler-close { grid-area: close; align-self: start; font-size: 18px; line-height: 1; background: none; }
+
+/* 済んだことの知らせ */
+#toast {
+  position: fixed;
+  top: 34vh;
+  left: 50%;
+  z-index: 9;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 8px 18px;
+  font-size: 13px;
+  color: #eaf4ff;
+  background: rgba(4, 10, 22, 0.88);
+  border: 1px solid rgba(127, 212, 255, 0.45);
+  border-radius: 999px;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 0.25s;
+  pointer-events: none;
+}
+#toast.on { opacity: 1; }
 
 /* 広い画面では、右の端の欄に、いつも出しておく */
 @media (min-width: 901px) and (min-height: 481px) {
@@ -929,7 +1010,15 @@ body.free-mode #free-info { display: flex; }
   #map .choice { flex-wrap: wrap; gap: 5px; padding: 0; background: none; border: none; }
   #map .choice button { padding: 5px 10px; background: rgba(127, 212, 255, 0.1); border-radius: 7px; }
   #map .choice button[aria-pressed="true"] { background: #8fd6ff; }
+  #map.bare { width: auto; }
   #map-close, .fi-actions #map-btn { display: none; }
+}
+@media (min-width: 901px) and (max-width: 1160px) and (min-height: 481px) {
+  body.measuring #ruler { align-self: flex-start; max-width: min(560px, 92vw - 290px); }
+}
+/* 背の低い画面では、照準にかからないよう、ほかのボタンをしまう */
+@media (max-height: 700px) and (min-width: 641px) {
+  body.measuring .fi-actions { display: none; }
 }
 /* 狭い画面では、読み取りだけを行き先の下に出し、道具はボタンで開く */
 @media (max-width: 900px), (max-height: 480px) {
@@ -1123,6 +1212,9 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
   border-radius: 12px;
 }
 body.free-mode.card-open #card { display: block; }
+@media (min-width: 641px) and (max-width: 1260px) and (min-height: 481px) {
+  body.free-mode.measuring :is(#card, #card-btn) { display: none; } /* 測る道具と並ばない幅 */
+}
 #card h2 {
   margin: 0 28px 8px 0;
   padding-top: 14px;
@@ -1450,6 +1542,9 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
     top: calc(var(--arch) + 172px);
     max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 198px);
   }
+  /* 断面図を広げている間は、景色の中の線を隠さないよう、操縦装置の場所に出す */
+  body.touch.free-mode.profiling :is(#stick, #thrusters) { display: none; }
+  body.touch.profiling #free-info { bottom: calc(var(--console) + 12px); }
 }
 /* タブレットでは解説を開いたままにするので、操作の案内より下に置く */
 @media (orientation: portrait) and (min-width: 641px) {
@@ -1523,6 +1618,12 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   }
   #pause-badge { top: 50%; font-size: 14px; letter-spacing: 0.2em; white-space: nowrap; }
 
+  /* 測る間は、道具のほかをしまう */
+  body.measuring:is(.choosing, .profiling) .fi-actions, body.measuring #landings { display: none; }
+  body.measuring .fi-touch { position: absolute; visibility: hidden; }
+  body.measuring #ruler { padding: 4px 4px 8px 12px; }
+  #ruler canvas { height: clamp(64px, 12vh, 92px); }
+
   /* 解説は、開いている間だけ、行き先やボタンのある所に出す */
   body.card-open #free-info { visibility: hidden; }
   #card, body.touch #card {
@@ -1560,6 +1661,14 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   .footnote { margin-top: 4px; letter-spacing: 0.04em; }
 }
 @media (max-width: 640px) and (orientation: portrait) {
+  /* 測る道具は、照準にかからないよう上に出す。断面図を広げている間は下へ移す */
+  body.measuring .fi-target { display: none; }
+  body.measuring #ruler { order: -1; margin-top: 0; }
+  body.measuring .fi-actions { margin-top: auto; }
+  body.measuring #ruler.cut { grid-template: "words close" auto "plot plot" auto "note note" auto "acts acts" auto / 1fr auto; }
+  #ruler.cut small { min-height: 34px; }
+  .ruler-acts { padding-right: 8px; }
+  body.profiling #ruler { order: 1; margin-top: auto; }
   .fi-touch { padding: 4px 12px; font-size: 11px; line-height: 1.55; }
   body.touch #card {
     bottom: calc(var(--console) + var(--stick) + 28px);
@@ -1594,6 +1703,7 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
     left: calc(var(--left) + 12px);
     align-items: flex-start;
   }
+  body.profiling #readout, body.measuring .fi-actions { display: none; }
   #chart .chart-side :is(th, td) { padding: 4px 5px; }
   /* 長い名前は、左右のボタンの間に収める。「全画面」のある端末では、その間の中央へ寄せる */
   .fi-target { max-width: calc(100vw - var(--left) - var(--right) - 317px); }
@@ -1610,4 +1720,12 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   body.map-open #map-tools { gap: 4px; padding-top: 4px; padding-bottom: 6px; }
   #card dl { display: flex; flex-wrap: wrap; gap: 0 18px; }
   #card dl div { gap: 8px; }
+}
+/* 横幅の足りないスマホでは、断面図を広げている間は、操縦装置をしまって横いっぱいに使う */
+@media (max-width: 760px) and (max-height: 480px) and (orientation: landscape) {
+  body.touch.free-mode.profiling :is(#stick, #thrusters) { display: none; }
+  body.touch.profiling #free-info { left: calc(var(--left) + 12px); right: calc(var(--right) + 12px); }
+  body.measuring:not(.choosing) #readout { display: none; }
+  body.measuring #ruler.cut.folded { grid-template: "words close" auto "acts acts" auto / 1fr auto; }
+  #ruler.folded .ruler-acts { padding-right: 8px; }
 }

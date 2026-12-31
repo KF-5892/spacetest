@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { marsAir, mercuryGround, MOON_HPA, moonGround, venusAir, VIKING_FLOOR } from '../../atmosphere';
 import type { Outside } from '../../atmosphere';
-import type { Charted, Layer, Legend, Readout, Spot, Views } from '../charted';
+import type { Charted, Layer, Legend, Readout, Sample, Spot, Views } from '../charted';
 import { createEarth, spinFacing } from '../globe';
 import type { Globe } from '../globe';
 import { HEIGHT_COLORS, heightRamp } from '../mapped';
@@ -157,6 +157,7 @@ export function createSite(renderer: THREE.WebGLRenderer, place: SitePlace, glob
     drawn: (pos, eye, out) => open?.drawn(pos, eye, out) ?? out.copy(pos),
     strayed: (pos) => open?.strayed(pos) ?? false,
     over: ({ x, z }) => plane.degrees(x, z),
+    locate: (spot) => plane.at(spot),
     overlook: (spot, size, from) => open?.overlook(spot, size, from) ?? null,
     wrap: () => {},
     keepOffWalls: () => {},
@@ -391,6 +392,10 @@ class Opened implements Charted {
     return this.layer === 'height' ? this.legends.height[this.shade] ?? null : this.layer === 'slope' ? this.legends.slope : null;
   }
 
+  get credit(): string {
+    return this.look.credit;
+  }
+
   nameOf(layer: Layer): string {
     return layer === 'look' ? this.place.look : layer === 'height' ? '標高' : '傾斜';
   }
@@ -453,6 +458,22 @@ class Opened implements Charted {
         grain: [Math.max(photo, (2000 * info.levels[level].half) / info.levels[level].photo), Math.max(height, relief.levels[level].step)] as const,
       }),
     };
+  }
+
+  axes(spot: Spot, up: THREE.Vector3, north: THREE.Vector3): void {
+    const { x, z } = this.plane.at(spot);
+    const turn = this.plane.north(x, z);
+    up.copy(UP);
+    north.set(Math.sin(turn), 0, -Math.cos(turn));
+  }
+
+  sample(spot: Spot, grain: number): Sample | null {
+    const { relief, plane, place, globe } = this;
+    if (!relief) return null;
+    const { x, z } = plane.at(spot);
+    const level = relief.levelAt(x, z);
+    if (level < 0) return globe.sample(spot);
+    return { height: relief.at(x, z, grain), grain: Math.max(place.source[1], relief.levels[level].step, grain) };
   }
 
   // ---- 飛行 ----

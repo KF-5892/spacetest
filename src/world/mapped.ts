@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { BODIES, KM_PER_UNIT, radiusOf } from '../sky/bodies';
 import type { BodyKind } from '../sky/bodies';
-import type { Charted, Layer, Legend, Readout, Spot, Views } from './charted';
+import { Figure } from '../sky/geodesy';
+import type { Charted, Layer, Legend, Readout, Sample, Spot, Views } from './charted';
 import { createRings } from './rings';
 
 // ============================================================
@@ -22,16 +23,26 @@ interface Spec {
   bright: number;    // 画面での明るさの倍率。惑星ごとに、見やすい明るさにそろえる
   dusty: boolean;    // 塵や大気がなく、縁まで明るく見えるか
   graphic: boolean;  // 緯度を、表面の傾きから測るか
+  credit: string;
 }
 
 const ROCK = { bright: 0.85, graphic: false };
-const GIANT = { layers: ['look', 'deep'] as Layer[], steep: 0, large: [] as Layer[], bright: 1, dusty: false, graphic: true };
+const GIANT = {
+  layers: ['look', 'deep'] as Layer[], steep: 0, large: [] as Layer[], bright: 1, dusty: false, graphic: true,
+  credit: '地図: NASA/ESA/STScI(ハッブル宇宙望遠鏡 OPAL)',
+};
 export const MAPS: Record<BodyKind, Spec> = {
-  mercury: { ...ROCK, layers: ['look', 'strong', 'height'], steep: 0.5, large: ['look', 'strong'], dusty: true },
-  venus: { ...ROCK, layers: ['look', 'radar', 'height'], steep: 0.25, large: ['radar'], bright: 1.05, dusty: false },
-  earth: { ...ROCK, layers: ['look', 'height'], steep: 0, large: [], dusty: false },
-  moon: { ...ROCK, layers: ['look', 'height'], steep: 0.7, large: ['look'], dusty: true },
-  mars: { ...ROCK, layers: ['look', 'height'], steep: 0.4, large: ['look'], bright: 1, dusty: false },
+  mercury: {
+    ...ROCK, layers: ['look', 'strong', 'height'], steep: 0.5, large: ['look', 'strong'], dusty: true,
+    credit: '地図と標高: NASA/ジョンズ・ホプキンズ大学応用物理研究所/ワシントン・カーネギー協会(メッセンジャー)、USGS',
+  },
+  venus: { ...ROCK, layers: ['look', 'radar', 'height'], steep: 0.25, large: ['radar'], bright: 1.05, dusty: false, credit: 'レーダーの地図と標高: NASA/JPL/MIT(マゼラン)、USGS' },
+  earth: { ...ROCK, layers: ['look', 'height'], steep: 0, large: [], dusty: false, credit: '地図: NASA Earth Observatory、NOAA。標高: Terrain Tiles(USGS の SRTM と GMTED2010、NOAA の ETOPO1)' },
+  moon: { ...ROCK, layers: ['look', 'height'], steep: 0.7, large: ['look'], dusty: true, credit: '地図と標高: NASA/GSFC/MIT(クレメンタイン、LRO)、USGS' },
+  mars: {
+    ...ROCK, layers: ['look', 'height'], steep: 0.4, large: ['look'], bright: 1, dusty: false,
+    credit: '地図と標高: NASA/JPL/GSFC/MIT/アリゾナ州立大学(バイキング、マーズ・グローバル・サーベイヤー)、NASA/ESA/STScI、USGS',
+  },
   jupiter: { ...GIANT, large: ['look'] },
   saturn: GIANT,
   uranus: GIANT,
@@ -226,9 +237,8 @@ export class MappedGlobe implements Charted {
   readonly unit = KM_PER_UNIT;
   readonly group = new THREE.Group();
   readonly radius: number;
-  readonly flat: number; // 極半径 ÷ 赤道半径
-  readonly graphic: boolean;
   layer: Layer = 'look';
+  readonly figure: Figure; // 描く形。地球は、雲や夜の光を描く球に合わせる
   private readonly spec: Spec;
   private readonly material: THREE.ShaderMaterial;
   private readonly globe: THREE.Mesh;
@@ -246,8 +256,7 @@ export class MappedGlobe implements Charted {
     this.spec = MAPS[kind];
     const { equator, polar } = BODIES[kind];
     this.radius = radiusOf(kind);
-    this.flat = kind === 'earth' ? 1 : polar / equator;
-    this.graphic = this.spec.graphic;
+    this.figure = new Figure(kind === 'earth' ? 1 : polar / equator, this.spec.graphic);
     this.rings = kind === 'saturn' || kind === 'uranus' || kind === 'neptune' ? createRings(kind, this.spec.bright) : null;
     const blank = textureOf(null, THREE.RGBAFormat);
     this.material = new THREE.ShaderMaterial({
@@ -264,7 +273,7 @@ export class MappedGlobe implements Charted {
     });
     // 形は赤道半径1の回転楕円体。極の方へ縮めると、法線も正しく変わる
     const shape = new THREE.SphereGeometry(1, small ? 96 : 160, small ? 48 : 80);
-    shape.scale(1, this.flat, 1);
+    shape.scale(1, this.figure.flat, 1);
     this.globe = new THREE.Mesh(shape, this.material);
     this.group.add(this.globe);
     if (this.rings) this.group.add(this.rings.group);
@@ -286,6 +295,10 @@ export class MappedGlobe implements Charted {
 
   get legend(): Legend | null {
     return this.layer === 'height' ? HEIGHT_LEGEND : null;
+  }
+
+  get credit(): string {
+    return this.spec.credit;
   }
 
   // 画面いっぱいに広がるときの、中心から外側の端までの長さ。輪のある惑星では輪の端
@@ -382,25 +395,9 @@ export class MappedGlobe implements Charted {
     this.rings?.update(u.uSun.value, u.uEye.value, u.uPlain.value);
   }
 
-  // 緯度と東経(度)の地点の、惑星の中心から見た位置(惑星に固定した座標、赤道半径を1とする)
-  place(lat: number, lon: number, out: THREE.Vector3): THREE.Vector3 {
-    const [p, l] = [THREE.MathUtils.degToRad(lat), THREE.MathUtils.degToRad(lon)];
-    const f = this.flat;
-    let r: number;
-    let y: number;
-    if (this.graphic) {
-      const size = 1 / Math.hypot(Math.cos(p), f * Math.sin(p));
-      [r, y] = [size * Math.cos(p), size * f * f * Math.sin(p)];
-    } else {
-      const size = 1 / Math.hypot(Math.cos(p), Math.sin(p) / f);
-      [r, y] = [size * Math.cos(p), size * Math.sin(p)];
-    }
-    return out.set(r * Math.cos(l), y, -r * Math.sin(l));
-  }
-
-  find({ lat, lon }: Spot, eye: THREE.Vector3, out: THREE.Vector3): number {
+  find(spot: Spot, eye: THREE.Vector3, out: THREE.Vector3): number {
     const { matrixWorld } = this.group;
-    this.up.copy(this.place(lat, lon, out)).transformDirection(matrixWorld);
+    this.up.copy(this.figure.place(spot, out)).transformDirection(matrixWorld);
     out.applyMatrix4(matrixWorld);
     return (this.up.dot(eye) - this.up.dot(out)) / eye.distanceTo(out);
   }
@@ -408,7 +405,7 @@ export class MappedGlobe implements Charted {
   aim(eye: THREE.Vector3, way: THREE.Vector3): Readout | null {
     const from = eye.clone().applyMatrix4(this.turn);
     const dir = way.clone().transformDirection(this.turn);
-    const f = this.flat;
+    const f = this.figure.flat;
     const [o, d] = [from.clone().setY(from.y / f), dir.clone().setY(dir.y / f)];
     const [a, b, c] = [d.dot(d), o.dot(d), o.dot(o) - 1];
     const root = b * b - a * c;
@@ -416,10 +413,19 @@ export class MappedGlobe implements Charted {
     const steps = (-b - Math.sqrt(root)) / a;
     if (steps < 0) return null;
     const at = from.addScaledVector(dir, steps);
-    const tall = this.graphic ? at.y / (f * f) : at.y;
-    const lat = THREE.MathUtils.radToDeg(Math.atan2(tall, Math.hypot(at.x, at.z)));
-    const lon = THREE.MathUtils.radToDeg(Math.atan2(-at.z, at.x));
-    return { lat, lon, height: this.heightAt(lat, lon), at: at.clone().applyMatrix4(this.group.matrixWorld) };
+    const spot = this.figure.spot(at);
+    return { ...spot, height: this.heightAt(spot.lat, spot.lon), at: at.clone().applyMatrix4(this.group.matrixWorld) };
+  }
+
+  axes(spot: Spot, up: THREE.Vector3, north: THREE.Vector3): void {
+    this.figure.axes(spot, up, north);
+    up.applyQuaternion(this.group.quaternion);
+    north.applyQuaternion(this.group.quaternion);
+  }
+
+  sample({ lat, lon }: Spot): Sample | null {
+    const height = this.heightAt(lat, lon);
+    return height === null ? null : { height, grain: (2000 * Math.PI * BODIES[this.kind].equator) / HIGH.wide };
   }
 
   // 基準面からの高さ(m)。升目(赤道で約1/3度ごと)の平均なので、小さな山の頂上は実際より低い

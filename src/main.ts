@@ -9,8 +9,14 @@ import { SoundPanel } from './ui/soundpanel';
 import { InfoCard } from './ui/infocard';
 import { Gauges } from './ui/gauges';
 import { Chart } from './ui/chart';
-import { MapTools } from './ui/maptools';
+import { MapTools, titleOf } from './ui/maptools';
 import { PlaceLabels } from './ui/places';
+import { Ruler, stamp } from './ui/ruler';
+import { compose } from './ui/picture';
+import { save } from './ui/save';
+import { number, spotText } from './ui/words';
+import { decode, encode } from './link';
+import type { Link } from './link';
 import { hull, marsAir, MARS_AU, MARS_EDGE, MARS_FLOOR } from './atmosphere';
 import type { Outside } from './atmosphere';
 import { CARDS } from './cards';
@@ -39,8 +45,9 @@ import type { Body, FlightTelemetry } from './freeflight';
 import { Clock, distanceText, solarDay } from './sky/almanac';
 import { AU_KM, BODIES, KM_PER_UNIT, LIGHT_SPEED } from './sky/bodies';
 import type { BodyKind, PlanetKind } from './sky/bodies';
+import { compass } from './sky/geodesy';
 import { placeAt, placesOf } from './sky/names';
-import type { Place } from './sky/names';
+import type { Named, Place } from './sky/names';
 import {
   EARTH_RADIUS, MARS_RADIUS, MOON_POS, MOON_RADIUS,
   RAIL_A, RAIL_B1, RAIL_B2, RAIL_C_KEYFRAMES,
@@ -73,6 +80,8 @@ const SPIN_TIME = 24;      // 自転を早送りするとき、1日(昼と夜)�
 const WARP_IN = 0.9;       // ワープの始まりと、着く時刻(秒)。着いた先の地図が届くまでは、最大で WARP_WAIT まで待つ
 const WARP_OUT = 3.2;
 const WARP_WAIT = 12;
+const PICTURE = 2400;      // 保存する画像の、長い辺の画素数の目安
+const FARTHEST = 3e5;      // 緯度と経度のない地表で、リンクから開ける範囲(m)
 const SMALL_MAPS = Math.min(window.screen.width, window.screen.height) < 500; // スマホでは、惑星の地図を小さいほうで済ませる
 
 // 外の空気の濃さ。音にだけ使う。同じ物の音が、火星では地球より約20dB(10分の1)小さく聞こえるが、
@@ -87,6 +96,8 @@ const MARKER_ROW = 27;    // 重なった目印を、上へずらす幅(px)
 const MARKER_TRIES = 8;
 const SHELL = 4600;       // 星を置いてある、いちばん遠い所(world/stars.ts)
 
+const LINKED = ['names', 'grid', 'plain'] as const; // リンクに入れる、地図に重ねるもの
+
 type Mode = 'tour' | 'free';
 
 // フリーフライトの降下/離脱。画面を覆いきったところで宇宙と地表を差し替える
@@ -96,6 +107,7 @@ interface Transition {
   cover: number; // 画面を覆う濃さ 0..1
   swapped: boolean;
   waited: number; // 覆いきってから、地表の用意ができるのを待った時間(秒)
+  link?: Link;    // リンクで開いた景色。降りたら、その位置に合わせる
 }
 
 // ほかの惑星へのワープ
@@ -227,6 +239,13 @@ class App {
   private seen: Charted | null = null;   // 地図の道具で見ている、惑星か地表
   private places: readonly Place[] = []; // その地名
 
+  // 測る・記録する・持ち出す(FR-75)
+  private readonly ruler = new Ruler(() => this.linkHere());
+  private pointer: { x: number; y: number } | null = null; // 景色の上にあるマウスの位置
+  private near: BodyKind = 'earth'; // いちばん近い天体
+  private readonly toast = document.getElementById('toast')!;
+  private toasting = 0;
+
   private comfort = false;
   private quality: 'high' | 'low' = 'high';
   private pace: Pace | null = new Pace(); // 解像度の自動調整
@@ -236,7 +255,7 @@ class App {
   private speedSm = 0;
   private prevRailPos: THREE.Vector3 | null = null;
 
-  private readonly sidePanels = [...document.querySelectorAll<HTMLElement>('#toolbar, #card, #map, #map-tools, #readout, #landings, .fi-actions, .fi-keys, #stick, #thrusters')]; // 景色に重なる欄
+  private readonly sidePanels = [...document.querySelectorAll<HTMLElement>('#toolbar, #card, #map, #map-tools, #readout, #ruler, #landings, .fi-actions, .fi-keys, #stick, #thrusters')]; // 景色に重なる欄
   private readonly dashboard = document.getElementById('console')!;
   private readonly compact = window.matchMedia('(max-width: 640px), (max-height: 480px)'); // スマホの大きさの配置(style.css と同じ条件)
 
@@ -321,6 +340,7 @@ class App {
     });
     this.controls = new Controls(canvas, {
       onLook: (dx, dy) => (this.mode === 'free' ? this.free : this.rig).addLook(dx, dy),
+      onTap: (x, y) => { if (this.ruler.choosing) this.ruler.pin(this.spotAt(x, y)); },
       onDoubleTap: () => { if (this.mode === 'tour') this.rig.recenter(); },
       onStick: (x, y) => this.free.setStick(x, y),
       onHold: (code, down) => this.free.setKey(code, down),
@@ -332,8 +352,13 @@ class App {
     this.tools = new MapTools({
       onLayer: (layer) => this.seen?.setLayer(layer),
       onFind: (place) => this.goTo(place),
+      onRuler: () => (this.ruler.active ? this.ruler.close() : this.measure()),
+      onLink: () => this.copyLink(),
+      onPicture: () => this.takePicture(),
     });
     this.bindKeys();
+    canvas.addEventListener('pointermove', ({ pointerType, clientX: x, clientY: y }) => { this.pointer = pointerType === 'mouse' ? { x, y } : null; });
+    canvas.addEventListener('pointerleave', () => { this.pointer = null; });
 
     this.setQuality('high');
 
@@ -388,7 +413,13 @@ class App {
       fps: () => this.hud.currentFps,
       resolution: () => this.pixelRatio,
       fixResolution: () => { this.pace = null; }, // 画像を比べるときに、解像度が変わらないようにする
+      link: () => this.linkHere(),
+      picture: () => this.picture().toDataURL('image/png'),
+      ruler: this.ruler,
     };
+
+    window.addEventListener('hashchange', () => this.openLink(decode(location.hash)));
+    this.openLink(decode(location.hash));
   }
 
   run(): void {
@@ -567,11 +598,10 @@ class App {
   }
 
   // 地点の真上の、地面から far の所。真下を向くと機首の向きが定まらないので、少し南から見下ろす
-  private over(kind: BodyKind, { lat, lon }: Spot, far: number): Pose {
+  private over(kind: BodyKind, spot: Spot, far: number): Pose {
     const { pos, radius } = this.body(kind)!;
-    const globe = this.region!.globe(kind)!;
-    const turn = globe.group.quaternion;
-    const up = globe.place(lat, lon, new THREE.Vector3()).applyQuaternion(turn);
+    const { figure, group: { quaternion: turn } } = this.region!.globe(kind)!;
+    const up = figure.place(spot, new THREE.Vector3()).applyQuaternion(turn);
     const at = up.clone().multiplyScalar(radius).add(pos); // 遠くの天体は近くに縮めて描くので、描いた位置からは求められない
     up.normalize();
     const side = new THREE.Vector3(0, -1, 0).applyQuaternion(turn);
@@ -585,9 +615,29 @@ class App {
     return this.seen?.aim(camera.position, camera.getWorldDirection(this.camFwd)) ?? null;
   }
 
+  // 画面の (x, y) に見える地点
+  private spotAt(x: number, y: number): Readout | null {
+    const { camera } = this.rig;
+    const way = new THREE.Vector3((2 * x) / this.view.x - 1, 1 - (2 * y) / this.view.y, 0.5).unproject(camera).sub(camera.position).normalize();
+    return this.seen?.aim(camera.position, way) ?? null;
+  }
+
+  // 照準の先での、1kmの長さ(px)と、画面での北の向き(真上から右へ回る角度、ラジアン)
+  private scaleAt(at: Readout): { perKm: number; north: number } {
+    const { camera } = this.rig;
+    const [up, way] = [new THREE.Vector3(), new THREE.Vector3()];
+    this.seen!.axes(at, up, way);
+    way.transformDirection(camera.matrixWorldInverse);
+    return {
+      perKm: this.view.y / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * at.at.distanceTo(camera.position) * this.seen!.unit),
+      north: Math.atan2(way.x, way.y),
+    };
+  }
+
   // 惑星のまわりを、日時に合わせて動かす
   private stepRegion(dt: number, body: Body): void {
     const region = this.region!;
+    this.near = body.kind;
     const { views } = this.tools;
     // 自転の早送りでは、太陽を止めて見るので、1日(昼と夜)がちょうど SPIN_TIME 秒で過ぎる
     if (!this.chart.open) this.clock.rate = views.spin && body.kind !== 'earth' ? solarDay(body.kind) * 3600 / SPIN_TIME : 1;
@@ -600,14 +650,208 @@ class App {
     const close = !this.voyage && this.free.pos.distanceTo(body.pos) < TOOL_RANGE * body.view;
     this.watch(surface ? surface.chart ?? null : close ? region.globe(body.kind)! : null);
     if (surface?.chart) surface.chart.grid = views.grid;
-    this.tools.use(this.seen, this.places);
+    this.tools.use(this.seen, this.places, this.voyage !== null);
     this.labels.update(dt, camera, this.view, views.names && !this.chart.open);
     const at = this.aimed();
-    const perKm = at ? this.view.y / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * at.at.distanceTo(camera.position) * this.seen!.unit) : 1;
-    this.tools.read(at, at && placeAt(this.places, at, BODIES[body.kind].mean, surface ? 0.03 : 4), perKm);
+    const { perKm, north } = at ? this.scaleAt(at) : { perKm: 1, north: 0 };
+    this.tools.read(at, at && this.nameAt(at), perKm, north);
+    this.ruler.use(this.seen);
+    this.ruler.update(dt, camera, this.view, at, this.ruler.choosing && this.pointer ? this.spotAt(this.pointer.x, this.pointer.y) : at);
   }
 
-  private returnToMenu(): void {
+  // 測り始める。始めた後は、照準の先に点を決める。小さな画面では、測る道具に重なる解説を閉じる
+  private measure(): void {
+    if (this.compact.matches) this.card.close();
+    this.ruler.press();
+  }
+
+  private nameAt(at: Readout): Named | null {
+    return placeAt(this.places, at, BODIES[this.seen!.kind].mean, this.free.surface ? 0.03 : 4);
+  }
+
+  // ---- リンクと画像(FR-75) ----------------------------------------------
+  // いま上にいる天体や地表。緯度と経度のない地表では null
+  private get below(): Charted | null {
+    const { surface } = this.free;
+    return surface ? surface.chart ?? null : this.region!.globe(this.near)!;
+  }
+
+  // その地点での、真上と北と東の向き。緯度と経度のない地表では、どこでも同じ
+  private axesAt(spot: Spot): [up: THREE.Vector3, north: THREE.Vector3, east: THREE.Vector3] {
+    const [up, north] = [new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1)];
+    this.below?.axes(spot, up, north);
+    return [up, north, new THREE.Vector3().crossVectors(north, up)];
+  }
+
+  // いる所と、見ている向き。リンクと同じ表し方で返す
+  private standing(): Pick<Link, 'at' | 'look'> {
+    const { surface, pos } = this.free;
+    let at: Link['at'];
+    if (surface) {
+      const spot = surface.over?.(pos);
+      at = spot ? [spot.lat, spot.lon, pos.y] : [pos.x, pos.z, pos.y];
+    } else {
+      const { figure, group } = this.region!.globe(this.near)!;
+      const { pos: centre, radius } = this.body(this.near)!;
+      const from = pos.clone().sub(centre).applyQuaternion(group.quaternion.clone().invert());
+      const spot = figure.spot(from);
+      at = [spot.lat, spot.lon, (from.length() - radius * figure.place(spot, new THREE.Vector3()).length()) * KM_PER_UNIT];
+    }
+    const [up, north, east] = this.axesAt({ lat: at[0], lon: at[1] });
+    const way = this.rig.camera.getWorldDirection(new THREE.Vector3());
+    const { radToDeg, euclideanModulo, clamp } = THREE.MathUtils;
+    return { at, look: [euclideanModulo(radToDeg(Math.atan2(way.dot(east), way.dot(north))), 360), radToDeg(Math.asin(clamp(way.dot(up), -1, 1)))] };
+  }
+
+  // リンクの位置と向きに置く。地表では、地面より上に
+  private stand({ at: [a, b, high], look: [heading, tilt] }: Link, surface: Surface | null): void {
+    const { degToRad, clamp } = THREE.MathUtils;
+    const pos = new THREE.Vector3();
+    if (surface) {
+      const { x, z } = surface.locate?.({ lat: a, lon: b }) ?? { x: clamp(a, -FARTHEST, FARTHEST), z: clamp(b, -FARTHEST, FARTHEST) };
+      pos.set(x, Math.max(high, surface.heightAt(x, z) + 2), z);
+    } else {
+      const { figure, group } = this.region!.globe(this.near)!;
+      const { pos: centre, radius } = this.body(this.near)!;
+      figure.place({ lat: a, lon: b }, pos);
+      pos.setLength(pos.length() * radius + Math.max(high, 1) / KM_PER_UNIT).applyQuaternion(group.quaternion).add(centre);
+    }
+    this.free.surface = surface;
+    const [up, north, east] = this.axesAt({ lat: a, lon: b });
+    const [turn, flat] = [degToRad(heading), Math.cos(degToRad(tilt))];
+    const way = up.multiplyScalar(Math.sin(degToRad(tilt))).addScaledVector(north, flat * Math.cos(turn)).addScaledVector(east, flat * Math.sin(turn));
+    this.free.reset({ pos, look: pos }, surface);
+    this.free.face(way);
+  }
+
+  // いまの景色を開き直せるリンク
+  private linkHere(): string {
+    const { surface } = this.free;
+    const { views } = this.tools;
+    const landing = surface ? undefined : this.picks.get(this.near as LandKind);
+    return location.href.replace(/#.*$/, '') + encode({
+      orbit: surface ? null : this.near,
+      land: surface?.id ?? null,
+      ...this.standing(),
+      date: this.clock.date,
+      layer: this.seen && this.seen.layer !== 'look' ? this.seen.layer : undefined,
+      views: this.seen ? LINKED.filter((view) => views[view]) : undefined,
+      line: this.ruler.line,
+      site: landing === this.firstLanding(this.near) ? undefined : landing?.surface.id,
+    });
+  }
+
+  private firstLanding(kind: BodyKind): Landing | undefined {
+    return this.landings.find(({ surface }) => surface.kind === kind);
+  }
+
+  // リンクの景色を開く。読めないリンクなら、何もしない
+  private openLink(link: Link | null): void {
+    const named = link && this.landings.find(({ surface: { id } }) => id === (link.land ?? link.site));
+    if (!link || (link.land && !named)) return;
+    const kind = link.land ? named!.surface.kind : link.orbit!;
+    this.returnToMenu(false);
+    this.chart.show(false);
+    this.hud.showSources(false);
+    this.clock.set(link.date);
+    const landing = named?.surface.kind === kind ? named : this.firstLanding(kind);
+    if (landing) this.pick(landing);
+    if (landing !== named) this.chosen = null;
+    this.globe.spin.angle = spinFacing(this.landing('earth').spot!.lon, SUN_AZIMUTH);
+    this.beginFree(kind);
+    this.near = kind;
+    const { views } = this.tools;
+    for (const view of LINKED) if (link.views && views[view] !== link.views.includes(view)) this.tools.flip(view);
+    if (link.land) this.transition = { surface: named!.surface, down: true, cover: 1, swapped: false, waited: 0, link };
+    else {
+      this.stand(link, null);
+      this.restore(link);
+    }
+  }
+
+  // リンクの地図の種類と、測った線を出す
+  private restore({ layer, line }: Link): void {
+    const { below } = this;
+    if (!below) return;
+    if (layer && (below.layers as readonly string[]).includes(layer)) below.setLayer(layer as Layer);
+    if (!line) return;
+    this.ruler.use(below);
+    this.ruler.show(below.kind, line);
+  }
+
+  private copyLink(): void {
+    if (!this.region || this.voyage) return;
+    const link = this.linkHere();
+    const show = () => window.prompt('この景色を開くリンク', link); // 写せないブラウザでは、選んで写せるように出す
+    if (navigator.clipboard) navigator.clipboard.writeText(link).then(() => this.tell('この景色を開くリンクをコピーしました'), show);
+    else show();
+  }
+
+  private tell(words: string): void {
+    this.toast.textContent = words;
+    this.toast.classList.add('on');
+    window.clearTimeout(this.toasting);
+    this.toasting = window.setTimeout(() => this.toast.classList.remove('on'), 2600);
+  }
+
+  // 景色を大きく描き直し、縮尺・凡例・出典を付けた画像にする
+  private picture(): HTMLCanvasElement {
+    const { renderer, view, seen, ruler, near } = this;
+    const { surface, pos } = this.free;
+    this.pixelRatio = THREE.MathUtils.clamp(PICTURE / Math.max(view.x, view.y), 1, 3);
+    renderer.setDrawingBufferSize(view.x, view.y, this.pixelRatio);
+    renderer.render(this.scene, this.rig.camera);
+
+    const at = this.aimed();
+    const { at: [lat, lon, high], look: [heading, tilt] } = this.standing();
+    const fine = surface ? 4 : 1;
+    const lines: string[] = [];
+    if (at) {
+      const name = this.nameAt(at);
+      const height = at.height === null ? '' : ` 標高 ${surface ? `${number(at.height)} m` : `${number(at.height / 1000, 1)} km`}`;
+      lines.push(`画像の中央: ${name ? `${titleOf(name)}、` : ''}${spotText(at, fine)}${height}。縮尺と北の向きは、ここでの値`);
+    }
+    const tall = surface ? `${surface.sea ? '海面' : '地面'}からの高さ ${inKm(pos.y - (surface.sea ? 0 : surface.heightAt(pos.x, pos.z)))}` : `高さ ${distanceText(high)}`;
+    const way = surface?.chart ? `、${compass(heading)}(${number(heading)}°)の向き` : '';
+    lines.push(`視点: ${this.below ? `${spotText({ lat, lon }, fine)}、` : ''}${tall}${way}${surface ? `、水平から${number(Math.abs(tilt))}°${tilt < 0 ? '下' : '上'}を見る` : ''}`);
+    if (!surface && near !== 'earth') {
+      const lit = seen && (seen.layer === 'height' || seen.layer === 'radar') ? '' : this.tools.views.plain ? '。夜の側も照らして描いた' : '。日ざしの向きは、この日時のもの';
+      lines.push(`日時: ${new Date(this.clock.date).toLocaleString('ja-JP', { timeZone: 'UTC', dateStyle: 'long', timeStyle: 'short' })}(世界時)${lit}`);
+    }
+    if (ruler.line) lines.push(`AからB: ${ruler.values.join('、')}${ruler.profile ? '' : `。${ruler.lack}`}`);
+    const layer = seen && seen.layers.length > 1 ? `(${seen.nameOf(seen.layer)})` : '';
+    const body = BODIES[surface?.kind ?? near].name;
+    const credit = this.below?.credit ?? surface?.credit ?? '地形: 探査の結果をもとに、計算で作ったもの';
+    const shot = compose({
+      scene: renderer.domElement, wide: view.x, tall: view.y,
+      overlay: (c) => {
+        this.labels.paint(c);
+        ruler.paint(c);
+      },
+      ...(at ? this.scaleAt(at) : { perKm: null, north: null }),
+      title: `${surface ? (surface.label.startsWith(body) ? surface.label : `${body} ${surface.label}`) : body}${layer}`,
+      lines, legend: seen?.legend ?? null, section: ruler.profile, sea: body === BODIES.earth.name,
+      credit: `${credit}。コスモライナー(${location.origin}${location.pathname})で作成`,
+    });
+    this.pixelRatio = 0; // もとの大きさに戻して、描き直す
+    this.fitCanvas();
+    renderer.render(this.scene, this.rig.camera);
+    return shot;
+  }
+
+  private takePicture(): void {
+    if (!this.region || this.voyage || this.transition) return;
+    const { surface } = this.free;
+    const name = `cosmoliner-${surface ? `${surface.kind}-${surface.id}` : this.near}-${stamp(new Date())}.png`;
+    this.picture().toBlob((data) => {
+      if (data) void save(name, data, this.controls.touch).then((done) => { if (done) this.tell('画像を書き出しました'); });
+    }, 'image/png');
+  }
+
+  // forget: 開いたリンクを、アドレスから消すか
+  private returnToMenu(forget = true): void {
+    if (forget && location.hash) history.replaceState(null, '', location.pathname + location.search);
+    this.ruler.close();
     for (const surface of this.surfaces) surface.close?.();
     this.voyage?.region.close();
     this.voyage = null;
@@ -748,10 +992,13 @@ class App {
       if (tr.cover === 1 && (!tr.down || tr.surface.ready)) {
         tr.swapped = true;
         if (tr.down) {
-          const { surface } = tr;
+          const { surface, link } = tr;
           const start = surface.spawn();
           const high = start.pos.y - surface.heightAt(start.pos.x, start.pos.z);
-          this.free.reset(start, surface, surface.wide ? 0.1 * high : surface.cruise ? 60 : 140);
+          if (link) {
+            this.stand(link, surface);
+            this.restore(link);
+          } else this.free.reset(start, surface, surface.wide ? 0.1 * high : surface.cruise ? 60 : 140);
           this.touchdown.copy(start.pos);
           this.home = Math.max(HOME_REACH, surface.wide ? 3 * high : 0);
         } else this.leaveFor(tr.surface);
@@ -829,8 +1076,11 @@ class App {
 
   private bindKeys(): void {
     window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return; // ブラウザの操作(Ctrl+C など)
       if (this.chart.open) {
         if (e.code === 'Escape' || e.code === 'KeyN') this.chart.show(false);
+      } else if (e.code === 'Escape' && this.ruler.active) {
+        this.ruler.close();
       } else if (e.code === 'Escape' || e.code === 'KeyM') {
         if (this.started) this.returnToMenu();
         else if (this.hud.readingSources) this.hud.showSources(false);
@@ -844,6 +1094,9 @@ class App {
         if (e.code === 'KeyT') { if (!e.repeat) this.card.toggleAir(); return; }
         if (e.code === 'KeyN') { if (!e.repeat) this.chart.show(true, this.region!.kind); return; }
         if (e.code === 'KeyL') { if (!e.repeat) this.tools.next(); return; }
+        if (e.code === 'KeyH') { if (!e.repeat && this.seen) this.measure(); return; }
+        if (e.code === 'KeyC') { if (!e.repeat) this.copyLink(); return; }
+        if (e.code === 'KeyP') { if (!e.repeat) this.takePicture(); return; }
         const view = ({ KeyK: 'names', KeyX: 'grid', KeyZ: 'plain' } as const)[e.code as 'KeyK'];
         if (view) { if (!e.repeat && this.seen?.views.includes(view)) this.tools.flip(view); return; }
         if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();

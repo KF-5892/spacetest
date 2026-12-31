@@ -8,6 +8,7 @@ const STICK_DEAD = 0.14; // 丸の中央の、触れても動かない範囲(半
 
 export interface ControlCallbacks {
   onLook(dx: number, dy: number): void;
+  onTap(x: number, y: number): void; // 景色を、動かさずにたたいた(マウスではクリックした)
   onDoubleTap(): void;
   onStick(x: number, y: number): void; // 丸を倒した向きと深さ。右と前が正で、長さは0..1
   onHold(code: string, down: boolean): void; // ボタンを押したか離したか。同じ働きをするキーの名前で伝える
@@ -93,19 +94,24 @@ export class Controls {
   // なぞった分だけ向きを変える。指では、たたいただけで向きがずれないよう、はっきり動くまで待つ
   private swiping() {
     let [x, y, since, moving] = [0, 0, 0, false];
+    let [x0, y0, still] = [0, 0, false]; // 触れ始めた所と、そこから動いていないか
+    const quick = (e: PointerEvent): boolean => still && e.timeStamp - since < TAP.time;
     return {
       begin: (e: PointerEvent): void => {
         [x, y, since, moving] = [e.clientX, e.clientY, e.timeStamp, e.pointerType !== 'touch'];
+        [x0, y0, still] = [x, y, true];
       },
       move: (e: PointerEvent): void => {
         const [dx, dy] = [e.clientX - x, e.clientY - y];
-        if (!moving && Math.hypot(dx, dy) < TAP.slop) return;
+        if (Math.hypot(e.clientX - x0, e.clientY - y0) >= TAP.slop) still = false;
+        if (!moving && still) return;
         [x, y] = [e.clientX, e.clientY];
         const gain = e.pointerType === 'touch' ? TOUCH_GAIN : 1;
         if (moving) this.cb.onLook(dx * gain, dy * gain);
         moving = true;
       },
-      tapped: (e: PointerEvent): boolean => !moving && e.timeStamp - since < TAP.time,
+      quick,
+      tapped: (e: PointerEvent): boolean => e.pointerType === 'touch' && quick(e),
     };
   }
 
@@ -115,8 +121,10 @@ export class Controls {
     return {
       ...swipe,
       end: (e) => {
-        if (!e || !swipe.tapped(e)) return;
+        if (!e || !swipe.quick(e)) return;
         const { clientX: x, clientY: y, timeStamp: time } = e;
+        this.cb.onTap(x, y);
+        if (!swipe.tapped(e)) return; // マウスの2回押しは、dblclick で受ける
         if (time - last.time < DOUBLE_TAP.time && Math.hypot(x - last.x, y - last.y) < DOUBLE_TAP.reach) this.cb.onDoubleTap();
         last = { x, y, time };
       },

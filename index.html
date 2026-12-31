@@ -98,6 +98,7 @@
       <span class="ret-ring"></span>
     </div>
     <div id="place-layer" aria-hidden="true"></div>
+    <svg id="ruler-layer" aria-hidden="true"></svg>
     <div id="marker-layer" aria-hidden="true"></div>
     <div id="free-info" class="hidden">
       <div class="fi-target">
@@ -112,7 +113,7 @@
           <span class="ro-place"></span>
           <span class="ro-at"></span>
           <span class="ro-ground"></span>
-          <span class="ro-scale"><i></i><b></b></span>
+          <span class="ro-scale"><i></i><b></b><svg viewBox="-8 -8 16 16" role="img" aria-label="北の向き"><path d="M0-7 4.5 6 0 3.5-4.5 6z" /></svg><em>北</em></span>
         </div>
         <div id="map-tools">
           <button id="map-close" aria-label="地図の道具を閉じる">×</button>
@@ -125,8 +126,26 @@
             <button data-view="plain">夜も照らす<span class="for-keys"> Z</span></button>
             <button data-view="spin">自転を早送り</button>
           </div>
+          <!-- 測る、リンクにする、画像にする(FR-75) -->
+          <div id="records" class="choice" role="group" aria-label="記録する">
+            <button id="ruler-btn">測る<span class="for-keys"> H</span></button>
+            <button id="link-btn">リンクをコピー<span class="for-keys"> C</span></button>
+            <button id="picture-btn">画像を保存<span class="for-keys"> P</span></button>
+          </div>
           <form id="find"><input type="search" list="find-names" placeholder="地名をさがす" aria-label="地名をさがす" autocomplete="off" enterkeyhint="search" /><datalist id="find-names"></datalist></form>
         </div>
+      </section>
+      <!-- 2点の間を測る道具(FR-75)。点を選ぶ間は、線がついてくる -->
+      <section id="ruler" aria-label="2点の間を測る">
+        <p></p>
+        <div class="ruler-acts">
+          <button id="ruler-pin"><span></span><span class="for-keys"> H</span></button>
+          <button id="ruler-csv" aria-label="断面をCSVで保存">CSV</button>
+          <button id="ruler-fold" aria-controls="section">断面</button>
+        </div>
+        <button id="ruler-close" aria-label="測るのをやめる">×</button>
+        <canvas id="section" role="img"></canvas>
+        <small></small>
       </section>
       <div class="fi-actions">
         <button id="free-prompt" class="hidden"><span class="for-keys">G ─ </span><span id="free-prompt-text"></span></button>
@@ -159,6 +178,7 @@
 
     <div id="subtitle" class="hidden"></div>
     <div id="pause-badge" class="hidden">PAUSE ─ 一時停止</div>
+    <div id="toast" role="status"></div>
     <div id="entry-glow"></div>
     <div id="haze"></div>
     <!-- 降りる先の地図を取り寄せている間だけ出す -->

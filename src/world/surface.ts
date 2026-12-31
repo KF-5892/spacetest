@@ -73,6 +73,7 @@ export interface Surface {
   drawn?(pos: THREE.Vector3, eye: THREE.Vector3, out: THREE.Vector3): THREE.Vector3; // 天体の丸みで沈んで見える位置
   strayed?(pos: THREE.Vector3): boolean; // 描ける範囲の果てまで来たか
   over?(pos: THREE.Vector3): Spot; // 真下の緯度と経度
+  locate?(spot: Spot): { x: number; z: number }; // その緯度と経度の、この座標での位置
   overlook?(spot: Spot, size: number, from: THREE.Vector3): Landmark | null; // その地点(さしわたし size km)を、from の側から見渡せる所。遠すぎれば null
   wrap(pos: THREE.Vector3): void; // 同じ地形が繰り返す地表では、座標を1周期の範囲へ折り返す
   keepOffWalls(pos: THREE.Vector3): void; // 垂直な壁や柱があれば、その手前まで押し戻す
