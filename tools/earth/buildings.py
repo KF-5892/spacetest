@@ -1,6 +1,5 @@
 """建物の形と高さをそろえる。高さの分からない建物は、高さの分かっている建物から推定する"""
 import numpy as np
-import pyarrow.parquet as pq
 import shapely
 from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
@@ -8,7 +7,8 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.model_selection import GroupKFold
 
 KINDS = ['', 'house', 'detached', 'semidetached_house', 'terrace', 'apartments', 'residential', 'commercial', 'office', 'retail', 'public', 'civic', 'hotel',
-         'school', 'university', 'hospital', 'industrial', 'warehouse', 'garage', 'garages', 'shed', 'roof', 'church', 'temple', 'shrine', 'train_station', 'service']
+         'school', 'university', 'hospital', 'industrial', 'warehouse', 'garage', 'garages', 'shed', 'roof', 'church', 'temple', 'shrine', 'train_station', 'service',
+         'mall', 'shophouse', 'mixed', 'workhouse', 'government', 'factory']
 ROADS = {'motorway': 1, 'trunk': 1, 'primary': 2, 'secondary': 3, 'tertiary': 4, 'unclassified': 5, 'residential': 5, 'living_street': 5, 'pedestrian': 5}
 
 
@@ -27,15 +27,19 @@ def sampled(grid, cell, x, z):
     return map_coordinates(grid, [z / cell + n / 2, x / cell + n / 2], order=1, mode='nearest')
 
 
+def sides(shapes):
+    """囲む長方形の、短い辺と長い辺"""
+    ring = shapely.get_coordinates(shapely.get_exterior_ring(shapely.oriented_envelope(shapes))).reshape(-1, 5, 2)
+    a, b = np.hypot(*(ring[:, 1] - ring[:, 0]).T), np.hypot(*(ring[:, 2] - ring[:, 1]).T)
+    return np.minimum(a, b), np.maximum(a, b)
+
+
 def features(shapes, kinds, bulk, roads, known):
     """高さの手がかり。広さと形、使い道、人工衛星の測った高さ、近くの建物の高さ、前の道の広さ"""
     center = shapely.centroid(shapes)
     x, z = shapely.get_x(center), shapely.get_y(center)
     area = shapely.area(shapes)
-    box = shapely.oriented_envelope(shapes)
-    ring = shapely.get_coordinates(shapely.get_exterior_ring(box)).reshape(-1, 5, 2)
-    a, b = np.hypot(*(ring[:, 1] - ring[:, 0]).T), np.hypot(*(ring[:, 2] - ring[:, 1]).T)
-    short, long = np.minimum(a, b), np.maximum(a, b)
+    short, long = sides(shapes)
     columns = [np.log(area + 1), short, long, area / np.maximum(shapely.length(shapes) ** 2, 1), kinds.astype(float)]
     # 人工衛星の測った屋根の高さ(30m間隔なので、大きい建物ほど当たる)
     spread = np.array([[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]])

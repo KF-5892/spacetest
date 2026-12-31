@@ -7,7 +7,7 @@ const TOKYO: Record<number, string[]> = {
   [HOUSE]: ['e6e2d8', 'd6cfc0', 'cdc6b9', 'eeebe4', 'b7a690', '8d7d6e', 'd6cdc4', 'a5a098', 'c4af96', '6e655e', 'ddd6c8'],
   [SHOP]: ['d5d1c9', 'c0bab0', 'b3a899', 'e4e1db', '9a9288', 'a38470', '7b7876', 'cdc2b2', '8a5f4c'],
   [FLATS]: ['e5e1d9', 'd6cbbb', 'c7b29a', 'b59d87', 'edeae4', 'a68b79', 'c9c4bc', '8c796d', 'dcd3c6'],
-  [OFFICE]: ['cdcfd0', 'b7babd', '9da2a6', 'd8d5cf', 'c3bcb1', '83898e'],
+  [OFFICE]: ['cdcfd0', 'b7babd', '9da2a6', 'd8d5cf', 'c3bcb1', '83898e', 'cbbca6', 'b09a86', 'e2ddd2', '94796a'],
   [GLASS]: ['7d93a1', '6b8594', '8da1ab', '5d7686', '97a7ac', '4d6474'],
   [SHED]: ['c8c8c4', 'b4b6b6', 'd6d4cd', '9fa5a8', 'c0b8a8'],
   [MONUMENT]: ['c9bfae', '9a8570', 'b4a48e', '7c5a48'],

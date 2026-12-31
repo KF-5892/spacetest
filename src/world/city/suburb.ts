@@ -154,6 +154,7 @@ export function suburb(tx: number, tz: number, facts: CityFacts, covers: Cover[]
             : large < 0.5 ? (facts.name === 'newyork' ? MASONRY : FLATS)
             : large < 0.75 ? SHOP : large < 0.88 ? OFFICE : SHED;
           const high = !big ? (facts.name === 'newyork' ? 7 : 6.2) + 2.6 * luck(9) : kind === SHED ? 7 + 4 * luck(9) : 9 + style.tall * luck(9) ** 2.2;
+          const flat = !big && facts.name === 'tokyo' && luck(20) < 0.25; // 測量では、小さい建物の4棟に1棟が平らな屋根
           let tint = 0;
           let vivid = Infinity;
           for (let n = 0; n < 3; n++) { // 屋根は、目立たない色を選ぶ
@@ -161,7 +162,7 @@ export function suburb(tx: number, tz: number, facts: CityFacts, covers: Cover[]
             const range = Math.max(...facts.roofs[t]) - Math.min(...facts.roofs[t]);
             if (range < vivid) [tint, vivid] = [t, range];
           }
-          buildings.push({ kind, rings: [Float32Array.from(ring)], low: 0, high, base, colour: -1, roof: -1, rise: 0, turn: NaN, tint });
+          buildings.push({ kind, rings: [Float32Array.from(ring)], low: 0, high, base, colour: -1, roof: flat ? 0 : -1, rise: 0, turn: NaN, group: -1, tint });
         }
         along += wide;
       }

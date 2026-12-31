@@ -177,8 +177,7 @@ class Surface:
         city = self.city
         flat = [p for p in city.network if not p['level']]
         self.raised = [p for p in city.network if p['level']]
-        table = city.query('buildings', 'building', 12800, ['id', *buildings_columns()])[1]
-        walls = shapely.STRtree(table)
+        walls = shapely.STRtree(city.walls)
         usual = WIDTHS[city.name]
         shapes = np.array([shapely.LineString(p['line']) for p in flat], dtype=object)
         # 道の途中の何点かで、いちばん近い建物までの距離を測る
@@ -282,7 +281,7 @@ class Surface:
             return nodes[key]
 
         paths, rows, columns, lengths = [], [], [], []
-        slope_of, want_of = {}, {}
+        want_of = {}
         for piece in self.raised:
             line = shapely.segmentize(shapely.LineString(piece['line']), 25)
             ids = [node(p) for p in np.asarray(line.coords)]
@@ -343,8 +342,3 @@ class Surface:
                 level = h
         print(f'高架と橋 {len(paths)} 本。最も高い所は地面から {np.max(height - floor):.0f} m')
         return out.done()
-
-
-def buildings_columns():
-    from city import BUILDING
-    return [*BUILDING, 'has_parts']

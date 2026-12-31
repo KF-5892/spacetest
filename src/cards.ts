@@ -134,8 +134,8 @@ export const CARDS: Readonly<Record<string, Card | undefined>> = {
       ['9月の気温', '平均23.3℃、最高27.5℃'],
     ],
     text: '西側は標高8〜50 mほどの台地、東側は8 m以下の低い土地です。海に近い「ゼロメートル地帯」には約150万人が暮らし、堤防と水門で水を防いでいます。',
-    note: '建物の形と位置は地図のとおりです。高さや外壁には推定が混じり、遠くの郊外は架空です。',
-    sources: [['東京都の統計', 'https://www.toukei.metro.tokyo.lg.jp/kurasi/2026/ku26-23.htm'], ['東京都港湾局', 'https://www.kouwan.metro.tokyo.lg.jp/inquiry/madoguchi/kensetsu-jimusyo/umetatekankyo'], ['気象庁', 'https://www.data.jma.go.jp/stats/etrn/view/nml_sfc_ym.php?prec_no=44&block_no=47662']],
+    note: '建物の位置・形・高さは、国の測量と地図に基づきます。外壁や塔の形には推定が混じり、遠くの郊外は架空です。',
+    sources: [['国土交通省 PLATEAU', 'https://www.mlit.go.jp/plateau/'], ['東京都の統計', 'https://www.toukei.metro.tokyo.lg.jp/kurasi/2026/ku26-23.htm'], ['東京都港湾局', 'https://www.kouwan.metro.tokyo.lg.jp/inquiry/madoguchi/kensetsu-jimusyo/umetatekankyo'], ['気象庁', 'https://www.data.jma.go.jp/stats/etrn/view/nml_sfc_ym.php?prec_no=44&block_no=47662']],
   },
   東京タワー: {
     figures: [

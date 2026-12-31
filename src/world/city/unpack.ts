@@ -60,8 +60,9 @@ export interface Building {
   base: number;          // 足もとの標高
   colour: number;        // 壁の色(RGB565)。分からなければ -1
   roof: number;          // 屋根の形。分からなければ -1
-  rise: number;          // 屋根の高さ
+  rise: number;          // 屋根の高さ。平らな屋根では、0 より大きければ、階段室なども形に含まれている
   turn: number;          // 屋根の向き(ラジアン、北から時計回り)。分からなければ NaN
+  group: number;         // 同じ建物の部分どうしに共通の番号。1つでできた建物は -1
   tint: number;          // 屋根の色の番号
 }
 
@@ -92,15 +93,16 @@ export function readBuildings(bytes: Uint8Array): Building[] {
     base += bases.signed();
     const low = flag & 16 ? lows.whole() / 4 : 0;
     const colour = flag & 32 ? colours.byte() | (colours.byte() << 8) : -1;
-    let [roof, rise, turn] = [-1, 0, NaN];
+    let [roof, rise, turn, group] = [-1, 0, NaN, -1];
     if (flag & 128) {
       const shape = roofs.byte();
-      roof = shape & 15;
+      roof = (shape & 15) === 15 ? -1 : shape & 15;
       rise = roofs.whole() / 4;
       const angle = roofs.byte();
       if (shape & 16) turn = (angle / 128) * Math.PI;
+      if (shape & 32) group = roofs.byte();
     }
-    out.push({ kind: flag & 15, rings, low, high, base: base / 4, colour, roof, rise, turn, tint: tints.byte() });
+    out.push({ kind: flag & 15, rings, low, high, base: base / 4, colour, roof, rise, turn, group, tint: tints.byte() });
   }
   return out;
 }

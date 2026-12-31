@@ -164,8 +164,9 @@ function hidden(blocks: Blocks, self: number, ax: number, az: number, bx: number
 // 建物の本体
 export function raise(out: Solid, b: Building, index: number, ctx: Raising): void {
   const { kind, rings } = b;
-  const seed = Math.floor(hash(index * 7919 + ctx.salt) * 1024);
-  const luck = (k: number) => hash(seed * 31 + index * 17 + k * 101 + ctx.salt);
+  const own = b.group < 0 ? index : 65536 + b.group; // 1つの建物の部分どうしは、色と窓の並びをそろえる
+  const seed = Math.floor(hash(own * 7919 + ctx.salt) * 1024);
+  const luck = (k: number) => hash(seed * 31 + own * 17 + k * 101 + ctx.salt);
   const roofColour = weathered(ctx.roofs[b.tint]);
   const wall = b.colour >= 0 ? weathered([((b.colour >> 11) & 31) * 8.2, ((b.colour >> 5) & 63) * 4.05, (b.colour & 31) * 8.2]) : wallColour(ctx.city, kind, luck(1));
   const ring = rings[0];
@@ -179,7 +180,8 @@ export function raise(out: Solid, b: Building, index: number, ctx: Raising): voi
   if (shape < 0) {
     shape = FLAT;
     if (kind === HOUSE && simple && b.high < 12) {
-      const pitched = ctx.city === 'tokyo' ? 0.78 : ctx.city === 'paris' ? 0.85 : 0.4;
+      // 東京では、平らな屋根の家は測量で分かっている
+      const pitched = ctx.city === 'tokyo' ? 1 : ctx.city === 'paris' ? 0.85 : 0.4;
       if (luck(2) < pitched && frame.short > 3 && frame.short < 16) shape = n === 4 && luck(3) < 0.55 ? GABLE : HIP;
       rise = Math.min(frame.short * (ctx.city === 'paris' ? 0.36 : 0.25), 3.2, b.high * 0.4);
     } else if (kind === STONE && simple && b.high > 9) {
@@ -310,8 +312,8 @@ export function raise(out: Solid, b: Building, index: number, ctx: Raising): voi
       out.look = (kind === CANOPY || kind === SHED ? ZINC : FLAT_ROOF) | (seed << 5);
       cap(out, rings, () => top);
   }
-  // 宙に浮いた部分の底
-  if (b.low > 2 && b.low < 200) {
+  // 宙に浮いた部分の底。下の段に載っている塔には要らない
+  if (b.low > 2 && b.low < 200 && !(b.roof === FLAT && b.rise > 0)) {
     out.look = CANOPY | (seed << 5);
     out.colour = wall;
     const first = out.indices;
@@ -363,7 +365,7 @@ function split(ring: number[], frame: Frame, cut: number): [number[], number[]] 
 // 平らな屋根の上の、階段室・空調・給水塔
 export function furnish(out: Solid, b: Building, index: number, ctx: Raising): void {
   const ring = b.rings[0];
-  if (b.roof > 0 || b.kind === HOUSE || b.kind === STONE || b.kind >= SHED || b.low > 0 || b.high < 9) return;
+  if (b.roof > 0 || b.rise > 0 || b.kind === HOUSE || b.kind === STONE || b.kind >= SHED || b.low > 0 || b.high < 9) return;
   const area = areaOf(ring);
   if (area < 70) return;
   const luck = (k: number) => hash(index * 53 + k * 977 + ctx.salt * 3);

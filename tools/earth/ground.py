@@ -15,7 +15,9 @@ import numpy as np
 import rasterio
 from rasterio.errors import RasterioIOError
 from scipy.ndimage import distance_transform_edt, gaussian_filter, grey_opening, label, map_coordinates, median_filter, percentile_filter
+from scipy.spatial import cKDTree
 
+import plateau
 import sentinel
 from places import PLACES, Plane
 from sources import CACHE, OUT, elevation, mercator, save_webp
@@ -71,21 +73,49 @@ def surface(plane, x, z):
     return out
 
 
-def strip_buildings(height, cell, built, water):
-    """屋根の高さが混じった標高から、地面を推定する。市街では、まわりの低い所を地面とみなす"""
+def strip_buildings(height, cell, built, water, hills=False):
+    """屋根の高さが混じった標高から、地面を推定する。市街では、まわりの低い所を地面とみなす。
+    hills=True では、高層ビルの集まりと丘を見分けず、どちらも残す(市街の地面は、あとで測量に合わせるとき)"""
     wide = max(3, int(round(150 / cell)) | 1)
     land = np.where(water > 0.5, np.nan, height)
     near = distance_transform_edt(np.isnan(land), return_distances=False, return_indices=True)
     filled = height[near[0], near[1]]
-    low = percentile_filter(filled, 15, wide)
+    low = percentile_filter(filled, 30 if hills else 15, wide)
     # 高層ビルの集まる所は、もっと広い範囲で見ないと地面が見つからない
     broad = grey_opening(low, int(round(560 / cell)) | 1)
     bump = smooth(5, 13, low - broad)
-    ground = low * (1 - bump) + (broad + 4) * bump
+    ground = low if hills else low * (1 - bump) + (broad + 4) * bump
     ground = gaussian_filter(ground, 45 / cell)
     town = gaussian_filter(built, 60 / cell)
     # それでも低い建物の高さがいくらか残る。東京の15地点の実際の標高と比べると、平均で約4m高かった
     return filled * (1 - town) + (ground - ROOF_LEFT) * town
+
+
+def settle(known, height, x, z, cell):
+    """測量された建物の足もとの標高 known=[x, z, 標高] に、地面を合わせる。建物から離れるほど、元の標高に戻す"""
+    px, pz, floor = known
+    spots = np.stack([px, pz], 1)
+    tree = cKDTree(spots)
+    # まわりと大きく違うもの(地下の入り口など)を除く
+    others = np.sort(np.abs(floor[tree.query(spots, k=9, workers=4)[1]] - floor[:, None]), 1)
+    good = others[:, 3] < 3  # 近くの8棟のうち、3棟とは近い高さ
+    spots, floor = spots[good], floor[good]
+    tree = cKDTree(spots)
+    far, near = tree.query(np.stack([x.ravel(), z.ravel()], 1), k=8 if cell < 50 else 32, workers=4)
+    weight = np.exp(-(far / max(18, 0.6 * cell)) ** 2) + 1e-9 / (far + 1)
+    measured = ((weight * floor[near]).sum(1) / weight.sum(1)).reshape(height.shape)
+    gap = far[:, 0].reshape(height.shape)
+    # 測量との差を広い範囲でならし、建物の少ない所の補正に使う
+    n = height.shape[0]
+    c, r = np.round(spots[:, 0] / cell + n / 2).astype(int), np.round(spots[:, 1] / cell + n / 2).astype(int)
+    inside = (c >= 0) & (c < n) & (r >= 0) & (r < n)
+    at = r[inside] * n + c[inside]
+    count = np.bincount(at, minlength=n * n).reshape(n, n).astype(float)
+    total = np.bincount(at, weights=floor[inside] - height.ravel()[at], minlength=n * n).reshape(n, n)
+    drift = gaussian_filter(total, 150 / cell) / np.maximum(gaussian_filter(count, 150 / cell), 1e-6)
+    drift *= 1 - smooth(250, 900, gap)
+    trust = 1 - smooth(max(40, cell), max(160, 2.5 * cell), gap)
+    return measured * trust + (height + drift) * (1 - trust)
 
 
 def bank(height, water, cell, lowest):
@@ -116,15 +146,18 @@ def percentile_of(height, pools, count):
 
 def heights(plane, place, covers):
     levels = []
+    known = plateau.floors(plane, 40000) if place.get('surveyed_buildings') else None
     for k, cell in enumerate(CELLS):
         x, z = points(cell)
         trees, built, water = covers[k]
         if k == 0 and place.get('surface'):
-            height = strip_buildings(surface(plane, x, z), cell, np.maximum(built, trees), water)
+            height = strip_buildings(surface(plane, x, z), cell, np.maximum(built, trees), water, known is not None)
         else:
             height = bare(plane, x, z, [14, 12, 10][k])
             if k < 2 and not place.get('surveyed'):
                 height = strip_buildings(height, cell, np.maximum(built, trees) if k == 0 else built, water)
+        if known and k < 2:
+            height = settle(known, height, x, z, cell)
         levels.append(bank(height, water, cell, place['water']).astype(np.float32))
     # 外側の粗い標高へ、端に近づくほど寄せて、つなぎ目の段差をなくす
     for k in (1, 0):
