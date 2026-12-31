@@ -1,7 +1,7 @@
 # 大気と気温 — 調査の根拠と計器の作り方
 
-- 版数: 1.0
-- 作成日: 2026-12-30 / 最終更新: 2026-12-30
+- 版数: 1.1(気温・気圧・二酸化炭素・小笠原の水温を、公式のページで確かめた)
+- 作成日: 2026-12-30 / 最終更新: 2026-12-31
 - 関連文書: [02_requirements.md(要件定義書)](./02_requirements.md) の FR-34
 
 ## 1. 目的と範囲
@@ -20,11 +20,11 @@
 | 項目 | 分かっていること |
 |---|---|
 | 成分 | 乾いた空気は、窒素78.08%、酸素20.95%、アルゴン0.93%。水蒸気は、これとは別に最大4%ほど([NOAA](https://www.noaa.gov/jetstream/atmosphere)〔抜粋〕)。[NASA](https://science.nasa.gov/earth/facts/)〔広報〕でも、窒素78%、酸素21%、その他1% |
-| 二酸化炭素 | 2026年9月の世界の平均は425.14ppm(約0.043%)([NOAA](https://gml.noaa.gov/ccgg/trends/global.html)〔抜粋〕) |
+| 二酸化炭素 | 2026年9月の世界の平均は425.14ppm(約0.043%)([NOAA](https://gml.noaa.gov/ccgg/trends/global.html)〔広報〕) |
 | 高さごとの気温 | 平均の空気を表す「標準大気(1976年)」([NASAの記録](https://ntrs.nasa.gov/citations/19770009539))では、海面で15℃、1013.25hPa。高さ11kmまで1kmごとに6.5℃下がり、20kmまで−56.5℃のまま変わらず、47kmの−2.5℃まで上がったあと、また下がる([Liew ほか 2005](https://ntrs.nasa.gov/api/citations/20050207438/downloads/20050207438.pdf)〔本文〕の付録)。高さ86〜91kmは−86.3℃、110kmで−33℃、120kmで87℃([Minzner 1976](https://ntrs.nasa.gov/api/citations/19770003812/downloads/19770003812.pdf)〔本文〕) |
-| 9月の平年値(1991〜2020年) | 東京は平均23.3℃、最高27.5℃、海面の気圧1013.0hPa([気象庁](https://www.data.jma.go.jp/stats/etrn/view/nml_sfc_ym.php?prec_no=44&block_no=47662)〔抜粋〕)。ニューヨークのセントラルパークは平均20.7℃、最高24.6℃([米国国立気象局](https://www.weather.gov/media/okx/Climate/CentralPark/nycnormals.pdf)〔抜粋〕)。パリのモンスリ公園は平均17.2℃、最高21.5℃([フランス気象局](https://donneespubliques.meteofrance.fr/FichesClim/FICHECLIM_75114001.pdf)〔抜粋〕)。小笠原の父島は平均27.7℃、海面の気圧1011.5hPa([気象庁](https://www.data.jma.go.jp/stats/etrn/view/nml_sfc_ym.php?prec_no=44&block_no=47971)〔抜粋〕) |
-| 小笠原の海の水温 | 父島の港の9月の平年値は27.6℃([東京都](https://www.ifarc.metro.tokyo.lg.jp/survey/uploads/c1cc4124e605d9b49c6efe7b10e1058f.pdf)〔抜粋〕)。9月の深さ100mで約21℃、200mで約18℃、400mで14.3〜15.0℃、500mで11.5〜12.0℃([東京都](https://www.ifarc.metro.tokyo.lg.jp/survey/uploads/1830daf7dd93409c9cb10034ac2aea43.pdf)〔抜粋〕)。12月の測定では、600mで10.5℃、800mで6.2℃、1,000mで4.1℃([北海道大学](https://eprints.lib.hokudai.ac.jp/repo/huscap/all/64982/Data.Rec.Oceanogr.Obs.Expl.Fish.58.61.pdf)〔抜粋〕) |
-| 水圧と塩分 | 水圧は、10mもぐるごとに約1気圧増える([NOAA](https://oceanexplorer.noaa.gov/ocean-fact/animal-pressure/)〔広報〕)。塩分は、海水1kgに約35g([ロジャー・ウィリアムズ大学](https://rwu.pressbooks.pub/webboceanography/chapter/5-3-salinity-patterns/)〔抜粋〕) |
+| 9月の平年値(1991〜2020年) | 東京は平均23.3℃、最高27.5℃、海面の気圧1013.0hPa([気象庁](https://www.data.jma.go.jp/stats/etrn/view/nml_sfc_ym.php?prec_no=44&block_no=47662)〔広報〕)。ニューヨークのセントラルパークは平均20.7℃(69.2°F)、最高24.6℃(76.2°F)([米国国立気象局](https://www.weather.gov/media/okx/Climate/CentralPark/nycnormals.pdf)〔広報〕)。パリのモンスリ公園は平均17.2℃、最高21.5℃([フランス気象局](https://donneespubliques.meteofrance.fr/FichesClim/FICHECLIM_75114001.pdf)〔広報〕)。小笠原の父島は平均27.7℃、海面の気圧1011.5hPa([気象庁](https://www.data.jma.go.jp/stats/etrn/view/nml_sfc_ym.php?prec_no=44&block_no=47971)〔広報〕) |
+| 小笠原の海の水温 | 9月の平年値は、父島の港で27.6℃。沖の18地点では、深さ5mで27.7〜28.4℃、100mで20.3〜21.4℃、200mで17.9〜18.3℃、300mで16.5〜16.9℃、400mで14.3〜15.0℃、500mで11.5〜12.2℃([東京都](https://www.ifarc.metro.tokyo.lg.jp/survey/uploads/c1cc4124e605d9b49c6efe7b10e1058f.pdf)〔広報〕の表1)。その下は、[気象庁の観測船](https://www.data.jma.go.jp/kaiyou/db/vessel_obs/data-report/html/ship/ship.html)の測定の数値から平均した。2018〜2025年の5回の航海(11〜2月)で、北西の沖を中心に50か所(北緯26.0〜29.2度、東経140.2〜143.0度)で測ったもの。600mで9.4℃(航海ごとの平均は8.0〜10.0℃)、800mで5.6℃、1,000mで4.0℃ |
+| 水圧と塩分 | 水圧は、10mもぐるごとに約1気圧増える([NOAA](https://oceanexplorer.noaa.gov/ocean-fact/animal-pressure/)〔広報〕)。塩分は、上の気象庁の測定で、海水1kgに約34〜35g |
 
 ### 2.2 月
 
@@ -64,7 +64,7 @@
 | 場所 | 温度 | 圧力 |
 |---|---|---|
 | 街と、海の上 | 「気温」。海面での値(次の表)から、1km昇るごとに6.5℃下げる | 「気圧」。海面での値 p₀ から、p₀ × (1 − 0.0065 × 高さ(m) ÷ 海面の気温(K))^5.256 で求める |
-| 海の中 | 「水温」。2.1の値を直線でつなぐ。深さ600mより下は12月の測定 | 「水圧」。海水の重さで1mごとに100.45hPa増やし、気圧の何倍かで示す |
+| 海の中 | 「水温」。2.1の値を直線でつなぐ。500mまでは沖の18地点の平均で、海面は深さ5mの28.0℃とする。600mから下は気象庁の観測船の平均 | 「水圧」。海水の重さで1mごとに100.45hPa増やし、気圧の何倍かで示す |
 | 月 | 「地面」。機体の真下の、地面の温度 | 夜の側の3×10⁻¹²hPa。「ほぼ0」と示す |
 | 火星 | 「気温」。バイキング1号が午後4時ごろに測った値を直線でつなぐ | 「気圧」。同じ測定の値を、桁数でつなぐ。塵旋風の中では、最大0.05hPa(5Pa)下がる |
 | 宇宙 | 「船体」。日なたでは394K ÷ √(太陽からの距離。天文単位)、天体のかげでは116K | 「ほぼ0」と示す |
