@@ -7,7 +7,7 @@ import type { MappedGlobe } from '../world/mapped';
 const REFRESH = 0.25; // 選び直す間隔(秒)
 const LEAST = 26;     // これより小さく見える地形の名前は出さない(px)
 // 地名が重ならないようにする表示
-const PANELS = '.fi-target, #landings, #map, #map-tools, #readout, .fi-actions button, .fi-keys, .fi-touch, #card, #console, .marker';
+const PANELS = '#toolbar button, #sound summary, .fi-target, #landings, #map, #map-tools, #readout, .fi-actions button, .fi-keys, .fi-touch, #card, #console, .marker';
 const SEEN: CheckVisibilityOptions = { opacityProperty: true, visibilityProperty: true };
 
 interface Spot {
