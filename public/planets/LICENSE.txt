@@ -1,0 +1,52 @@
+惑星と月の地図・標高・地名のデータについて / About the planetary data in this folder
+================================================================================
+
+探査機と望遠鏡の公開データを加工して作りました。作り方と、元の値から変えた所は
+docs/06_planets.md と tools/planets/ にあります。
+米国地質調査所(USGS)と NASA のデータは、著作権の対象になりません(パブリックドメイン)。
+提供元が、このアプリを推奨しているわけではありません。
+
+The files here are derived, with changes, from the public data listed below.  Data of the
+U.S. Geological Survey and NASA are in the public domain.  None of the providers endorses this app.
+How the files were made: docs/06_planets.md and tools/planets/.
+
+--------------------------------------------------------------------------------
+mercury*.webp, venus-radar*.webp, moon*.webp, mars*.webp, *-slope*.webp,
+mercury-height.bin, venus-height.bin, moon-height.bin, mars-height.bin
+
+  USGS Astrogeology Science Center / NASA     https://astrogeology.usgs.gov/search
+    Mercury_MESSENGER_MDIS_Basemap_MD3Color_Mosaic_Global_665m    NASA / Johns Hopkins APL / Carnegie Institution
+    Mercury_Messenger_USGS_DEM_Global_665m_v2                     USGS / NASA / Johns Hopkins APL / Carnegie Institution
+    Venus_Magellan_C3-MDIR_Global_Mosaic_2025m                    NASA / JPL / USGS
+    Venus_Magellan_Topography_Global_4641m_v02                    NASA / JPL / MIT / USGS
+    Lunar_Clementine_UVVIS_WarpMosaic_5Bands_200m                 NASA / USGS
+    Lunar_LRO_LOLA_Global_LDEM_118m_Mar2014                       NASA / GSFC / MIT
+    Mars_Viking_ClrMosaic_global_925m                             NASA / JPL / USGS
+    Mars_MGS_TES_Albedo_mosaic_global_7410m                       NASA / JPL / ASU
+    Mars_MGS_MOLA_DEM_mosaic_global_463m                          NASA / GSFC / MIT
+
+--------------------------------------------------------------------------------
+jupiter*.webp, saturn*.webp, saturn-rings.png, uranus*.webp, neptune*.webp
+(and the colours of mars*.webp)
+
+  Based on observations made with the NASA/ESA Hubble Space Telescope, obtained from the data
+  archive at the Space Telescope Science Institute (STScI).  Images of the
+  Outer Planet Atmospheres Legacy (OPAL) program, https://archive.stsci.edu/hlsp/opal ,
+  and program 17879 (Mars), by way of https://registry.opendata.aws/hst/
+
+--------------------------------------------------------------------------------
+earth-height.bin
+
+  Terrain Tiles: https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+  3DEP data courtesy of the U.S. Geological Survey
+  SRTM data courtesy of the U.S. Geological Survey
+  GMTED2010 data courtesy of the U.S. Geological Survey
+  ETOPO1: DOC/NOAA/NESDIS/NCEI > National Centers for Environmental Information, NESDIS, NOAA,
+  U.S. Department of Commerce
+
+--------------------------------------------------------------------------------
+*-names.json
+
+  Gazetteer of Planetary Nomenclature: International Astronomical Union (IAU) Working Group for
+  Planetary System Nomenclature, U.S. Geological Survey, NASA     https://planetarynames.wr.usgs.gov/
+  日本語の名前は、広く使われている物だけを加えました。
