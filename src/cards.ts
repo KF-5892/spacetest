@@ -1,8 +1,9 @@
-import { EARTH_AIR, MARS_AIR, SEA_WATER } from './atmosphere';
+import { along, EARTH_AIR, MARS_AIR, SEA_WATER, VENUS_AIR } from './atmosphere';
 import type { Zone } from './atmosphere';
+import { SITE_CARDS } from './sitecards';
 import type { Profile } from './ui/profile';
 
-// 解説カードの中身(FR-22)。天体や見どころの名前で引く。
+// 解説カードの中身(FR-22)。天体や見どころの名前で引く。実際の地形に降りる場所のものは sitecards.ts にある。
 // 数値の根拠は、月・火星・海の見どころは docs/03_surface-objects.md に、街は docs/04_earth-data.md に、
 // 気温と大気は docs/05_atmosphere.md に、確認の度合いとともにまとめてある
 
@@ -15,6 +16,8 @@ export interface Card {
 }
 
 export const CARDS: Readonly<Record<string, Card | undefined>> = {
+  ...SITE_CARDS,
+
   地球: {
     figures: [
       ['直径', '12,756 km'],
@@ -34,7 +37,7 @@ export const CARDS: Readonly<Record<string, Card | undefined>> = {
       ['大気', 'ほとんどない'],
     ],
     text: '地球との間には、地球が30個並びます。暗く見える「海」は、大昔の溶岩が固まった平原です。昼と夜の温度の差は、約300℃にもなります。',
-    note: '降りた先は、実際の場所ではなく、探査の結果をもとに作った地形です。',
+    note: '「見本の地形」だけは、実際の場所ではなく、探査の結果をもとに作った地形です。',
     sources: [['NASA', 'https://science.nasa.gov/moon/facts/']],
   },
   火星: {
@@ -46,7 +49,7 @@ export const CARDS: Readonly<Record<string, Card | undefined>> = {
       ['地面の気圧', '地球の約160分の1'],
     ],
     text: '赤いのは、土に含まれる鉄がさびているためです。太陽系で最も大きい峡谷、マリネリス峡谷があります。長さは約3,870 km、最も深い所は約9.3 kmです。',
-    note: '降りた先は、実際の場所ではなく、探査の結果をもとに作った地形です。',
+    note: '「見本の地形」だけは、実際の場所ではなく、探査の結果をもとに作った地形です。',
     sources: [['NASA', 'https://science.nasa.gov/mars/facts/']],
   },
   水星: {
@@ -406,6 +409,7 @@ export const CARDS: Readonly<Record<string, Card | undefined>> = {
 const AIR_CHART = { title: '高さごとの気温', measure: '高さ', unit: 'km', down: false, ticks: [0, 40, 80, 120], heat: [-150, -100, -50, 0, 50, 100] };
 const EARTH_LINE = { name: '地球', points: EARTH_AIR };
 const MARS_LINE = { name: '火星', points: MARS_AIR };
+const LOW_EARTH = { name: '地球', points: [...EARTH_AIR.filter(([km]) => km < 60), [60, along(EARTH_AIR, 60)] as const] };
 
 // 大気の解説(FR-34)。計器を押すと、今いる所のものを開く
 export const AIR_CARDS: Readonly<Record<Zone, Card & { readonly title: string }>> = {
@@ -456,8 +460,31 @@ export const AIR_CARDS: Readonly<Record<Zone, Card & { readonly title: string }>
     ],
     chart: { ...AIR_CHART, lines: [MARS_LINE, EARTH_LINE] },
     text: '空気が薄くて熱をためられないので、昼と夜の差が大きくなります。探査車のいるジェゼロ・クレーターでは、正午の地面が5℃まで暖まりますが、空気は−23℃までしか上がりません。冬には二酸化炭素が極で凍って地面に積もり、気圧が季節で大きく変わります。2025年には、塵旋風などで起きる小さな放電も見つかりました。',
-    note: '計器の値は、1976年にバイキング1号が降りながら測った値を、谷底の深さまで延ばしたものです。',
+    note: '計器の値は、1976年にバイキング1号が降りながら測った値を、その場所の標高に合わせて読んだものです。',
     sources: [['NASA', 'https://nssdc.gsfc.nasa.gov/planetary/factsheet/marsfact.html'], ['バイキング1号の観測', 'https://pds-atmospheres.nmsu.edu/data_and_services/atmospheres_data/MARS/viking/logs/Seiff%20JGR%201977.pdf'], ['探査車の気温の記録', 'https://science.nasa.gov/blog/daily-records-of-atmospheric-temperature-with-perseverance/'], ['放電の発見', 'https://www.jpl.nasa.gov/news/nasa-rover-detects-electric-sparks-in-mars-dust-devils-storms/']],
+  },
+  venus: {
+    title: '金星の大気',
+    figures: [
+      ['平均の地面の気圧', '約92,100 hPa(地球の約91倍)'],
+      ['平均の地面の気温', '約462℃'],
+      ['1 km昇るごとに', '約8℃下がる'],
+    ],
+    chart: { title: '高さごとの気温', measure: '高さ', unit: 'km', down: false, ticks: [0, 20, 40, 60], heat: [-100, 0, 100, 200, 300, 400, 500], lines: [{ name: '金星', points: VENUS_AIR }, LOW_EARTH], layers: [['硫酸の雲', 54]] },
+    text: '厚い二酸化炭素の大気が熱を逃がさないので、太陽にもっと近い水星より熱くなります。高い山ほど涼しく、高さ約11 kmのマクスウェル山脈の頂上は約380℃、気圧は平均の地面の半分ほどです。高さ50 kmまで昇ると、気圧は地球の海面とほぼ同じになりますが、気温はまだ約77℃あります。',
+    note: '計器の値は、探査機の観測をまとめた標準の大気の表を、高さに合わせて読んだものです。',
+    sources: [['標準の大気(VIRA)', 'https://ntrs.nasa.gov/api/citations/20070032693/downloads/20070032693.pdf'], ['NASA', 'https://nssdc.gsfc.nasa.gov/planetary/factsheet/venusfact.html']],
+  },
+  mercury: {
+    title: '水星の大気',
+    figures: [
+      ['昼の地面(0度と180度)', '約430℃'],
+      ['昼の地面(東西90度)', '約300℃'],
+      ['夜の地面', '約−170℃'],
+    ],
+    text: '空気がほとんどないので、昼と夜の温度は約600℃も違います。水星は、太陽を2周する間に3回自転します。そのため、太陽にいちばん近づくころに真昼になるのは、いつも経度0度か180度の所です。そこは、東西90度の所より130℃ほど熱くなります。',
+    note: '計器の値は、写真に写っている日ざしの向きから計算した、真下の地面の温度です。',
+    sources: [['ESA', 'https://www.esa.int/Our_Activities/Space_Science/BepiColombo/Meet_Mercury'], ['水星の温度の研究(2024年)', 'https://iopscience.iop.org/article/10.3847/PSJ/ad0e6d']],
   },
   space: {
     title: '宇宙空間',

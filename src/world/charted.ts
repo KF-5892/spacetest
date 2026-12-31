@@ -1,0 +1,55 @@
+import type * as THREE from 'three';
+import type { BodyKind } from '../sky/bodies';
+
+// 緯度と経度で読める景色。宇宙から見た惑星(mapped.ts)と、実際の地形に降りた地表(site/site.ts)が、同じ道具(ui/maptools.ts)で使える
+
+export type Layer = 'look' | 'strong' | 'radar' | 'height' | 'slope' | 'deep';
+
+// 景色に重ねるものと、その切り替え
+export interface Views {
+  names: boolean;
+  grid: boolean;
+  plain: boolean;
+  spin: boolean;
+}
+
+export interface Spot {
+  lat: number;
+  lon: number; // 東経(-180〜180)
+}
+
+// 照準の先の地点
+export interface Readout extends Spot {
+  at: THREE.Vector3;     // 景色の中での位置
+  height: number | null; // 基準面からの高さ(m)
+  slope?: number;        // 地面の傾き(度)
+  grain?: readonly [photo: number, height: number]; // 使っているデータの細かさ。写真の1画素と、標高の点の間隔(m)
+}
+
+// 色で表した値の読み方
+export interface Legend {
+  low: number;
+  high: number;
+  unit: string;
+  colors: readonly (readonly [value: number, color: string])[];
+  ticks: readonly number[];
+  value(at: Readout): number | null;
+  note?: string;
+}
+
+export interface Charted {
+  readonly kind: BodyKind;
+  readonly unit: number; // この座標での1の長さ(km)
+  readonly layers: readonly Layer[];
+  readonly layer: Layer;
+  readonly views: readonly (keyof Views)[]; // 使える切り替え
+  readonly legend: Legend | null;
+  grid?: boolean; // 経緯線を引くか。宇宙から見た惑星では、別に受け取る
+  nameOf(layer: Layer): string;
+  setLayer(layer: Layer): void;
+  request(near: boolean): void;
+  // その地点の、景色の中での位置を out に入れる。戻り値は、正面からどれだけ見えているか。1で真正面、0より小さければ裏側
+  find(spot: Spot, eye: THREE.Vector3, out: THREE.Vector3): number;
+  hides?(at: THREE.Vector3, eye: THREE.Vector3): boolean; // at が、手前の地形の陰になっているか
+  aim(eye: THREE.Vector3, way: THREE.Vector3): Readout | null; // eye から way の向きに見える地点
+}

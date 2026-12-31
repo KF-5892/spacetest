@@ -1,13 +1,14 @@
 // 機体の外の温度と圧力(FR-34)。計器(ui/gauges.ts)と、大気の解説に使う。
 // 数値と式の根拠は、確認の度合いとともに docs/05_atmosphere.md にまとめてある
 
-export type Zone = 'space' | 'earth' | 'sea' | 'moon' | 'mars';
+export type Zone = 'space' | 'earth' | 'sea' | 'moon' | 'mars' | 'mercury' | 'venus';
 
 export interface Outside {
   zone: Zone;      // 計器の名前と、大気の解説の中身を決める
   celsius: number; // 気温。水の中では水温。空気のない所では、地面や船体の温度
   hpa: number;     // 気圧。水の中では水圧
   when: string;    // 温度に添える言葉。季節と時刻、または日なたか日かげか
+  km?: number;     // 大気の解説のグラフでの高さ。省くと、機体の高さ
 }
 
 // 海面の高さでの、その季節と時刻の空気
@@ -42,6 +43,10 @@ export const GASES: Readonly<Partial<Record<Zone, readonly Gas[]>>> = {
     { name: 'アルゴン', percent: 1.94, color: ARGON },
     { name: '酸素', percent: 0.16, color: OXYGEN },
   ],
+  venus: [
+    { name: '二酸化炭素', percent: 96.5, color: CARBON_DIOXIDE },
+    { name: '窒素', percent: 3.5, color: NITROGEN },
+  ],
 };
 
 type Row = readonly [at: number, celsius: number];
@@ -67,6 +72,12 @@ export const SEA_WATER: readonly Row[] = [
   [0, 28], [100, 20.9], [200, 18.1], [300, 16.7], [400, 14.6], [500, 11.8], [600, 9.4], [800, 5.6], [1000, 4],
 ];
 
+// 金星の大気の標準の表(VIRA)。平均の地面からの高さ(km)と、気温、気圧
+const VENUS_ENTRY: readonly (readonly [km: number, celsius: number, hpa: number])[] = [
+  [0, 462.2, 92100], [10, 385.1, 47390], [20, 307.6, 22520], [30, 223.8, 9581], [40, 144.5, 3501], [50, 77.4, 1066], [60, -10.4, 235.7],
+];
+export const VENUS_AIR: readonly Row[] = VENUS_ENTRY.map(([km, celsius]) => [km, celsius]);
+
 const KELVIN = 273.15;
 export const ATMOSPHERE = 1013.25; // 1気圧(hPa)
 
@@ -89,19 +100,39 @@ export function seaWater({ hpa }: Climate, depth: number): Outside {
   return { zone: 'sea', celsius: along(SEA_WATER, depth), hpa: hpa + 100.45 * depth, when: '小笠原の海' };
 }
 
-const LOG_ENTRY = MARS_ENTRY.map(([km, , hpa]) => [km, Math.log(hpa)]);
+const logged = (rows: readonly (readonly [number, number, number])[]) => rows.map(([km, , hpa]) => [km, Math.log(hpa)]);
+const LOG_ENTRY = logged(MARS_ENTRY);
 export function marsAir(km: number): Outside {
-  return { zone: 'mars', celsius: along(MARS_ENTRY, km), hpa: Math.exp(along(LOG_ENTRY, km)), when: '午後4時ごろ' };
+  return { zone: 'mars', celsius: along(MARS_ENTRY, km), hpa: Math.exp(along(LOG_ENTRY, km)), when: '午後4時ごろ', km };
+}
+export const VIKING_FLOOR = -3.62; // バイキング1号の着陸した所の標高(km)。火星の標高の地図(MOLA)から読み取った
+
+const LOG_VENUS = logged(VENUS_ENTRY);
+export function venusAir(km: number): Outside {
+  return { zone: 'venus', celsius: along(VENUS_ENTRY, km), hpa: Math.exp(along(LOG_VENUS, km)), when: '昼も夜もほぼ同じ', km };
 }
 
 const MOON_NOON = 392;  // 真上から日の当たる、月の地面の温度(K)
 const MOON_SHADE = 155; // 日かげの地面(K)。まわりの日なたから届く光と赤外線で、わずかに暖まる
+const POLAR_SHADE = 90; // 極の近くの、日のまったく当たらないクレーターの底(K)
 export const MOON_HPA = 3e-12;
 
-// 月の地面の温度。sunlit は日の当たる割合(0..1)、slant は地面に対する太陽の高さの正弦。
+// 日の当たる地面の温度(℃)。noon は真上から日が当たるとき、shade は日かげの温度(K)。sunlit は日の当たる割合(0..1)、slant は地面に対する太陽の高さの正弦。
 // 受けた熱をすべて赤外線で返すとして、温度は熱の4乗根に比例する
-export function moonGround(sunlit: number, slant: number): number {
-  return (MOON_NOON ** 4 * sunlit * Math.max(slant, 0) + MOON_SHADE ** 4) ** 0.25 - KELVIN;
+function ground(noon: number, shade: number, sunlit: number, slant: number): number {
+  return (noon ** 4 * sunlit * Math.max(slant, 0) + shade ** 4) ** 0.25 - KELVIN;
+}
+
+export function moonGround(sunlit: number, slant: number, polar = false): number {
+  return ground(MOON_NOON, polar ? POLAR_SHADE : MOON_SHADE, sunlit, slant);
+}
+
+// 水星の地面。太陽にいちばん近づくときに真昼になる経度(0度と180度)では、その間の経度(東西90度)より、昼の温度が高い
+const MERCURY_NOON = [570, 700] as const; // K
+const MERCURY_NIGHT = 100;
+export function mercuryGround(lon: number, sunlit: number, slant: number): number {
+  const [cool, hot] = MERCURY_NOON.map((kelvin) => kelvin ** 4);
+  return ground((cool + (hot - cool) * Math.cos((lon * Math.PI) / 180) ** 2) ** 0.25, MERCURY_NIGHT, sunlit, slant);
 }
 
 // 空気のない宇宙での、船体の表面の温度。au は太陽からの距離で、shadow は、日をさえぎっている天体の名前

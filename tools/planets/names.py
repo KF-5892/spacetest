@@ -3,11 +3,13 @@
   python names.py <出力先>
 
 元は USGS の Gazetteer of Planetary Nomenclature(asc-planetarynames-data)。
-月の「クレーターの名前+英字」の衛星クレーターと、宇宙飛行士の付けた小さな地名は除く。
-1件は [名前, 緯度, 東経, 大きさkm, 種類の記号, 日本語の名前(あれば)]。大きい順。緯度は中心から測った角度
+月の「クレーターの名前+英字」の衛星クレーターは除く。
+1件は [名前, 緯度, 東経, 大きさkm, 種類の記号, 日本語の名前, 範囲]。大きい順。緯度は中心から測った角度。日本語の名前がなければ null。
+範囲は [南, 北, 西, 東] の緯度と経度で、円ではない地形にだけ付ける
 """
 import io
 import json
+import math
 import struct
 import sys
 import zipfile
@@ -27,13 +29,14 @@ Montes Alpes=アルプス山脈 Montes Caucasus=コーカサス山脈 Montes Car
 Montes Rook=ルック山脈 Vallis Alpes=アルプス谷 Rupes Recta=直線の壁 Tycho=ティコ Copernicus=コペルニクス Kepler=ケプラー Aristarchus=アリスタルコス
 Plato=プラトン Clavius=クラビウス Ptolemaeus=プトレマイオス Grimaldi=グリマルディ Gassendi=ガッサンディ Langrenus=ラングレヌス Petavius=ペタビウス
 Theophilus=テオフィルス Archimedes=アルキメデス Eratosthenes=エラトステネス Tsiolkovskiy=ツィオルコフスキー Aitken=エイトケン Apollo=アポロ
-Hertzsprung=ヘルツシュプルング Korolev=コロリョフ Shackleton=シャクルトン Statio Tranquillitatis=静かの基地''',
+Hertzsprung=ヘルツシュプルング Korolev=コロリョフ Shackleton=シャクルトン Shoemaker=シューメーカー Statio Tranquillitatis=静かの基地
+Taurus-Littrow Valley=タウルス・リットロウ谷 Rima Hadley=ハドレー谷 Mons Hadley=ハドレー山''',
     'mars': '''Olympus Mons=オリンポス山 Ascraeus Mons=アスクレウス山 Pavonis Mons=パボニス山 Arsia Mons=アルシア山 Alba Mons=アルバ山 Elysium Mons=エリシウム山
 Valles Marineris=マリネリス峡谷 Hellas Planitia=ヘラス平原 Argyre Planitia=アルギル平原 Isidis Planitia=イシディス平原 Utopia Planitia=ユートピア平原
 Acidalia Planitia=アキダリア平原 Chryse Planitia=クリュセ平原 Amazonis Planitia=アマゾニス平原 Arcadia Planitia=アルカディア平原
 Elysium Planitia=エリシウム平原 Meridiani Planum=メリディアニ高原 Syrtis Major Planum=大シルチス高原 Arabia Terra=アラビア大陸 Noachis Terra=ノアキス大陸
 Terra Cimmeria=キンメリア大陸 Terra Sirenum=シレーン大陸 Noctis Labyrinthus=夜の迷宮 Planum Boreum=北極高原 Planum Australe=南極高原
-Vastitas Borealis=北の大平原 Gale=ゲール Jezero=ジェゼロ Gusev=グセフ Kasei Valles=カセイ谷 Ares Vallis=アレス谷''',
+Vastitas Borealis=北の大平原 Gale=ゲール Aeolis Mons=シャープ山 Jezero=ジェゼロ Gusev=グセフ Kasei Valles=カセイ谷 Ares Vallis=アレス谷''',
     'venus': '''Ishtar Terra=イシュタル大陸 Aphrodite Terra=アフロディーテ大陸 Lada Terra=ラダ大陸 Maxwell Montes=マクスウェル山脈 Maat Mons=マアト山
 Beta Regio=ベータ地域 Alpha Regio=アルファ地域 Atla Regio=アトラ地域 Lakshmi Planum=ラクシュミ高原 Baltis Vallis=バルティス谷 Sapas Mons=サパス山
 Cleopatra=クレオパトラ Mead=ミード''',
@@ -56,6 +59,20 @@ def table(blob):
         yield out
 
 
+SCARP = 'Scarp'  # アポロ17号の谷を横切る、細長い断崖
+RADIUS = {'mercury': 2439.7, 'venus': 6051.8, 'moon': 1737.4, 'mars': 3389.5}
+
+
+def span(row, body):
+    """地形の範囲。クレーターは円とみなす。極を含むものと、金星(値がつぶれているものが多い)は使わない"""
+    if row['code'] == 'AA' or body == 'venus' or row['name'] == SCARP:
+        return None
+    south, north, west, east = (float(row[key]) for key in ('min_lat', 'max_lat', 'min_lon', 'max_lon'))
+    if max(-south, north) > 85 or not 0 < east - west < 200 or south >= north:
+        return None
+    return [round(value, 2 if float(row['diameter'] or 0) >= 10 else 4) for value in (south, north, west, east)]
+
+
 def main(folder):
     for body, words in JAPANESE.items():
         known = {}
@@ -73,19 +90,24 @@ def main(folder):
         archive = zipfile.ZipFile(io.BytesIO(fetch(SOURCE.format(body.upper()))))
         rows = []
         for row in table(archive.read(next(name for name in archive.namelist() if name.endswith('.dbf')))):
-            if row['code'] == 'SF' or row['type'].startswith(('Satellite', 'Astronaut')):
+            if row['code'] == 'SF' or row['type'].startswith('Satellite'):
                 continue
             lon = (float(row['center_lon']) + 180) % 360 - 180
             size = float(row['diameter'] or 0)
-            item = [row['name'], round(float(row['center_lat']), 2), round(lon, 2), round(size, 1 if size < 100 else 0), row['code']]
-            if row['name'] in pairs:
-                item.append(pairs.pop(row['name']))
+            box = span(row, body)
+            if box and not size:  # 大きさの値がないものは、範囲から求める
+                size = math.radians(max(box[1] - box[0], (box[3] - box[2]) * math.cos(math.radians(float(row['center_lat']))))) * RADIUS[body]
+            fine = 2 if size >= 10 else 4
+            item = [row['name'], round(float(row['center_lat']), fine), round(lon, fine), round(size, 2 if size < 10 else 1) if size < 100 else round(size),
+                    'RU' if row['name'] == SCARP else row['code'], pairs.pop(row['name'], None), box]
+            while item[-1] is None:
+                item.pop()
             rows.append(item)
         rows.sort(key=lambda item: -item[3])
         assert not pairs, pairs
         with open(f'{folder}/{body}-names.json', 'w') as out:
             json.dump(rows, out, ensure_ascii=False, separators=(',', ':'))
-        print(body, len(rows), '訳', sum(len(item) > 5 for item in rows), sorted({item[4] for item in rows}))
+        print(body, len(rows), '訳', sum(len(item) > 5 and item[5] is not None for item in rows), '範囲', sum(len(item) > 6 for item in rows), sorted({item[4] for item in rows}))
 
 
 if __name__ == '__main__':

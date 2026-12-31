@@ -10,6 +10,7 @@ import type { BodyKind } from './sky/bodies';
 //  - 目印クリックで自動接近(FR-21)。天体に近いほどゆっくり飛び、表面をよく見られるようにする
 //  - 地表では地形クリアランスで地面にめり込まない。地球の海では水面を抜けてもぐれる(FR-27)
 //  - 街では、建物の間でも避けられるよう、低いほどゆっくり飛ぶ(FR-28)
+//  - 実際の地形(FR-74)では、昇るほど速く飛び、広い地形を見て回れる
 // ============================================================
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -28,6 +29,7 @@ const SEABED_CLEARANCE = 4;   // 水の中では見通しが短いので、海�
 const BODY_CLEARANCE = 1.12; // 宇宙で天体にめり込まない最短距離(半径比。大気の表示より外側)
 const DETOUR = 1.7;          // 自動操縦で、天体の裏へ回り込むときに離れる距離(半径比)
 const CRUISE = 760;          // 宇宙での最高速(u/s)。ブーストでは2.5倍
+const WIDE_EASE = 600;       // 広い地表で、ふだんの速さになる高さ。その2倍の高さなら、2倍の速さで飛ぶ
 
 export interface FlightTelemetry {
   speed: number;        // u/s
@@ -78,6 +80,7 @@ export class FreeFlight {
   private readonly m = new THREE.Matrix4();
   private readonly tmp = new THREE.Vector3();
   private readonly ahead = new THREE.Vector3();
+  private readonly seen = new THREE.Vector3();
   private fov = 62;
 
   // speed は機首方向の初速(負なら後退)
@@ -85,7 +88,7 @@ export class FreeFlight {
     this.pos.copy(pose.pos);
     this.surface = surface;
     this.approach = null;
-    this.aimAt(pose.look);
+    this.aimAt(this.sight(pose.look));
     this.orientation(this.quat);
     this.vel.set(0, 0, -speed).applyQuaternion(this.quat);
   }
@@ -97,6 +100,11 @@ export class FreeFlight {
     this.euler.setFromQuaternion(this.quat, 'YXZ');
     this.yaw = this.euler.y;
     this.pitch = THREE.MathUtils.clamp(this.euler.x, -MAX_PITCH, MAX_PITCH);
+  }
+
+  // 見る物の、実際に見える位置。広い地表では、天体の丸みで沈む
+  private sight(look: THREE.Vector3): THREE.Vector3 {
+    return this.surface?.drawn?.(look, this.pos, this.seen) ?? look;
   }
 
   setKey(code: string, down: boolean): void {
@@ -156,7 +164,7 @@ export class FreeFlight {
 
   // 離脱の暗転に入るとき、地表から跳ね上がる
   climb(): void {
-    this.vel.y = Math.max(this.vel.y, 320);
+    this.vel.y = Math.max(this.vel.y, this.surface?.wide ? 320 * this.ease : 320);
   }
 
   private get submerged(): boolean {
@@ -167,8 +175,9 @@ export class FreeFlight {
     return this.approach?.name ?? null;
   }
 
-  // 速さと加速の加減。街では、地面に近いほど小さくする
+  // 速さと加速の加減。街では、地面に近いほど小さくする。広い地表では、昇るほど大きくする
   private get ease(): number {
+    if (this.surface?.wide) return Math.max(this.altitude / WIDE_EASE, 0.35);
     return this.surface?.cruise ? THREE.MathUtils.clamp(this.altitude / 260, 0.35, 1) : 1;
   }
 
@@ -215,7 +224,7 @@ export class FreeFlight {
 
     // 速度に応じた軽いFOVキック(快適モードで減衰: NFR-33)
     const speed = this.vel.length();
-    const ref = this.surface ? 260 : 820;
+    const ref = this.surface ? 260 * (this.surface.wide ? this.ease : 1) : 820;
     const targetFov = 62 + (Math.min(10, (speed / ref) * 10) + this.widen) * (comfort ? 0.4 : 1);
     this.fov += (targetFov - this.fov) * Math.min(1, dt * 4);
     setFov(camera, this.fov);
@@ -242,10 +251,12 @@ export class FreeFlight {
     surface?.wrap(dir); // 同じ地形が繰り返す地表では、近い方へ向かう
     let left = dir.length() - ap.stop;
     const across = Math.hypot(dir.x, dir.z);
+    const swift = surface?.wide ? this.ease : 1;
     if (surface?.cruise) {
-      // 街では、建物の上まで昇ってから向かい、近づいたら降りる
-      const high = Math.max(ap.pos.y, surface.heightAt(this.pos.x, this.pos.z) + surface.cruise);
-      const near = Math.min(1, 300 / across);
+      // 街では、建物の上まで昇ってから向かい、近づいたら降りる。広い地表では、遠いほど高く昇って急ぐ
+      const over = surface.wide ? THREE.MathUtils.clamp(0.12 * across, surface.cruise, 0.4 * surface.ceiling) : surface.cruise;
+      const high = Math.max(ap.pos.y, surface.heightAt(this.pos.x, this.pos.z) + over);
+      const near = Math.min(1, (surface.wide ? over : 300) / across);
       dir.set(dir.x * near, Math.min(high, ap.pos.y + 0.5 * Math.max(0, across - 200)) - this.pos.y, dir.z * near);
     } else if (!surface) this.detour(dir);
     const depth = surface?.sea ? -ap.pos.y : 0;
@@ -258,19 +269,21 @@ export class FreeFlight {
     const ahead = this.ahead.copy(this.pos).add(dir);
     if (surface?.cruise) ahead.y -= 0.65 * dir.y; // 昇り降りの間も、行く手の街を見せる
     if (ap.look) {
-      const turn = 1 - (surface?.cruise ? THREE.MathUtils.smoothstep(left, 100, 800) : THREE.MathUtils.smoothstep(left, 40, 260));
-      ahead.addScaledVector(ap.look, turn).addScaledVector(ap.pos, -turn);
+      const wide = surface?.wide ? ap.look.distanceTo(ap.pos) : 0;
+      const turn = 1 - (wide ? THREE.MathUtils.smoothstep(left, 0.15 * wide, 1.3 * wide)
+        : surface?.cruise ? THREE.MathUtils.smoothstep(left, 100, 800) : THREE.MathUtils.smoothstep(left, 40, 260));
+      ahead.addScaledVector(this.sight(ap.look), turn).addScaledVector(ap.pos, -turn);
     }
     const off = this.aimTowardEased(ahead, dt, 2.4);
     dir.normalize();
     const now = this.vel.dot(dir);
     const goal = THREE.MathUtils.clamp(left * ap.gain, 0, this.submerged ? 95 : !surface ? 620 : surface.cruise ? 420 * this.ease : 240);
-    const next = now + THREE.MathUtils.clamp(goal - now, -ap.brake * dt, ap.accel * dt);
+    const next = now + THREE.MathUtils.clamp(goal - now, -ap.brake * swift * dt, ap.accel * swift * dt);
     this.thrust = goal > now ? 0.6 : 0.15;
     // 目標方向の成分だけを置き換え、横ずれは減衰させる
     this.vel.addScaledVector(dir, -now).multiplyScalar(Math.exp(-3 * dt)).addScaledVector(dir, next);
     // 宇宙では、照準の先の座標がずれないよう、見ている物までの距離の1/250に近づくまで続ける
-    const near = surface ? 2 : Math.min(0.4, 0.004 * (ap.look ?? ap.pos).distanceTo(ap.look ? ap.pos : this.pos));
+    const near = surface ? Math.max(2, surface.wide && ap.look ? 0.002 * ap.look.distanceTo(ap.pos) : 0) : Math.min(0.4, 0.004 * (ap.look ?? ap.pos).distanceTo(ap.look ? ap.pos : this.pos));
     if (left < near && off < (surface ? 0.02 : 0.004)) this.approach = null;
   }
 
@@ -339,7 +352,7 @@ export class FreeFlight {
     }
     const gap = surface.sea
       ? THREE.MathUtils.lerp(SEABED_CLEARANCE, SURFACE_CLEARANCE, THREE.MathUtils.clamp(pos.y / SURFACE_CLEARANCE, 0, 1))
-      : SURFACE_CLEARANCE;
+      : surface.clearance?.(pos.x, pos.z) ?? SURFACE_CLEARANCE;
     const lift = rise + gap - pos.y;
     if (lift > 0) {
       pos.y += lift * Math.min(1, dt * 7);

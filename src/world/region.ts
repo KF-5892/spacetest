@@ -3,6 +3,7 @@ import type { Body } from '../freeflight';
 import { PLANETS, KM_PER_UNIT, radiusOf, BODIES } from '../sky/bodies';
 import type { BodyKind, PlanetKind } from '../sky/bodies';
 import { Frame, moonAt, planetAt } from '../sky/orbits';
+import type { Views } from './charted';
 import type { Globe } from './globe';
 import { MappedGlobe } from './mapped';
 
@@ -21,13 +22,6 @@ export interface Other {
   kind: PlanetKind;
   way: THREE.Vector3; // 向き
   au: number;         // 距離(天文単位)
-}
-
-export interface Views {
-  names: boolean;
-  grid: boolean;
-  plain: boolean;
-  spin: boolean;
 }
 
 const LIGHTS: Record<PlanetKind, string> = {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { BODIES, radiusOf } from '../sky/bodies';
+import { BODIES, KM_PER_UNIT, radiusOf } from '../sky/bodies';
 import type { BodyKind } from '../sky/bodies';
+import type { Charted, Layer, Legend, Readout, Spot, Views } from './charted';
 import { createRings } from './rings';
 
 // ============================================================
@@ -10,10 +11,8 @@ import { createRings } from './rings';
 //  - 起伏の陰影は、標高から求めた地面の傾きで付ける(強調しない)
 // ============================================================
 
-export type Layer = 'look' | 'strong' | 'radar' | 'height' | 'deep';
-
-export const LAYER_NAMES: Record<Layer, string> = {
-  look: '見た目の色', strong: '色を強調', radar: 'レーダー', height: '標高', deep: 'メタンの波長',
+const LAYER_NAMES: Record<Layer, string> = {
+  look: '見た目の色', strong: '色を強調', radar: 'レーダー', height: '標高', slope: '傾斜', deep: 'メタンの波長',
 };
 
 interface Spec {
@@ -40,11 +39,15 @@ export const MAPS: Record<BodyKind, Spec> = {
 };
 
 // 標高の色。基準の高さ0をはさんで、低いほど青く、高いほど赤茶色から白へ
-export const HEIGHT_RANGE = [-10, 22] as const; // km
+const HEIGHT_RANGE = [-10, 22] as const; // km
 export const HEIGHT_COLORS: readonly (readonly [km: number, color: string])[] = [
   [-10, '#10234f'], [-7, '#1c4a86'], [-4, '#3b82b4'], [-1.5, '#93c3cf'], [0, '#e4e3d3'],
   [2, '#d9b77d'], [4.5, '#b87a45'], [8, '#8a4030'], [12, '#7d4a52'], [22, '#ffffff'],
 ];
+const HEIGHT_LEGEND: Legend = {
+  low: HEIGHT_RANGE[0], high: HEIGHT_RANGE[1], unit: 'km', colors: HEIGHT_COLORS, ticks: [-8, -4, 0, 4, 8, 12, 20],
+  value: ({ height }) => height && height / 1000,
+};
 
 const HIGH = { wide: 1080, tall: 540, step: 20 }; // height.bin の升目の数と、値の刻み(m)
 
@@ -97,7 +100,7 @@ function heightTexture(metres: Int16Array): THREE.DataTexture {
 }
 
 let ramp: THREE.DataTexture | null = null;
-function heightRamp(): THREE.DataTexture {
+export function heightRamp(): THREE.DataTexture {
   if (ramp) return ramp;
   const [low, high] = HEIGHT_RANGE;
   const data = new Uint8Array(256 * 4);
@@ -219,13 +222,8 @@ void main() {
 }
 `;
 
-export interface Readout {
-  lat: number;
-  lon: number; // 東経(-180〜180)
-  height: number | null; // 基準面からの高さ(m)
-}
-
-export class MappedGlobe {
+export class MappedGlobe implements Charted {
+  readonly unit = KM_PER_UNIT;
   readonly group = new THREE.Group();
   readonly radius: number;
   readonly flat: number; // 極半径 ÷ 赤道半径
@@ -240,6 +238,7 @@ export class MappedGlobe {
   private heights: Int16Array | null = null;
   private readonly rings: ReturnType<typeof createRings> | null;
   private readonly turn = new THREE.Matrix4();
+  private readonly up = new THREE.Vector3();
   private closed = false;
   private shown = 0;
 
@@ -276,6 +275,19 @@ export class MappedGlobe {
     return this.spec.layers;
   }
 
+  nameOf(layer: Layer): string {
+    return layer === 'look' && this.kind === 'venus' ? '雲' : LAYER_NAMES[layer];
+  }
+
+  // 地球は降りる場所に合わせて回るので、自転を早送りできない
+  get views(): readonly (keyof Views)[] {
+    return this.kind === 'earth' ? ['names', 'grid', 'plain'] : ['names', 'grid', 'plain', 'spin'];
+  }
+
+  get legend(): Legend | null {
+    return this.layer === 'height' ? HEIGHT_LEGEND : null;
+  }
+
   // 画面いっぱいに広がるときの、中心から外側の端までの長さ。輪のある惑星では輪の端
   get reach(): number {
     return this.radius * (this.kind === 'saturn' ? 2.27 : 1);
@@ -306,6 +318,14 @@ export class MappedGlobe {
     if (!near || this.small) return;
     if (spec.steep) this.once('slope-large', () => this.loadSlopes('-slope'));
     if (spec.large.includes(layer)) this.once(`${layer}-large`, () => this.loadMap(layer, true));
+  }
+
+  // 地図の画像。まだなければ取り寄せて、届くまでは null を返す
+  sheet(layer: 'look' | 'radar'): THREE.Texture | null {
+    const large = !this.small && this.spec.large.includes(layer);
+    this.once(large ? `${layer}-large` : layer, () => this.loadMap(layer, large));
+    const map = this.maps.get(layer);
+    return map && (map.large || !large) ? map.texture : null;
   }
 
   private once(name: string, load: () => Promise<void>): void {
@@ -378,8 +398,14 @@ export class MappedGlobe {
     return out.set(r * Math.cos(l), y, -r * Math.sin(l));
   }
 
-  // eye から way の向きに見える地点。見えなければ null
-  aim(eye: THREE.Vector3, way: THREE.Vector3): (Readout & { at: THREE.Vector3 }) | null {
+  find({ lat, lon }: Spot, eye: THREE.Vector3, out: THREE.Vector3): number {
+    const { matrixWorld } = this.group;
+    this.up.copy(this.place(lat, lon, out)).transformDirection(matrixWorld);
+    out.applyMatrix4(matrixWorld);
+    return (this.up.dot(eye) - this.up.dot(out)) / eye.distanceTo(out);
+  }
+
+  aim(eye: THREE.Vector3, way: THREE.Vector3): Readout | null {
     const from = eye.clone().applyMatrix4(this.turn);
     const dir = way.clone().transformDirection(this.turn);
     const f = this.flat;

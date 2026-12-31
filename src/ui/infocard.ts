@@ -80,7 +80,7 @@ export class InfoCard {
     const [title, air, figures, text, note, sources] =
       this.panel.querySelectorAll<HTMLElement>('h2, .card-gases, dl, .card-text, .card-note, .card-sources');
     title.textContent = name;
-    air.replaceChildren(...(gases ? [gasBar(gases), ...gases.map((gas) => gasName(gas, 2))] : []));
+    air.replaceChildren(...(gases ? [gasBar(gases), ...gases.map((gas) => gasName(gas))] : []));
     figures.replaceChildren(...card.figures.map((pair) => {
       const row = document.createElement('div');
       row.append(...pair.map((words, i) => {

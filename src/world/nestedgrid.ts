@@ -17,8 +17,8 @@ export function visibleSectors({ from, to }: ViewWedge, sectors: number, margin:
 
 export interface NestedGrid {
   geometry: THREE.BufferGeometry; // 材質は配列で渡すこと(描く範囲を groups で選ぶため)
-  // 画面に入る方角の三角形だけを描く。closeOnly なら、中心から CORE セルまでの範囲に限る
-  aim(view: ViewWedge, closeOnly?: boolean): void;
+  // 画面に入る方角の三角形だけを描く。closeOnly なら、中心から CORE セルまでの範囲に限る。rings は、内側から何段までを描くか
+  aim(view: ViewWedge, closeOnly?: boolean, rings?: number): void;
 }
 
 // 端のない地面を描くためのメッシュ。カメラを中心に、外側ほど粗い格子を入れ子にする。
@@ -79,12 +79,12 @@ export function createNestedGrid(levels: number, half: number): NestedGrid {
   };
   return {
     geometry,
-    aim(view, closeOnly = false) {
+    aim(view, closeOnly = false, rings = levels) {
       geometry.clearGroups();
       draw(0, coreEnd);
       if (closeOnly) return;
       const sectors = visibleSectors(view, SECTORS, MARGIN);
-      for (const start of starts) {
+      for (const start of starts.slice(0, rings)) {
         for (const [a, b] of sectors) draw(start[a], start[b]);
       }
     },

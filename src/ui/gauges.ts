@@ -9,11 +9,14 @@ const NAMES: Record<Zone, readonly [thermometer: string, barometer: string]> = {
   sea: ['水温', '水圧'],
   moon: ['地面', '気圧'],
   mars: ['気温', '気圧'],
+  mercury: ['地面', '気圧'],
+  venus: ['気温', '気圧'],
 };
-const NO_GAS: Partial<Record<Zone, string>> = { space: '空気はほとんどない', moon: '空気はほとんどない', sea: '海水 ┆ 塩分 約3.5%' };
+const NO_GAS: Partial<Record<Zone, string>> = { space: '空気はほとんどない', moon: '空気はほとんどない', mercury: '空気はほとんどない', sea: '海水 ┆ 塩分 約3.5%' };
 
 const COLDEST = -200; // 気温計の目盛りの両端(℃)。外れるときは、端で止める
 const HOTTEST = 150;
+const FIERCE = 500;   // 熱い所での、目盛りの上の端。目盛りの線の間隔も変わる(style.css)
 const SETTLE = 4;     // 針の動きの速さ。大きいほど、早く落ち着く
 
 export function degrees(celsius: number): string {
@@ -41,11 +44,11 @@ export function gasBar(gases: readonly Gas[]): HTMLElement {
   return bar;
 }
 
-export function gasName({ name, percent, color }: Gas, digits: number): HTMLElement {
+export function gasName({ name, percent, color }: Gas, digits?: number): HTMLElement {
   const item = document.createElement('span');
   item.className = 'gas';
   item.style.setProperty('--gas', color);
-  item.append(name, `\u00a0${digits > 0 ? percent : Math.round(percent)}%`);
+  item.append(name, `\u00a0${digits === undefined ? percent : Number(percent.toFixed(digits))}%`);
   return item;
 }
 
@@ -71,6 +74,10 @@ class Gauge {
     if (node.textContent !== text) node.textContent = text;
   }
 
+  mark(name: string, on: boolean): void {
+    this.node.classList.toggle(name, on);
+  }
+
   // 目盛りの上の位置(0..1)
   point(at: number): void {
     const percent = `${(100 * at).toFixed(1)}%`;
@@ -84,6 +91,7 @@ export class Gauges {
   private readonly gases = document.getElementById('gases')!;
   private zone: Zone | null = null;
   private celsius = 0;
+  private hot = false; // 熱い所の目盛りを使っているか
   private log = 0; // 気圧の桁数
 
   constructor(press: () => void) {
@@ -101,7 +109,9 @@ export class Gauges {
     const now = 10 ** this.log;
     thermometer.write('value', degrees(this.celsius));
     thermometer.write('when', when);
-    thermometer.point(Math.min(1, Math.max(0, (this.celsius - COLDEST) / (HOTTEST - COLDEST))));
+    this.hot = celsius > (this.hot ? HOTTEST - 20 : HOTTEST);
+    thermometer.mark('hot', this.hot);
+    thermometer.point(Math.min(1, Math.max(0, (this.celsius - COLDEST) / ((this.hot ? FIERCE : HOTTEST) - COLDEST))));
     barometer.write('value', zone === 'sea' ? (now / ATMOSPHERE).toFixed(1) : pressure(now));
     barometer.point(level(this.log));
   }
@@ -113,6 +123,6 @@ export class Gauges {
     this.barometer.write('label', load);
     this.barometer.write('unit', zone === 'sea' ? '気圧' : 'hPa');
     const gases = GASES[zone]?.slice(0, 3);
-    this.gases.replaceChildren(...(gases ? [gasBar(gases), ...gases.map((gas) => gasName(gas, 0))] : [NO_GAS[zone]!]));
+    this.gases.replaceChildren(...(gases ? [gasBar(gases), ...gases.map((gas) => gasName(gas, 1))] : [NO_GAS[zone]!]));
   }
 }

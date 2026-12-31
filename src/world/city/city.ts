@@ -94,6 +94,7 @@ export function createCity(renderer: THREE.WebGLRenderer, place: CityPlace, shar
     id: place.name,
     kind: 'earth',
     label: place.label,
+    credit: '地図データ © OpenStreetMap contributors, Overture Maps Foundation、国土交通省 PLATEAU(東京)、IGN(パリ)',
     place,
     group,
     sunDir: null,

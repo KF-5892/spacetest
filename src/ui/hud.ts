@@ -23,7 +23,6 @@ export interface HudCallbacks {
   onQuality(): void;
   onChart(): void; // 太陽系の地図を開く
   onPlanet(kind: PlanetKind): void; // 計器盤で惑星を選んだ
-  landings: string[]; // 地球で降りられる場所の名前
 }
 
 const MARKERS = 14; // 同時に出せる目印の数
@@ -78,6 +77,9 @@ export class Hud {
   private markerLayer = el<HTMLDivElement>('marker-layer');
   private markers: HTMLButtonElement[] = [];
   private landings = el<HTMLDivElement>('landings');
+  private readonly landed: (index: number) => void;
+  private strip: readonly string[] = []; // 一覧に出している場所の名前
+  private chosen = 0;
   private loading = el<HTMLDivElement>('loading');
 
   private lastSubtitle = '';
@@ -130,12 +132,9 @@ export class Hud {
       this.markerLayer.appendChild(m);
       this.markers.push(m);
     }
-    cb.landings.forEach((name, i) => {
-      const button = document.createElement('button');
-      button.textContent = name;
-      bind(button, () => cb.onLanding(i));
-      this.landings.appendChild(button);
-    });
+    this.landed = (i) => cb.onLanding(i);
+    new ResizeObserver(() => this.showChosen()).observe(this.landings);
+    this.landings.addEventListener('scroll', () => this.fadeEnds(), { passive: true });
     bind(this.loading.querySelector('button')!, () => cb.onGiveUp());
     for (const kind of PLANETS) {
       const button = document.createElement('button');
@@ -161,16 +160,46 @@ export class Hud {
     }
   }
 
-  // 地球で降りる場所の一覧。chosen は、いま選ばれている番号。降りられない所では null
-  setLandings(chosen: number | null): void {
-    this.landings.classList.toggle('hidden', chosen === null);
+  // その天体で降りる場所の一覧。chosen は、いま選ばれている番号。降りられない所では null
+  setLandings(names: readonly string[] | null, chosen = 0): void {
+    this.landings.classList.toggle('hidden', names === null);
+    if (!names) return;
+    const fresh = names.join() !== this.strip.join();
+    if (!fresh && chosen === this.chosen) return;
+    this.chosen = chosen;
+    if (fresh) {
+      this.strip = names;
+      this.landings.replaceChildren(...names.map((name, i) => {
+        const button = document.createElement('button');
+        button.textContent = name;
+        button.addEventListener('click', () => { button.blur(); this.landed(i); });
+        return button;
+      }));
+    }
     [...this.landings.children].forEach((button, i) => button.setAttribute('aria-pressed', String(i === chosen)));
+    this.showChosen();
   }
 
-  // 降りる先の地図を待っている間の表示。待っていなければ null
-  setLoading(text: string | null): void {
+  // スマホの一覧は、1段のまま横へ送る。選ばれている名前を、見える所へ出す
+  private showChosen(): void {
+    const list = this.landings;
+    const button = list.children[this.chosen] as HTMLElement | undefined;
+    if (button) list.scrollLeft = button.offsetLeft - (list.clientWidth - button.offsetWidth) / 2;
+    this.fadeEnds();
+  }
+
+  // 続きのある側の端を薄くして、横へ送れることを示す
+  private fadeEnds(): void {
+    const { scrollLeft, clientWidth, scrollWidth, style } = this.landings;
+    style.setProperty('--behind', scrollLeft > 2 ? '30px' : '0px');
+    style.setProperty('--ahead', scrollLeft + clientWidth < scrollWidth - 2 ? '30px' : '0px');
+  }
+
+  // 降りる先の地図を待っている間の表示と、そのデータの出典。待っていなければ null
+  setLoading(text: string | null, credit = ''): void {
     this.loading.classList.toggle('hidden', text === null);
     this.loading.querySelector('p')!.textContent = text ?? '';
+    this.loading.querySelector('small')!.textContent = credit;
   }
 
   setFreeHud(f: FreeHud): void {

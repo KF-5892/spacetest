@@ -11,13 +11,14 @@ export class HeightWindow {
   // 段ごとに xy=カメラから見た中心の位置, zw=中心の格子点が配列のどこにあるか。
   // 位置をカメラ基準で渡すので、原点からどれだけ離れてもGPUの単精度で地面が震えない
   readonly placement: THREE.Vector4[];
-  private readonly height: (x: number, z: number) => number;
+  private readonly height: (x: number, z: number, spacing: number) => number;
   private readonly cell: number;
   private readonly n: number;
   private readonly data: Float32Array<ArrayBuffer>;
   private readonly centers: { i: number; j: number }[] = [];
 
-  constructor(height: (x: number, z: number) => number, cell: number, levels: number, n: number) {
+  // height には、その段の格子間隔も渡す
+  constructor(height: (x: number, z: number, spacing: number) => number, cell: number, levels: number, n: number) {
     this.height = height;
     this.cell = cell;
     this.n = n;
@@ -28,8 +29,10 @@ export class HeightWindow {
     this.placement = Array.from({ length: levels }, () => new THREE.Vector4());
   }
 
-  follow(x: number, z: number): void {
+  // first より細かい段は、描かないものとして計算しない
+  follow(x: number, z: number, first = 0): void {
     this.placement.forEach((place, level) => {
+      if (level < first) return;
       const s = this.cell * 2 ** level;
       // 中心を偶数番目の格子点に限る。1段粗い格子と点がそろい、頂点が地形の同じ場所に乗り続ける
       const i = Math.floor(x / (s * 2)) * 2;
@@ -52,7 +55,7 @@ export class HeightWindow {
           i = last.i + r - 1; // 計算済みの範囲を飛ばす
           continue;
         }
-        data[row + mod(i, n)] = this.height(i * s, j * s);
+        data[row + mod(i, n)] = this.height(i * s, j * s, s);
       }
     }
     centers[level] = { i: ci, j: cj };
