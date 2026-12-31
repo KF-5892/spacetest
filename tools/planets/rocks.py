@@ -16,7 +16,7 @@ from PIL import Image
 from scipy.ndimage import gaussian_filter1d
 
 import eye
-from remote import USGS, Map, cached
+from remote import USGS, VENUS_BASE, Map, cached
 
 WIDE, TALL = 4096, 2048
 LEVEL = 0.5  # 画像に入れるときの、平均の明るさ(いちばん明るい原色、線形)
@@ -156,7 +156,7 @@ def mars():
 def terrain(name):
     """標高(m)と、東と北への勾配"""
     value, known = load(name + '-dem')
-    height = value[..., 0] * (0.5 if name in ('moon', 'mercury') else 1)
+    height = value[..., 0] * (0.5 if name in ('moon', 'mercury') else 1) - (VENUS_BASE if name == 'venus' else 0)
     height = patch(height, known[..., 0] * (np.abs(height) < 30000))
     if name == 'mercury':
         height = np.roll(height, WIDE // 2, axis=1)  # この地図だけ、左の端が経度0度(ほかは西経180度)

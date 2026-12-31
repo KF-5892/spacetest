@@ -13,6 +13,7 @@ import numpy as np
 import requests
 
 USGS = 'https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/'
+VENUS_BASE = 800  # 金星の標高の地図は、半径6,051.0 kmの球からの高さ。ほかの資料に合わせ、平均の半径6,051.8 kmからの高さに直すときに引く(m)
 CACHE = os.environ.get('PLANET_CACHE', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cache'))
 
 # TIFF の見出しに出てくる、値の種類。番号ごとの、numpy での型

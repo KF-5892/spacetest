@@ -26,6 +26,37 @@ mercury-height.bin, venus-height.bin, moon-height.bin, mars-height.bin
     Mars_MGS_MOLA_DEM_mosaic_global_463m                          NASA / GSFC / MIT
 
 --------------------------------------------------------------------------------
+sites/*  (降りる場所の写真と標高 / photographs and terrain heights of the landing places)
+
+  USGS Astrogeology Science Center / NASA     https://astrogeology.usgs.gov/search
+  火星 / Mars
+    Mars_HRSC_MOLA_BlendDEM_Global_200mp_v2                       ESA / DLR / FU Berlin, NASA / GSFC, USGS
+      Fergason, R. L., Hare, T. M., & Laura, J. (2018), HRSC and MOLA Blended Digital Elevation Model at 200m v2
+    Mars_MRO_CTX_Equi_Mosaics_Robbins                             NASA / JPL / MSSS
+      Robbins, S. J., Kirchoff, M. R., & Hoover, R. H. (2023), https://doi.org/10.1029/2022EA002443
+    mro_ctx_controlled_usgs_dtms (CC0 1.0)                        NASA / JPL / MSSS / USGS   https://doi.org/10.5066/P9JKVWR3
+    ジェゼロ / Jezero: mars2020_trn/HiRISE (JEZ_hirise_soc_006_DTM, JEZ_hirise_soc_007_orthoMosaic)
+      Fergason, R. L., Galuszka, D., & Hare, T. M. (2020)         Image: NASA/JPL/University of Arizona
+    ゲール / Gale: MSL_Gale_DEM_Mosaic_1m_v3, MSL_Gale_Orthophoto_Mosaic_25cm_v3
+      Parker, T., & Calef, F.                                     Image: NASA/JPL/University of Arizona
+  月 / Moon
+    Lunar_LRO_LOLAKaguya_DEMmerge_60N60S_512ppd (SLDEM2015)       NASA / GSFC, JAXA / SELENE
+    Lunar_LRO_LOLA_Global_LDEM_118m_Mar2014                       NASA / GSFC / MIT
+    ldem_87s_5mpp                                                 NASA / GSFC
+      Barker, M. K., et al. (2021), Planetary and Space Science 203, 105119
+    Lunar_LRO_LROC-WAC_Mosaic_global_100m_June2013                NASA / GSFC / Arizona State University
+    APOLLO17_DTM_150CM, APOLLO17_ORTHOMOSAIC_50CM                 NASA / GSFC / Arizona State University, USGS
+    kaguya_terrain_camera_usgs_dtms (CC0 1.0)                     JAXA / USGS / NASA   https://doi.org/10.5066/P13D7VMG
+  水星 / Mercury
+    Mercury_MESSENGER_MDIS_Basemap_BDR_Mosaic_Global_166m         NASA / Johns Hopkins APL / Carnegie Institution
+    Mercury_MESSENGER_mosaic_global_250m_2013                     NASA / Johns Hopkins APL / Carnegie Institution
+    Mercury_Messenger_USGS_DEM_Global_665m_v2                     USGS / NASA / Johns Hopkins APL / Carnegie Institution
+  金星 / Venus
+    Venus_Magellan_LeftLook_mosaic_global_75m, _225m, Venus_Magellan_RightLook_mosaic_global_75m, _225m
+    Venus_Magellan_C3-MDIR_Global_Mosaic_2025m, Venus_Magellan_Topography_Global_4641m_v02
+                                                                  NASA / JPL / USGS
+
+--------------------------------------------------------------------------------
 jupiter*.webp, saturn*.webp, saturn-rings.png, uranus*.webp, neptune*.webp
 (and the colours of mars*.webp)
 

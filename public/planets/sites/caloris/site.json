@@ -1,0 +1,1 @@
+{"body": "mercury", "centre": [30.5, 163.2], "sun": [262, 15], "top": 1.45431, "mean": 0.3477, "levels": [{"half": 1600, "photo": 3072, "points": 1024, "unit": 64.0, "base": -4017.0}, {"half": 512, "photo": 4096, "points": 1024, "unit": 16.0, "base": -2229.0}, {"half": 128, "photo": 2048, "points": 768, "unit": 4.0, "base": -2235.0}]}

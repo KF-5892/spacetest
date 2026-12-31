@@ -1,0 +1,1 @@
+{"body": "venus", "centre": [65.2, 3.3], "sun": [270, 90], "top": 1.35892, "mean": 0.3223, "levels": [{"half": 1600, "photo": 1536, "points": 1024, "unit": 64.0, "base": -3012.0}, {"half": 512, "photo": 4096, "points": 512, "unit": 32.0, "base": -319.0}, {"half": 128, "photo": 3072, "points": 256, "unit": 16.0, "base": 3974.0}]}
