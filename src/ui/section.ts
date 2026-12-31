@@ -164,5 +164,5 @@ export function sectionNote({ km, stops, low, high, fine, coarse }: Section, str
   const slope = Math.abs(MathUtils.radToDeg(Math.atan((stops[stops.length - 1].height - stops[0].height) / (1000 * km))));
   const times = stretch >= 9.95 ? number(Number(stretch.toPrecision(2))) : number(stretch, 1);
   const grain = coarse > 1.5 * fine ? `${about(fine)}〜${about(coarse).slice(1)}` : about(fine);
-  return `標高 ${height(low)}〜${height(high)} ${inKm ? 'km' : 'm'}、平均の傾き ${number(slope, slope < 10 ? 1 : 0)}°。縦は横の${times}倍。標高は${grain}ごとの値`;
+  return `標高 ${height(low)}〜${height(high)} ${inKm ? 'km' : 'm'}、平均の傾き ${number(slope, slope < 1 ? 2 : slope < 10 ? 1 : 0)}°。縦は横の${times}倍。標高は${grain}ごとの値`;
 }
