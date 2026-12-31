@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import type { Landmark, Pose, Surface } from './world/surface';
 import { setFov } from './rail';
-import { EARTH_RADIUS, MARS_RADIUS, MOON_POS, MOON_RADIUS } from './tour';
+import type { BodyKind } from './sky/bodies';
 
 // ============================================================
-// フリーフライト(FR-20〜23): 惑星間/惑星内を自由に移動する操縦モード
+// フリーフライト(FR-20〜23): 惑星のまわりと地表を自由に移動する操縦モード。惑星から惑星へは、main.ts のワープで移る
 //  - 水平を保つ yaw/pitch 操縦(NFR-32: 視界の傾きを出さない)
 //  - 慣性つきだが減衰が効く「扱いやすい」宇宙船モデル
-//  - 惑星クリックで自動接近(FR-21)
+//  - 目印クリックで自動接近(FR-21)。天体に近いほどゆっくり飛び、表面をよく見られるようにする
 //  - 地表では地形クリアランスで地面にめり込まない。地球の海では水面を抜けてもぐれる(FR-27)
 //  - 街では、建物の間でも避けられるよう、低いほどゆっくり飛ぶ(FR-28)
 // ============================================================
@@ -15,30 +15,19 @@ import { EARTH_RADIUS, MARS_RADIUS, MOON_POS, MOON_RADIUS } from './tour';
 const UP = new THREE.Vector3(0, 1, 0);
 const MAX_PITCH = 1.45; // ±約83°
 
-export type BodyKind = 'earth' | 'moon' | 'mars';
-
 export interface Body {
   name: string;
   kind: BodyKind;
-  pos: THREE.Vector3;
+  pos: THREE.Vector3; // 月は動くので、値が変わる
   radius: number;
-}
-
-// 太陽系レイアウト(1つの座標空間。惑星間を実際に飛べる距離感で配置)
-export const FREE_BODIES: Body[] = [
-  { name: '地球', kind: 'earth', pos: new THREE.Vector3(0, 0, 0), radius: EARTH_RADIUS },
-  { name: '月', kind: 'moon', pos: new THREE.Vector3(MOON_POS[0], MOON_POS[1], MOON_POS[2]), radius: MOON_RADIUS },
-  { name: '火星', kind: 'mars', pos: new THREE.Vector3(-1600, 150, -2550), radius: MARS_RADIUS },
-];
-
-export function bodyByKind(kind: BodyKind): Body {
-  return FREE_BODIES.find((b) => b.kind === kind)!;
+  view: number;       // 見渡すために止まる距離(中心から)
 }
 
 const SURFACE_CLEARANCE = 10; // 地面からの最低クリアランス
 const SEABED_CLEARANCE = 4;   // 水の中では見通しが短いので、海底の近くまで寄れるようにする
 const BODY_CLEARANCE = 1.12; // 宇宙で天体にめり込まない最短距離(半径比。大気の表示より外側)
 const DETOUR = 1.7;          // 自動操縦で、天体の裏へ回り込むときに離れる距離(半径比)
+const CRUISE = 760;          // 宇宙での最高速(u/s)。ブーストでは2.5倍
 
 export interface FlightTelemetry {
   speed: number;        // u/s
@@ -65,6 +54,8 @@ interface Approach {
 
 export class FreeFlight {
   readonly pos = new THREE.Vector3();
+  bodies: Body[] = []; // いまいる宇宙にある天体
+  widen = 0;           // ワープの間に、視野を広げる角度(度)
   private readonly vel = new THREE.Vector3();
   private yaw = 0;
   private pitch = 0;
@@ -76,6 +67,7 @@ export class FreeFlight {
   private approach: Approach | null = null;
   private thrust = 0;
   private altitude = 0; // 前のコマでの、対地高度
+  private gap = 0;      // 宇宙での、いちばん近い天体の表面までの距離
 
   // 作業用
   private readonly quat = new THREE.Quaternion();
@@ -133,8 +125,18 @@ export class FreeFlight {
     this.pitch = THREE.MathUtils.clamp(this.pitch - dy * 0.0022, -MAX_PITCH, MAX_PITCH);
   }
 
-  requestApproach({ name, kind, pos, radius }: Body): void {
-    this.approach = { name, pos, look: null, stop: radius * (kind === 'earth' ? 3.0 : 4.2), gain: 1.4, accel: 320, brake: 1500 };
+  requestApproach({ name, pos, view }: Body): void {
+    this.approach = { name, pos, look: null, stop: view, gain: 1.4, accel: 320, brake: 1500 };
+  }
+
+  // 遠くの way の向きへ、速度を上げていく。ワープに入る前の動き
+  headFor(name: string, way: THREE.Vector3): void {
+    this.approach = { name, pos: way.clone().multiplyScalar(1e6).add(this.pos), look: null, stop: 0, gain: 1.4, accel: 320, brake: 1500 };
+  }
+
+  // 動いている天体と一緒に動く
+  carry(by: THREE.Vector3): void {
+    this.pos.add(by);
   }
 
   // 天体の近くの、決まった位置へ向かい、着いたら look を見る
@@ -170,16 +172,21 @@ export class FreeFlight {
     return this.surface?.cruise ? THREE.MathUtils.clamp(this.altitude / 260, 0.35, 1) : 1;
   }
 
+  // 宇宙での速さの加減。天体に近いほど小さくする
+  private get reach(): number {
+    return Math.min(1, Math.max(14, 1.8 * this.gap) / CRUISE);
+  }
+
   private topSpeed(boosting: boolean): number {
     if (this.submerged) return boosting ? 110 : 46;
     if (this.surface) return (boosting ? 520 : 240) * this.ease;
-    return boosting ? 1900 : 760;
+    return CRUISE * this.reach * (boosting ? 2.5 : 1);
   }
 
   private nearestBody(): { body: Body; dist: number } {
-    let best = FREE_BODIES[0];
+    let best = this.bodies[0];
     let bestD = Infinity;
-    for (const b of FREE_BODIES) {
+    for (const b of this.bodies) {
       const d = this.pos.distanceTo(b.pos) - b.radius;
       if (d < bestD) {
         bestD = d;
@@ -193,6 +200,7 @@ export class FreeFlight {
   update(dt: number, camera: THREE.PerspectiveCamera, comfort: boolean): FlightTelemetry {
     const boosting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
 
+    this.gap = this.surface ? 0 : this.nearestBody().dist;
     if (this.approach) this.steerToward(this.approach, dt);
     else this.steerByKeys(dt, boosting);
     this.pos.addScaledVector(this.vel, dt);
@@ -208,11 +216,12 @@ export class FreeFlight {
     // 速度に応じた軽いFOVキック(快適モードで減衰: NFR-33)
     const speed = this.vel.length();
     const ref = this.surface ? 260 : 820;
-    const targetFov = 62 + Math.min(10, (speed / ref) * 10) * (comfort ? 0.4 : 1);
+    const targetFov = 62 + (Math.min(10, (speed / ref) * 10) + this.widen) * (comfort ? 0.4 : 1);
     this.fov += (targetFov - this.fov) * Math.min(1, dt * 4);
     setFov(camera, this.fov);
 
-    const near = this.surface ? { body: bodyByKind(this.surface.kind), dist: 0 } : this.nearestBody();
+    const { surface } = this;
+    const near = surface ? { body: this.bodies.find((body) => body.kind === surface.kind)!, dist: 0 } : this.nearestBody();
     return {
       speed,
       pace: Math.min(1, speed / this.topSpeed(true)),
@@ -252,7 +261,7 @@ export class FreeFlight {
       const turn = 1 - (surface?.cruise ? THREE.MathUtils.smoothstep(left, 100, 800) : THREE.MathUtils.smoothstep(left, 40, 260));
       ahead.addScaledVector(ap.look, turn).addScaledVector(ap.pos, -turn);
     }
-    const aimed = this.aimTowardEased(ahead, dt, 2.4);
+    const off = this.aimTowardEased(ahead, dt, 2.4);
     dir.normalize();
     const now = this.vel.dot(dir);
     const goal = THREE.MathUtils.clamp(left * ap.gain, 0, this.submerged ? 95 : !surface ? 620 : surface.cruise ? 420 * this.ease : 240);
@@ -260,12 +269,14 @@ export class FreeFlight {
     this.thrust = goal > now ? 0.6 : 0.15;
     // 目標方向の成分だけを置き換え、横ずれは減衰させる
     this.vel.addScaledVector(dir, -now).multiplyScalar(Math.exp(-3 * dt)).addScaledVector(dir, next);
-    if (left < 2 && aimed) this.approach = null;
+    // 宇宙では、照準の先の座標がずれないよう、見ている物までの距離の1/250に近づくまで続ける
+    const near = surface ? 2 : Math.min(0.4, 0.004 * (ap.look ?? ap.pos).distanceTo(ap.look ? ap.pos : this.pos));
+    if (left < near && off < (surface ? 0.02 : 0.004)) this.approach = null;
   }
 
   // 行く手を天体がふさいでいたら、その縁の外を回る向きに変える
   private detour(dir: THREE.Vector3): void {
-    for (const { pos, radius } of FREE_BODIES) {
+    for (const { pos, radius } of this.bodies) {
       const { ahead } = this;
       const along = THREE.MathUtils.clamp(ahead.copy(pos).sub(this.pos).dot(dir) / dir.lengthSq(), 0, 1);
       const out = ahead.copy(this.pos).addScaledVector(dir, along).sub(pos); // 天体の中心から、行く手のいちばん近い所へ
@@ -295,7 +306,7 @@ export class FreeFlight {
     const wet = this.submerged;
     this.thrust = push * (boosting ? 1 : 0.55);
     if (this.accel.lengthSq() > 0) {
-      const thrust = wet ? 70 : this.surface ? 150 * this.ease : 520; // 加速度の基準(u/s^2相当)
+      const thrust = wet ? 70 : this.surface ? 150 * this.ease : 520 * this.reach; // 加速度の基準(u/s^2相当)
       this.vel.addScaledVector(this.accel.normalize(), thrust * push * (boosting ? 3.2 : 1) * dt);
     }
     // 減衰(手を離すと滑らかに停止)+ ブレーキ(B)
@@ -344,7 +355,7 @@ export class FreeFlight {
 
   // 天体を突き抜けないよう、表面の少し外で受け止めて滑らせる
   private keepOutsideBodies(): void {
-    for (const b of FREE_BODIES) {
+    for (const b of this.bodies) {
       const out = this.tmp.copy(this.pos).sub(b.pos);
       const min = b.radius * BODY_CLEARANCE;
       if (out.lengthSq() >= min * min) continue;
@@ -359,8 +370,8 @@ export class FreeFlight {
     out.setFromEuler(this.euler);
   }
 
-  // target 方向の yaw/pitch へイージング(自動接近の操舵)。向き終えたら true
-  private aimTowardEased(target: THREE.Vector3, dt: number, rate: number): boolean {
+  // target 方向の yaw/pitch へイージング(自動接近の操舵)。戻り値は、残りの角度(ラジアン)
+  private aimTowardEased(target: THREE.Vector3, dt: number, rate: number): number {
     this.m.lookAt(this.pos, target, UP);
     this.quat.setFromRotationMatrix(this.m);
     this.euler.setFromQuaternion(this.quat, 'YXZ');
@@ -372,7 +383,7 @@ export class FreeFlight {
     const dPitch = THREE.MathUtils.clamp(this.euler.x, -MAX_PITCH, MAX_PITCH) - this.pitch;
     this.yaw += dYaw * k;
     this.pitch += dPitch * k;
-    return Math.abs(dYaw) + Math.abs(dPitch) < 0.02;
+    return Math.abs(dYaw) + Math.abs(dPitch);
   }
 }
 

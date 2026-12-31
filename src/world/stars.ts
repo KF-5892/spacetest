@@ -87,6 +87,11 @@ export class DustField {
     this.points.frustumCulled = false;
   }
 
+  // 惑星の手前に浮いて見えないよう、止まっているときは消す
+  fade(share: number): void {
+    (this.points.material as THREE.PointsMaterial).opacity = 0.5 * share;
+  }
+
   // 各点をカメラ中心の [-half, half]^3 に折り返す
   update(cam: THREE.Vector3): void {
     const attr = this.points.geometry.getAttribute('position') as THREE.BufferAttribute;

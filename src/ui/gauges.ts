@@ -12,7 +12,7 @@ const NAMES: Record<Zone, readonly [thermometer: string, barometer: string]> = {
 };
 const NO_GAS: Partial<Record<Zone, string>> = { space: '空気はほとんどない', moon: '空気はほとんどない', sea: '海水 ┆ 塩分 約3.5%' };
 
-const COLDEST = -200; // 気温計の目盛りの両端(℃)
+const COLDEST = -200; // 気温計の目盛りの両端(℃)。外れるときは、端で止める
 const HOTTEST = 150;
 const SETTLE = 4;     // 針の動きの速さ。大きいほど、早く落ち着く
 
@@ -101,7 +101,7 @@ export class Gauges {
     const now = 10 ** this.log;
     thermometer.write('value', degrees(this.celsius));
     thermometer.write('when', when);
-    thermometer.point((this.celsius - COLDEST) / (HOTTEST - COLDEST));
+    thermometer.point(Math.min(1, Math.max(0, (this.celsius - COLDEST) / (HOTTEST - COLDEST))));
     barometer.write('value', zone === 'sea' ? (now / ATMOSPHERE).toFixed(1) : pressure(now));
     barometer.point(level(this.log));
   }

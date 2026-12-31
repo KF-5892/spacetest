@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#01030a" />
-    <meta name="description" content="コスモライナー — ブラウザで体験する約150秒の宇宙遊覧ツアー(Phase 0 PoC)" />
+    <meta name="description" content="コスモライナー — 太陽系の8惑星を、実際の観測から作った地図で探検できる宇宙遊覧アプリ" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='34' fill='%237fd4ff'/%3E%3Ccircle cx='38' cy='42' r='12' fill='%23dff2ff'/%3E%3C/svg%3E" />
     <title>コスモライナー — 宇宙遊覧ツアー (PoC)</title>
   </head>
@@ -47,6 +47,8 @@
               class="node" id="route-moon">月</span><span class="leg"></span><span
               class="node" id="route-mars">火星</span>
           </div>
+          <!-- 自由飛行で、いまいる惑星。PCでは、押すとそこへワープする -->
+          <div id="planets" role="group" aria-label="惑星へワープする"></div>
           <div id="progress"><div id="progress-fill"></div></div>
           <div id="gases"></div>
           <div id="phase-console" class="gauge-sub">--</div>
@@ -68,6 +70,7 @@
     </div>
     <div id="toolbar">
       <button id="exit-btn">▸ メニュー<span class="for-keys"> (Esc)</span></button>
+      <button id="chart-btn"><span class="for-keys">太陽系の地図 (N)</span><span class="for-touch">惑星</span></button>
       <button id="pause-btn" class="for-touch">一時停止</button>
       <button id="full-btn" class="for-touch">全画面</button>
       <button id="quality-btn" class="for-touch"></button>
@@ -94,6 +97,7 @@
       <span class="ret-dot"></span>
       <span class="ret-ring"></span>
     </div>
+    <div id="place-layer" aria-hidden="true"></div>
     <div id="marker-layer" aria-hidden="true"></div>
     <div id="free-info" class="hidden">
       <div class="fi-target">
@@ -101,12 +105,34 @@
         <div id="free-target-dist">--</div>
       </div>
       <div id="landings" class="hidden" role="group" aria-label="降りる場所"></div>
+      <!-- 惑星の地図の欄(FR-72)。広い画面では右の端に出し、狭い画面では「地図」のボタンで開く -->
+      <section id="map" class="hidden" aria-label="惑星の地図">
+        <!-- 照準の先の地点の、地名・緯度・経度・標高と、そこでの長さの目安 -->
+        <div id="readout">
+          <span class="ro-place"></span>
+          <span class="ro-at"></span>
+          <span class="ro-scale"><i></i><b></b></span>
+        </div>
+        <div id="map-tools">
+          <button id="map-close" aria-label="地図の道具を閉じる">×</button>
+          <div id="layers" class="choice" role="group" aria-label="地図の種類"></div>
+          <div id="legend" class="hidden" aria-label="標高の色"><i></i></div>
+          <div id="views" class="choice" role="group" aria-label="地図に重ねるもの">
+            <button data-view="names">地名<span class="for-keys"> K</span></button>
+            <button data-view="grid">経緯線<span class="for-keys"> X</span></button>
+            <button data-view="plain">夜も照らす<span class="for-keys"> Z</span></button>
+            <button data-view="spin">自転を早送り</button>
+          </div>
+          <form id="find"><input type="search" list="find-names" placeholder="地名をさがす" aria-label="地名をさがす" autocomplete="off" enterkeyhint="search" /><datalist id="find-names"></datalist></form>
+        </div>
+      </section>
       <div class="fi-actions">
         <button id="free-prompt" class="hidden"><span class="for-keys">G ─ </span><span id="free-prompt-text"></span></button>
         <button id="card-btn" class="hidden" aria-controls="card"><span class="for-keys">I ─ </span>解説</button>
+        <button id="map-btn" class="hidden" aria-controls="map-tools">地図</button>
       </div>
       <div class="fi-touch for-touch">左の丸:&nbsp;移動 ┆ 画面をなぞる:&nbsp;向きを変える<br />名前をたたく:&nbsp;そこへ飛ぶ ┆ 気温をたたく:&nbsp;大気の解説</div>
-      <div class="fi-keys for-keys">W/S/A/D 推進 ┆ R/F 上下 ┆ Shift ブースト ┆ B ブレーキ ┆ ドラッグ 操舵 ┆ 目印クリックで自動接近 ┆ G 降下/上昇 ┆ I 解説 ┆ T 大気 ┆ V 音 ┆ Esc メニュー</div>
+      <div class="fi-keys for-keys">W/S/A/D 推進 ┆ R/F 上下 ┆ Shift ブースト ┆ B ブレーキ ┆ ドラッグ 操舵 ┆ 目印クリックで自動接近 ┆ G 降下/上昇 ┆ L 地図の種類 ┆ I 解説 ┆ T 大気 ┆ N 太陽系の地図 ┆ V 音 ┆ Esc メニュー</div>
     </div>
 
     <!-- 今いる場所の解説(FR-22)と、大気の解説(FR-34)。中身は src/cards.ts -->
@@ -151,12 +177,61 @@
         <div class="menu-buttons">
           <button id="start-btn">ツアーに搭乗する</button>
           <button id="free-btn" class="secondary">自由に飛ぶ</button>
+          <button id="planets-btn" class="secondary">惑星を選ぶ</button>
         </div>
-        <div class="menu-sub">「自由に飛ぶ」は手動操縦。東京・ニューヨーク・パリの街、海の中、月と火星の地表へ降りられます</div>
+        <div class="menu-sub">「自由に飛ぶ」は手動操縦。東京・ニューヨーク・パリの街や海、月と火星の地表へ降りられます</div>
+        <div class="menu-sub">「惑星を選ぶ」では、8惑星を、実際の観測から作った地図で調べられます</div>
         <div class="menu-sub turn-note">横向きにすると、窓が広く見えます</div>
         <label class="comfort"><input type="checkbox" id="comfort-check" /> 快適モード(揺れ・視野演出を抑える)</label>
         <div class="footnote">Phase 0 技術検証ビルド ┆ 音が出ます。音量は右上のボタンで変えられます</div>
         <button id="sources-btn">地図と画像の出典</button>
+      </div>
+    </div>
+
+    <!-- 太陽系の地図(FR-71)。ロビーからも、飛行中にも開く。中身は src/ui/chart.ts -->
+    <div id="chart" class="screen hidden" inert>
+      <div class="panel">
+        <div class="chart-head">
+          <h2>太陽系の地図</h2>
+          <div id="chart-tabs" class="choice" role="group" aria-label="表示の切り替え">
+            <button data-tab="now">惑星の位置</button>
+            <button data-tab="facts">くらべる</button>
+          </div>
+          <button id="chart-close" aria-label="太陽系の地図を閉じる">×</button>
+        </div>
+        <div class="chart-now">
+          <div class="chart-time">
+            <input type="date" id="chart-date" aria-label="日付" />
+            <button id="chart-today">今日</button>
+            <div id="chart-rates" class="choice" role="group" aria-label="時間の進め方">
+              <button data-days="0">実際の速さ</button><button data-days="1">1日/秒</button><button data-days="10">10日/秒</button><button data-days="100">100日/秒</button>
+            </div>
+          </div>
+          <div class="chart-body">
+            <div class="chart-view">
+              <svg id="chart-map" role="group" aria-label="北から見た惑星の並び"></svg>
+              <div id="chart-scales" class="choice" role="group" aria-label="間隔の表し方">
+                <button data-scale="even">見やすい間隔</button><button data-scale="true">本当の間隔</button><button data-scale="inner">内側の4つ</button>
+              </div>
+            </div>
+            <div class="chart-side">
+              <button id="chart-go"></button>
+              <p id="chart-note"></p>
+              <table>
+                <thead><tr><th>天体</th><th>太陽から</th><th>地球から</th><th>光で</th></tr></thead>
+                <tbody id="chart-list"></tbody>
+              </table>
+              <button id="chart-sights-csv" class="plain">この日の値を保存 (CSV)</button>
+            </div>
+          </div>
+          <p class="chart-foot">北から見下ろした図で、右が春分点の方向です。位置は、NASA/JPL の天体暦 DE421 に合わせた軌道から計算しています(1950〜2050年)。惑星の丸は、実際より大きく描いています。</p>
+        </div>
+        <div class="chart-compare">
+          <div class="scroll"><svg id="chart-sizes" role="img" aria-label="惑星と月の大きさくらべ"></svg></div>
+          <div class="scroll"><table id="chart-facts"></table></div>
+          <button id="chart-facts-csv" class="plain">表を保存 (CSV)</button>
+          <p class="chart-foot">大きさくらべの図は、どれも同じ縮尺です。重力は赤道での値で、自転で軽くなる分は含みません。木星より外側の質量は、衛星を含みます(違いは0.03%以下)。月の「太陽から」は地球と同じとみなし、公転・離心率・軌道の傾きは、地球のまわりの値です。自転の周期の「−」と、90度を超える軸の傾きは、逆向きの自転を表します。衛星の数は、2026年の時点です。</p>
+        </div>
       </div>
     </div>
 
@@ -168,6 +243,11 @@
           <dt>宇宙から見た地球</dt>
           <dd>昼と夜の地表: <a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/" target="_blank" rel="noopener">NASA Earth Observatory</a>(Blue Marble: Next Generation / Night Lights 2012)</dd>
           <dd>雲: <a href="https://registry.opendata.aws/noaa-gmgsi/" target="_blank" rel="noopener">NOAA</a>(静止気象衛星の全球合成画像。2026年10月3日 03時、世界時)</dd>
+          <dt>惑星と月</dt>
+          <dd>水星・金星・月・火星の地図と標高: <a href="https://astrogeology.usgs.gov/search" target="_blank" rel="noopener">USGS Astrogeology Science Center</a> / NASA(MESSENGER、マゼラン、クレメンタイン、ルナー・リコネサンス・オービター、マーズ・グローバル・サーベイヤー、バイキング)</dd>
+          <dd>木星・土星・天王星・海王星の地図と土星の輪、火星の色: <a href="https://archive.stsci.edu/hlsp/opal" target="_blank" rel="noopener">NASA/ESA ハッブル宇宙望遠鏡</a>(2018〜2026年の観測)の画像を加工して作成</dd>
+          <dd>地形の名前: <a href="https://planetarynames.wr.usgs.gov/" target="_blank" rel="noopener">Gazetteer of Planetary Nomenclature</a>(国際天文学連合 IAU、USGS、NASA)</dd>
+          <dd>惑星の位置と質量: NASA/JPL の天体暦 DE421。大きさと自転: IAU の作業部会の値(2015年)。惑星の明るさと色: <a href="https://arxiv.org/abs/1609.05048" target="_blank" rel="noopener">Mallama ほか(2017)</a></dd>
           <dt>東京・ニューヨーク・パリ</dt>
           <dd>建物・道路・水面・木: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>, <a href="https://docs.overturemaps.org/attribution" target="_blank" rel="noopener">Overture Maps Foundation</a>。建物の一部は Microsoft ML Buildings と、<a href="https://doi.org/10.5281/zenodo.8174931" target="_blank" rel="noopener">Shi ほか(2023)の東アジアの建物データ</a>(CC BY 4.0)。加工した建物と道路のデータは、<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a> で使えます</dd>
           <dd>東京の建物の高さ・形・使い道と地面の高さ: <a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">国土交通省 PLATEAU</a> の3D都市モデル(東京23区・川崎市)を加工して作成。<a href="https://source.coop/pacificspatial/flateau" target="_blank" rel="noopener">FLATEAU</a>(Pacific Spatial Solutions株式会社 作成)と <a href="https://github.com/indigo-lab/plateau-lod2-mvt" target="_blank" rel="noopener">indigo-lab/plateau-lod2-mvt</a> を通して使用(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)</dd>

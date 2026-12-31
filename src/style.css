@@ -4,7 +4,7 @@
   --dimmer: #5f7ca6;
   /* 上の枠と計器盤の高さ、左右の余白。スマホのノッチやホームバーに隠れる分を含む */
   --arch: calc(5.2vh + env(safe-area-inset-top, 0px));
-  --console: calc(15vh + env(safe-area-inset-bottom, 0px));
+  --console: calc(max(15vh, 104px) + env(safe-area-inset-bottom, 0px));
   --left: calc(14px + env(safe-area-inset-left, 0px));
   --right: calc(14px + env(safe-area-inset-right, 0px));
 }
@@ -726,19 +726,18 @@ body.free-mode #marker-layer { pointer-events: none; }
 .marker.selected .marker-dot { background: #ffd27f; box-shadow: 0 0 8px rgba(255, 210, 127, 0.9); }
 .marker-dist { color: var(--dim); font-size: 11px; }
 
-/* フリーフライト情報パネル(下部) */
+/* フリーフライトの表示。上に行き先、下に操作のボタンを置き、中央の天体や景色を隠さない */
 #free-info {
   position: fixed;
-  left: 50%;
-  bottom: calc(var(--console) + 16px);
-  transform: translateX(-50%);
+  top: calc(var(--arch) + 8px);
+  bottom: calc(var(--console) + 14px);
+  left: 4vw;
+  right: 4vw;
   z-index: 8;
   display: none;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  width: max-content;
-  max-width: 92vw;
   pointer-events: none;
   text-align: center;
 }
@@ -756,7 +755,7 @@ body.free-mode #free-info { display: flex; }
 }
 #free-target-name.approaching { color: #ffd27f; }
 #free-target-dist { font-size: 12px; color: #a9bddd; font-variant-numeric: tabular-nums; }
-.fi-actions { display: flex; gap: 8px; }
+.fi-actions { display: flex; order: 1; gap: 8px; margin-top: auto; }
 .fi-actions button {
   padding: 6px 16px;
   font-size: 13px;
@@ -794,19 +793,284 @@ body.free-mode #free-info { display: flex; }
 }
 #landings button[aria-pressed="true"] { color: #1a1204; background: #ffd27f; }
 @media (hover: hover) { #landings button:not([aria-pressed="true"]):hover { background: rgba(127, 212, 255, 0.18); } }
-.fi-actions #card-btn {
+.fi-actions :is(#card-btn, #map-btn) {
   color: #cfe7ff;
   background: rgba(10, 20, 38, 0.7);
   border-color: rgba(127, 212, 255, 0.5);
   box-shadow: none;
 }
 .fi-keys {
+  order: 2;
   font-size: 11px;
   letter-spacing: 0.04em;
   color: #7f93b8;
   background: rgba(6, 12, 24, 0.5);
   padding: 5px 12px;
   border-radius: 8px;
+}
+
+/* いくつかから1つを選ぶ、ひとつながりのボタン */
+.choice {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: rgba(6, 12, 24, 0.6);
+  border: 1px solid rgba(127, 212, 255, 0.3);
+  border-radius: 999px;
+}
+.choice button {
+  padding: 5px 13px;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  color: #cfe7ff;
+  background: none;
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.choice button[aria-pressed="true"] { color: #03101f; background: #8fd6ff; }
+@media (hover: hover) { .choice button:not([aria-pressed="true"]):hover { background: rgba(127, 212, 255, 0.18); } }
+
+/* ---- 惑星の地図の欄(FR-72): 照準の先の読み取りと、地図の種類や重ねるもの ---- */
+#map { display: contents; }
+#map.hidden, #map .hidden { display: none; }
+#readout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: #e6f2ff;
+  text-shadow: 0 0 3px #000, 0 0 6px #000, 0 1px 2px #000;
+  font-variant-numeric: tabular-nums;
+}
+.ro-place { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: #ffe6b8; }
+.ro-place:empty { display: none; }
+.ro-place.none { font-weight: 400; color: #a9bddd; }
+.ro-scale { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+.ro-scale i { height: 5px; border: solid #e6f2ff; border-width: 0 1px 1px; box-shadow: 0 1px 2px #000; }
+.ro-scale b { font-weight: 400; }
+#readout.off :is(.ro-place, .ro-scale) { display: none; }
+#map-tools { pointer-events: auto; }
+#find input {
+  width: 100%;
+  height: 31px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 12px;
+  color: #e6f2ff;
+  background: rgba(6, 12, 24, 0.6);
+  border: 1px solid rgba(127, 212, 255, 0.3);
+  border-radius: 8px;
+  outline: none;
+}
+#find input:focus { border-color: var(--cyan); }
+#find input::placeholder { color: #9fb4d8; }
+#legend { position: relative; height: 24px; margin: 0 12px; font-size: 10px; color: #cfe2ff; }
+#legend i { display: block; height: 7px; border-radius: 3px; background: var(--ramp); }
+#legend span { position: absolute; top: 9px; transform: translateX(-50%); white-space: nowrap; }
+#legend b { position: absolute; top: -3px; width: 3px; height: 13px; margin-left: -1.5px; background: #fff; border-radius: 2px; box-shadow: 0 0 4px #000; }
+
+/* 広い画面では、右の端の欄に、いつも出しておく */
+@media (min-width: 901px) and (min-height: 481px) {
+  #map {
+    position: fixed;
+    top: calc(var(--arch) + 48px);
+    right: var(--right);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 246px;
+    padding: 11px 13px 13px;
+    text-align: left;
+    background: rgba(4, 10, 22, 0.72);
+    border: 1px solid rgba(127, 212, 255, 0.35);
+    border-radius: 12px;
+    pointer-events: auto;
+  }
+  body.touch #map { top: calc(var(--arch) + 60px); }
+  #readout { align-items: flex-start; text-shadow: none; }
+  #readout.off { white-space: normal; color: #a9bddd; }
+  #map-tools { display: flex; flex-direction: column; gap: 9px; }
+  #map .choice { flex-wrap: wrap; gap: 5px; padding: 0; background: none; border: none; }
+  #map .choice button { padding: 5px 10px; background: rgba(127, 212, 255, 0.1); border-radius: 7px; }
+  #map .choice button[aria-pressed="true"] { background: #8fd6ff; }
+  #map-close, .fi-actions #map-btn { display: none; }
+}
+/* 狭い画面では、読み取りだけを行き先の下に出し、道具はボタンで開く */
+@media (max-width: 900px), (max-height: 480px) {
+  #map-tools { display: none; }
+  body.map-open #map-tools {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    order: 1;
+    gap: 6px;
+    max-width: 100%;
+    margin-top: auto;
+    padding: 8px 46px 8px 8px;
+    background: rgba(4, 10, 22, 0.82);
+    border: 1px solid rgba(127, 212, 255, 0.35);
+    border-radius: 12px;
+  }
+  body.map-open :is(.fi-target, #landings, .fi-actions, .fi-keys), body.free-mode.card-open.map-open #card { display: none; }
+  body.map-open .fi-touch { position: absolute; visibility: hidden; } /* display を変えると、案内がまた始めから出る */
+  #map .choice { justify-content: center; border-color: transparent; background: none; padding: 0; }
+  #map .choice button { padding: 0 min(11px, 2.4vw); min-height: 36px; letter-spacing: 0.02em; }
+  #find, #legend { align-self: stretch; }
+  #find input { height: 38px; font-size: 16px; } /* 16px より小さいと、iPhone では入力のときに画面が拡大される */
+  #map-close {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    font-size: 20px;
+    color: #cfe7ff;
+    background: none;
+    border: none;
+  }
+}
+#place-layer { position: fixed; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; }
+#place-layer span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  color: #e9f3ff;
+  text-shadow: 0 0 2px #000, 0 0 4px #000, 0 0 6px #000;
+}
+#place-layer .famous { font-size: 12px; font-weight: 700; color: #fff3d6; }
+body:not(.free-mode) #place-layer { display: none; }
+
+/* いまいる惑星。計器盤の航路の所に、8つを並べる */
+#planets { display: none; gap: 2px; }
+body.free-mode #planets { display: flex; }
+body.free-mode #route { display: none; }
+#planets button {
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--dim);
+  background: none;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+#planets button[aria-current="true"] { color: var(--cyan); font-weight: 700; text-shadow: 0 0 10px rgba(127, 212, 255, 0.5); cursor: default; }
+@media (hover: hover) { #planets button:not([aria-current="true"]):hover { color: #e6f2ff; background: rgba(127, 212, 255, 0.14); } }
+body.touch #planets button { pointer-events: none; } /* 指には小さすぎるので、地図の画面で選ぶ */
+body:not(.free-mode) #chart-btn { display: none; }
+
+/* ---- 太陽系の地図(FR-71) ---- */
+#chart { z-index: 22; }
+body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: hidden; }
+#chart .panel {
+  width: min(1040px, calc(100vw - 20px));
+  max-width: none;
+  max-height: calc(100dvh - 16px);
+  padding: 16px 22px 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
+  text-align: left;
+  font-size: 13px;
+  color: #cfe2ff;
+  background: #040914;
+  backdrop-filter: none;
+}
+.chart-head { display: flex; align-items: center; gap: 16px; }
+.chart-head h2 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0.1em; white-space: nowrap; color: #eaf4ff; }
+#chart-close {
+  width: 40px;
+  height: 40px;
+  margin: -4px -8px -4px auto;
+  font-size: 24px;
+  line-height: 1;
+  color: #cfe7ff;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.chart-time { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.chart-time input, .chart-time > button, #chart .plain {
+  height: 32px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 12px;
+  color: #e6f2ff;
+  color-scheme: dark;
+  background: rgba(10, 20, 38, 0.7);
+  border: 1px solid rgba(127, 212, 255, 0.4);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.chart-body { display: flex; gap: 22px; }
+.chart-view { flex: 1.15; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.chart-side { flex: 1; min-width: 0; }
+#chart-map { display: block; overflow: visible; }
+#chart-map .orbit { fill: none; stroke: rgba(127, 170, 230, 0.34); stroke-width: 1; }
+#chart-map .sun { fill: #ffd76a; }
+#chart-map text { font-size: 12px; fill: #dfeaff; text-anchor: middle; paint-order: stroke; stroke: #040914; stroke-width: 3px; }
+#chart-map .sun-name { fill: #ffe6a6; }
+#chart-map .planet { cursor: pointer; outline: none; }
+#chart-map .touch { fill: transparent; stroke: transparent; }
+#chart-map .planet:is(:hover, :focus-visible) .touch { stroke: rgba(207, 231, 255, 0.5); }
+#chart-map .chosen .touch { stroke: #ffd27f; stroke-width: 1.5; }
+#chart-go {
+  width: 100%;
+  height: 44px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #03101f;
+  background: linear-gradient(180deg, #9fdcff, #59b7f0);
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+}
+#chart-go:disabled { color: #9fb4d8; background: rgba(127, 212, 255, 0.12); cursor: default; }
+#chart-note { min-height: 3.4em; margin: 8px 2px; font-size: 12px; line-height: 1.7; color: #b9cdee; }
+#chart table { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.chart-side table { width: 100%; margin-bottom: 10px; }
+#chart :is(th, td) { padding: 4px 8px; text-align: right; font-weight: 400; white-space: nowrap; border-bottom: 1px solid rgba(127, 212, 255, 0.14); }
+#chart :is(th:first-child, thead th:first-child) { text-align: left; }
+#chart thead th { color: var(--dim); font-size: 11px; }
+#chart-list tr { cursor: pointer; }
+#chart-list tr.chosen { background: rgba(255, 210, 127, 0.14); }
+#chart-list button { padding: 3px 0; font: inherit; color: #e6f2ff; background: none; border: none; cursor: pointer; }
+#chart-list button::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; background: var(--dot); border-radius: 50%; }
+.chart-foot { margin: 10px 0 0; font-size: 11px; line-height: 1.7; color: var(--dim); }
+#chart[data-tab="now"] .chart-compare, #chart[data-tab="facts"] .chart-now { display: none; }
+#chart-sizes { display: block; width: 100%; min-width: 600px; margin: 8px 0; }
+#chart-sizes text { font-size: 13px; fill: #cfe2ff; text-anchor: middle; }
+#chart-sizes .ring { fill: none; stroke: rgba(239, 217, 143, 0.45); }
+#chart .scroll { margin-bottom: 10px; overflow-x: auto; }
+#chart-facts th { color: var(--dim); }
+#chart-facts tr:first-child th { color: var(--cyan); font-weight: 700; }
+#chart-facts th:first-child { position: sticky; left: 0; background: #040914; }
+#chart-facts .words { min-width: 88px; white-space: normal; }
+#chart-facts small { margin-left: 6px; font-size: 10px; color: var(--dimmer); }
+@media (max-width: 760px) and (orientation: portrait) {
+  .chart-body { flex-direction: column; gap: 12px; }
+}
+@media (max-width: 760px) {
+  #chart .panel { padding: 12px 12px 14px; }
+  .chart-head { gap: 8px; }
+  .chart-head h2 { font-size: 15px; letter-spacing: 0.02em; }
+  .chart-head .choice button { padding: 5px min(12px, 2.6vw); }
 }
 
 /* 今いる場所の解説。景色の中央を隠さないよう、左の端に出す */
@@ -817,7 +1081,7 @@ body.free-mode #free-info { display: flex; }
   z-index: 8;
   display: none;
   width: 320px;
-  max-height: calc(100vh - var(--arch) - var(--console) - 64px);
+  max-height: calc(100vh - var(--arch) - var(--console) - 106px);
   padding: 0 18px 12px;
   overflow-y: auto;
   touch-action: pan-y;
@@ -976,6 +1240,23 @@ body.lobby #sound { z-index: 21; }
 #sound [type="range"] { width: 150px; margin-left: auto; }
 #sound.off label:has([type="range"]) { opacity: 0.45; }
 
+/* 窓が狭いときは、行き先をボタンの列の下へ */
+@media (max-width: 860px) { body:not(.touch) #free-info { top: calc(var(--arch) + 48px); } }
+/* 解説が中央のボタンにかかる幅では、行き先とボタンの間に収める */
+@media (min-width: 641px) and (max-width: 960px) and (min-height: 481px) {
+  body:not(.touch) #card {
+    top: calc(var(--arch) + 108px);
+    max-height: calc(100vh - var(--arch) - var(--console) - 206px);
+  }
+}
+/* さらに狭ければ、降りる場所の列の下へ */
+@media (min-width: 641px) and (max-width: 890px) and (min-height: 481px) {
+  body:not(.touch):has(#landings:not(.hidden)) #card {
+    top: calc(var(--arch) + 146px);
+    max-height: calc(100vh - var(--arch) - var(--console) - 244px);
+  }
+}
+
 /* フリーモードではツアー専用の進捗UIを隠し、FPS/ヒントも控えめに */
 body.free-mode #progress, body.free-mode #hint { display: none; }
 body.free-mode #phase-label { display: none; }
@@ -1031,30 +1312,21 @@ body.touch #hint {
   border-radius: 8px;
 }
 
-/* 画面の上に行き先、下に降下/上昇のボタンを置き、左右の操縦装置と重ならないようにする */
+/* 左右の操縦装置と重ならないようにする */
 body.touch {
   --stick: 128px;
   --thruster: 60px;
 }
 body.touch #free-info {
-  top: calc(var(--arch) + 8px);
-  bottom: calc(var(--console) + 14px);
   left: calc(var(--left) + var(--stick) + 24px);
   right: calc(var(--right) + var(--thruster) * 2 + 24px);
-  width: auto;
-  max-width: none;
-  transform: none;
-}
-body.touch .fi-actions {
-  order: 1;
-  margin-top: auto;
 }
 body.touch .fi-actions button {
   min-height: 44px;
   padding: 0 24px;
   font-size: 15px;
 }
-body.touch .fi-actions #card-btn { padding: 0 18px; }
+body.touch .fi-actions :is(#card-btn, #map-btn) { padding: 0 18px; }
 body.touch #landings button { min-width: 44px; min-height: 38px; padding: 0 min(12px, 2.6vw); font-size: 13px; letter-spacing: 0.02em; }
 body.touch #loading button { min-height: 44px; }
 body.touch #card {
@@ -1143,6 +1415,10 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
     top: calc(var(--arch) + 224px);
     max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 310px);
   }
+  body.touch:has(#landings:not(.hidden)) #card {
+    top: calc(var(--arch) + 266px);
+    max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 352px);
+  }
 }
 /* 背の低い画面では、降りる場所を選ぶ間は操作の案内を出さない */
 @media (max-height: 540px) {
@@ -1168,6 +1444,8 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   .gauge-label { font-size: 9px; }
   .gauge-sub { font-size: 10px; letter-spacing: 0.06em; }
   #route { gap: 6px; font-size: 12px; letter-spacing: 0.04em; }
+  #planets { gap: 0; }
+  #planets button { padding: 2px min(6px, 0.9vw); font-size: 12px; }
   #route .leg { width: 16px; }
   #warp-gauge { width: 100%; min-width: 0; max-width: 90px; }
 
@@ -1183,6 +1461,7 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   body.warping:not(.free-mode) #air { display: none; }
 
   #phase-label { display: none; } /* 計器盤にも同じ表示がある */
+  .fi-target { display: flex; align-items: baseline; gap: 10px; padding: 3px 12px; }
   #free-target-name { font-size: 14px; letter-spacing: 0.06em; }
   .marker { left: clamp(min(96px, 26vw), var(--x), 100% - min(96px, 26vw)); } /* 名前が画面の端で切れないようにする */
   #subtitle {
@@ -1217,7 +1496,7 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
     overflow-y: auto;
     touch-action: pan-y;
   }
-  .brand { font-size: 28px; letter-spacing: 0.2em; white-space: nowrap; }
+  .brand { font-size: min(28px, 7.6vw); letter-spacing: 0.2em; white-space: nowrap; }
   .brand-jp { margin-top: 4px; font-size: 13px; letter-spacing: 0.08em; }
   .route-of-day { margin: 12px 0 0; font-size: 13px; letter-spacing: 0.06em; }
   .menu-buttons { gap: 10px; margin-top: 14px; }
@@ -1254,6 +1533,17 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
     right: calc(var(--right) + var(--thruster) * 2 + 24px);
     font-size: 12px;
   }
+  .fi-target { margin-bottom: 13px; } /* 続きを、上のボタンの列より下へ */
+  #chart .chart-side :is(th, td) { padding: 4px 5px; }
+  body:has(#full-btn) .fi-target { position: relative; left: 42px; } /* 「全画面」のある端末では、左右のボタンの間の中央へ */
+  .panel { padding: 10px 16px; }
+  .brand { font-size: 24px; }
+  .route-of-day { margin-top: 6px; }
+  .menu-buttons { margin-top: 10px; }
+  .menu-sub { margin-top: 5px; }
+  body.touch .comfort { margin-top: 2px; padding: 10px 13px; }
+  body.map-open #full-btn { visibility: hidden; }
+  body.map-open #map-tools { gap: 4px; padding-top: 4px; padding-bottom: 6px; }
   #card dl { display: flex; flex-wrap: wrap; gap: 0 18px; }
   #card dl div { gap: 8px; }
 }

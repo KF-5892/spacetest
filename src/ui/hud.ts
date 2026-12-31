@@ -1,5 +1,8 @@
 // DOMオーバーレイ(コックピットHUD・字幕・画面遷移)の制御
 
+import { BODIES, PLANETS } from '../sky/bodies';
+import type { PlanetKind } from '../sky/bodies';
+
 function el<T extends HTMLElement>(id: string): T {
   const e = document.getElementById(id);
   if (!e) throw new Error(`missing element: #${id}`);
@@ -18,10 +21,12 @@ export interface HudCallbacks {
   onGiveUp(): void; // 地図の読み込みを待つのをやめた
   onPause(): void;
   onQuality(): void;
+  onChart(): void; // 太陽系の地図を開く
+  onPlanet(kind: PlanetKind): void; // 計器盤で惑星を選んだ
   landings: string[]; // 地球で降りられる場所の名前
 }
 
-const MARKERS = 7; // 同時に出せる目印の数
+const MARKERS = 14; // 同時に出せる目印の数
 
 export interface Marker {
   x: number; // 画面での位置(CSSピクセル)
@@ -62,6 +67,7 @@ export class Hud {
   private endScreen = el<HTMLDivElement>('end-screen');
   private sources = el<HTMLDivElement>('sources');
   private hint = el<HTMLDivElement>('hint');
+  private planets = el<HTMLDivElement>('planets');
   private routeNodes = [el<HTMLSpanElement>('route-earth'), el<HTMLSpanElement>('route-moon'), el<HTMLSpanElement>('route-mars')];
 
   // フリーフライトHUD
@@ -94,6 +100,8 @@ export class Hud {
     bind(this.freePrompt, () => cb.onPrompt());
     bind(this.pauseButton, () => cb.onPause());
     bind(this.qualityButton, () => cb.onQuality());
+    bind(el<HTMLButtonElement>('chart-btn'), () => cb.onChart());
+    el<HTMLButtonElement>('planets-btn').addEventListener('click', () => cb.onChart());
     // iPadの全画面は、下へなぞると終わってしまうので使わない。iPhoneには全画面がない
     const full = el<HTMLButtonElement>('full-btn');
     if (!document.fullscreenEnabled || CSS.supports('-webkit-touch-callout', 'none')) full.remove();
@@ -129,6 +137,14 @@ export class Hud {
       this.landings.appendChild(button);
     });
     bind(this.loading.querySelector('button')!, () => cb.onGiveUp());
+    for (const kind of PLANETS) {
+      const button = document.createElement('button');
+      button.textContent = BODIES[kind].name.slice(0, 1);
+      button.title = BODIES[kind].name;
+      button.setAttribute('aria-label', BODIES[kind].name);
+      bind(button, () => cb.onPlanet(kind));
+      this.planets.appendChild(button);
+    }
   }
 
   // ---- フリーフライト ----
@@ -172,8 +188,9 @@ export class Hud {
     }
   }
 
-  setStatusText(txt: string): void {
-    this.status.textContent = txt;
+  // note は、状態に添える言葉
+  setStatusText(txt: string, note = ''): void {
+    this.status.textContent = note ? `${txt} ${note}` : txt;
     this.status.dataset.mode = txt === 'BOOST' || txt === 'AUTO' ? 'warp' : 'cruise';
     this.warpFill.style.width = txt === 'BOOST' ? '100%' : txt === 'AUTO' ? '60%' : '0%';
   }
@@ -215,6 +232,14 @@ export class Hud {
     this.progressFill.style.width = `${(f * 100).toFixed(2)}%`;
   }
 
+  // 自由飛行で、いまいる惑星
+  setPlanet(kind: PlanetKind): void {
+    PLANETS.forEach((planet, i) => {
+      const now = String(planet === kind);
+      if (this.planets.children[i].getAttribute('aria-current') !== now) this.planets.children[i].setAttribute('aria-current', now);
+    });
+  }
+
   setRouteLeg(leg: 0 | 1 | 2): void {
     this.routeNodes.forEach((n, i) => n.classList.toggle('active', i === leg));
   }
@@ -242,7 +267,7 @@ export class Hud {
     this.fadeEl.style.opacity = String(opacity);
   }
 
-  setHaze(opacity: number, body: 'earth' | 'moon' | 'mars' = 'mars'): void {
+  setHaze(opacity: number, body = 'mars'): void {
     this.hazeEl.style.opacity = String(opacity);
     this.hazeEl.dataset.body = body;
   }
