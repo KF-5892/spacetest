@@ -18,8 +18,8 @@ RELEASE = '2026-12-16.0'
 class Remote(io.RawIOBase):
     """必要な所だけを取り寄せるファイル。末尾(目次)は、先に持っておく"""
 
-    def __init__(self, key, size, tail):
-        self.url, self.size, self.tail, self.at = BASE + key, size, tail, 0
+    def __init__(self, url, size, tail):
+        self.url, self.size, self.tail, self.at = url, size, tail, 0
 
     def readable(self):
         return True
@@ -46,6 +46,13 @@ class Remote(io.RawIOBase):
         return self.read()
 
 
+def ending(url, size):
+    """parquet の末尾の、目次を含む部分"""
+    tail = fetch(url, max(0, size - 65536), size - 1)
+    foot = int.from_bytes(tail[-8:-4], 'little') + 8
+    return tail if foot <= len(tail) else fetch(url, size - foot, size - 1)
+
+
 def groups(theme, kind):
     """ファイルの中の、行のまとまりの一覧。[ファイル, 大きさ, 番号, 西, 東, 南, 北, 目次の大きさ]"""
     path = os.path.join(CACHE, f'index-{RELEASE}-{theme}-{kind}.json')
@@ -57,16 +64,13 @@ def groups(theme, kind):
 
     def one(file):
         key, size = file
-        tail = fetch(BASE + key, max(0, size - 65536), size - 1)
-        foot = int.from_bytes(tail[-8:-4], 'little') + 8
-        if foot > len(tail):
-            tail = fetch(BASE + key, size - foot, size - 1)
-        meta = pq.read_metadata(Remote(key, size, tail))
+        tail = ending(BASE + key, size)
+        meta = pq.read_metadata(Remote(BASE + key, size, tail))
         column = {meta.schema.column(i).path: i for i in range(len(meta.schema.names))}
         rows = []
         for g in range(meta.num_row_groups):
             edge = {side: meta.row_group(g).column(column['bbox.' + side]).statistics for side in ('xmin', 'xmax', 'ymin', 'ymax')}
-            rows.append([key, size, g, edge['xmin'].min, edge['xmax'].max, edge['ymin'].min, edge['ymax'].max, foot])
+            rows.append([key, size, g, edge['xmin'].min, edge['xmax'].max, edge['ymin'].min, edge['ymax'].max, len(tail)])
         return rows
 
     with ThreadPoolExecutor(32) as pool:
@@ -87,7 +91,7 @@ def query(theme, kind, box, columns, name):
 
     def one(group):
         key, size, number, foot = group[0], group[1], group[2], group[7]
-        file = pq.ParquetFile(Remote(key, size, fetch(BASE + key, size - foot, size - 1)), pre_buffer=True)
+        file = pq.ParquetFile(Remote(BASE + key, size, fetch(BASE + key, size - foot, size - 1)), pre_buffer=True)
         table = file.read_row_group(number, columns=[*columns, 'bbox'])
         b = table.column('bbox').combine_chunks()
         across = pc.and_(pc.less_equal(b.field('xmin'), east), pc.greater_equal(b.field('xmax'), west))

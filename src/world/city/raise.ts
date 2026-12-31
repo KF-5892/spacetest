@@ -2,13 +2,14 @@ import { Earcut } from 'three/src/extras/Earcut.js';
 import type { Blocks } from './blocks';
 import { wallColour } from './palette';
 import type { CityName } from './palette';
-import { FLAT_ROOF, MACHINE, PLAIN, SLATE, Solid, TILES, TIMBER, ZINC } from './solid';
-import { CANOPY, GLASS, HOUSE, MASONRY, MONUMENT, SHED, STONE } from './unpack';
+import { FLAT_ROOF, MACHINE, PLAIN, QUIET, SLATE, Solid, STACK, TILES, TIMBER, ZINC } from './solid';
+import { CANOPY, GLASS, HOUSE, MASONRY, MONUMENT, PALACE, SHED, STONE } from './unpack';
 import type { Building } from './unpack';
 
 // 平面図と高さから、建物を立ち上げる
 
 const SKIRT = 2.5; // 坂に建つ建物が浮かないよう、壁を地面の下まで延ばす長さ
+const WELL = 60;   // これより狭い中庭(m²)は、吹き抜けとみる
 const FLAT = 0, HIP = 1, GABLE = 2, MANSARD = 3, DOME = 4, ONION = 5, SHEDROOF = 6, BARREL = 7, PYRAMID = 8;
 
 function hash(n: number): number {
@@ -76,96 +77,280 @@ function convex(ring: ArrayLike<number>): boolean {
   return true;
 }
 
-// 輪を、内側へ depth だけ縮める。つぶれる所があれば null
-export function inset(ring: Float32Array, depth: number): Float32Array | null {
-  const n = ring.length;
-  const out = new Float32Array(n);
-  for (let i = 0; i < n; i += 2) {
-    const [px, pz, x, z, qx, qz] = [ring[(i + n - 2) % n], ring[(i + n - 1) % n], ring[i], ring[i + 1], ring[(i + 2) % n], ring[(i + 3) % n]];
-    const [d1, d2] = [Math.hypot(x - px, z - pz), Math.hypot(qx - x, qz - z)];
-    // 内側を向く法線
-    const [n1x, n1z, n2x, n2z] = [-(z - pz) / d1, (x - px) / d1, -(qz - z) / d2, (qx - x) / d2];
-    const [mx, mz] = [n1x + n2x, n1z + n2z];
-    const k = depth / Math.max(0.25, (mx * mx + mz * mz) / 2);
-    out[i] = x + mx * k;
-    out[i + 1] = z + mz * k;
-  }
-  for (let i = 0; i < n; i += 2) {
-    const j = (i + 2) % n;
-    if ((ring[j] - ring[i]) * (out[j] - out[i]) + (ring[j + 1] - ring[i + 1]) * (out[j + 1] - out[i + 1]) <= 0) return null;
-  }
-  return areaOf(out) > 1 ? out : null;
+interface Edge {
+  from: number; // 輪の何番目の点から始まるか
+  x: number;    // 内側へ動かした直線の、始まりの点と向き
+  z: number;
+  dx: number;
+  dz: number;
+  long: number; // もとの長さ
 }
 
-// 高さが場所で決まる屋根を、平面図いっぱいに張る
-function cap(out: Solid, rings: ArrayLike<number>[], height: (x: number, z: number) => number): void {
-  const first = out.count;
-  for (const ring of rings) for (let i = 0; i < ring.length; i += 2) out.vertex(ring[i], height(ring[i], ring[i + 1]), ring[i + 1]);
-  const n = rings[0].length / 2;
-  if (rings.length === 1 && (n === 3 || convex(rings[0]))) {
-    for (let i = 1; i < n - 1; i++) out.triangle(first, first + i + 1, first + i);
-    return;
+// 内側へ動かした2本の直線の交わる点。a の終わりから b の始まりまでの辺は、縮めると消える。交わらなければ null
+function meet(ring: Float32Array, a: Edge, b: Edge, depth: number): [number, number] | null {
+  const n = ring.length;
+  const [end, start] = [(2 * a.from + 2) % n, 2 * b.from];
+  const [mx, mz] = [(ring[end] + ring[start]) / 2, (ring[end + 1] + ring[start + 1]) / 2];
+  const cross = a.dx * b.dz - a.dz * b.dx;
+  if (Math.abs(cross) < 0.06) {
+    if (a.dx * b.dx + a.dz * b.dz < 0) return null;
+    // ほぼまっすぐ続く2辺
+    const [s, t] = [(mx - a.x) * a.dx + (mz - a.z) * a.dz, (mx - b.x) * b.dx + (mz - b.z) * b.dz];
+    const [px, pz, qx, qz] = [a.x + a.dx * s, a.z + a.dz * s, b.x + b.dx * t, b.z + b.dz * t];
+    return Math.hypot(qx - px, qz - pz) < 0.8 ? [(px + qx) / 2, (pz + qz) / 2] : null;
   }
+  const t = ((b.x - a.x) * b.dz - (b.z - a.z) * b.dx) / cross;
+  const [x, z] = [a.x + a.dx * t, a.z + a.dz * t];
+  const reach = 6 * depth + Math.hypot(ring[end] - ring[start], ring[end + 1] - ring[start + 1]);
+  return Math.hypot(x - mx, z - mz) < reach ? [x, z] : null;
+}
+
+// 輪を、内側へ縮める。depths は、辺ごとの深さ。縮めると消える短い辺は、両端を同じ点にする。形がつぶれるなら null
+function inset(ring: Float32Array, depths: ArrayLike<number>): Float32Array | null {
+  const n = ring.length / 2;
+  const depth = Math.max(...Array.from(depths));
+  if (depth === 0) return ring;
+  let live: Edge[] = [];
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const [x, z, wx, wz] = [ring[2 * i], ring[2 * i + 1], ring[2 * j] - ring[2 * i], ring[2 * j + 1] - ring[2 * i + 1]];
+    const d = Math.hypot(wx, wz);
+    if (d > 0.05) live.push({ from: i, x: x - (wz / d) * depths[i], z: z + (wx / d) * depths[i], dx: wx / d, dz: wz / d, long: d });
+  }
+  for (let pass = 0; pass < 60 && live.length > 2; pass++) {
+    const m = live.length;
+    const corners = live.map((b, k) => meet(ring, live[(k + m - 1) % m], b, depth));
+    const lengths = live.map((e, k) => {
+      const [p, q] = [corners[k], corners[(k + 1) % m]];
+      return p && q ? (q[0] - p[0]) * e.dx + (q[1] - p[1]) * e.dz : Infinity;
+    });
+    // 向かい合って重なった2辺は、出っぱりごと消える。向きが逆になった辺は、ひどいものから消す
+    const gone = live.map((_, k) => !corners[k] || !corners[(k + 1) % m]
+      || lengths[k] <= 0 && lengths[k] <= lengths[(k + m - 1) % m] && lengths[k] <= lengths[(k + 1) % m]);
+    if (!gone.includes(true)) {
+      const out = new Float32Array(2 * n);
+      for (let k = 0; k < m; k++) {
+        const [x, z] = corners[k]!;
+        for (let i = (live[(k + m - 1) % m].from + 1) % n; ; i = (i + 1) % n) {
+          out[2 * i] = x;
+          out[2 * i + 1] = z;
+          if (i === live[k].from) break;
+        }
+      }
+      return areaOf(out) * Math.sign(areaOf(ring)) > 1 ? out : null;
+    }
+    if (live.some((e, k) => gone[k] && e.long > 4 * depth)) return null; // 消えてよいのは、小さな出入りだけ
+    live = live.filter((_, k) => !gone[k]);
+  }
+  return null;
+}
+
+// 外側の輪は内側へ縮め、中庭の輪は広げる。輪どうしがぶつかる所があれば null。free は、縮める辺に1、動かさない辺に0
+function shrink(rings: Float32Array[], depth: number, free?: Uint8Array[]): Float32Array[] | null {
+  const out: Float32Array[] = [];
+  for (let k = 0; k < rings.length; k++) {
+    const ring = rings[k];
+    const next = inset(ring, Array.from({ length: ring.length / 2 }, (_, i) => (free && !free[k][i] ? 0 : depth)));
+    if (!next) return null;
+    out.push(next);
+  }
+  if (out.length === 1 && convex(out[0])) return out;
+  const [flat, holes] = joined(out);
+  const cut = Earcut.triangulate(flat, holes, 2);
+  let covered = 0;
+  for (let i = 0; i < cut.length; i += 3) covered += Math.abs(turning(flat, cut[i], cut[i + 1], cut[i + 2])) / 2;
+  const whole = out.reduce((sum, ring) => sum + areaOf(ring), 0); // 中庭の輪は逆回りなので、引かれる
+  return Math.abs(covered - whole) < 0.01 * whole ? out : null;
+}
+
+// 3点の作る平行四辺形の面積。符号は、回る向き
+function turning(flat: number[], a: number, b: number, c: number): number {
+  return (flat[2 * b] - flat[2 * a]) * (flat[2 * c + 1] - flat[2 * a + 1]) - (flat[2 * b + 1] - flat[2 * a + 1]) * (flat[2 * c] - flat[2 * a]);
+}
+
+// 輪をつなげた座標の列と、中庭の輪の始まる番号
+function joined(rings: ArrayLike<number>[]): [number[], number[]] {
   const flat: number[] = [];
   const holes: number[] = [];
   for (const ring of rings) {
     if (flat.length) holes.push(flat.length / 2);
     for (let i = 0; i < ring.length; i++) flat.push(ring[i]);
   }
+  return [flat, holes];
+}
+
+// 高さが場所で決まる屋根を、平面図いっぱいに張る
+function cap(out: Solid, rings: ArrayLike<number>[], height: (x: number, z: number) => number): void {
+  const first = out.count;
+  for (const ring of rings) for (let i = 0; i < ring.length; i += 2) out.vertex(ring[i], height(ring[i], ring[i + 1]), ring[i + 1]);
+  fill(out, rings, first);
+}
+
+// 輪の中を三角形で埋める。輪の頂点は、first 番目から順に並んでいる
+function fill(out: Solid, rings: ArrayLike<number>[], first: number): void {
+  const n = rings[0].length / 2;
+  if (rings.length === 1 && (n === 3 || convex(rings[0]))) {
+    for (let i = 1; i < n - 1; i++) out.triangle(first, first + i + 1, first + i);
+    return;
+  }
+  const [flat, holes] = joined(rings);
   // earcut の三角形の回り方は、入力の輪の向きによらず同じ
   const cut = Earcut.triangulate(flat, holes, 2);
   for (let i = 0; i < cut.length; i += 3) {
     const [a, b, c] = [cut[i], cut[i + 1], cut[i + 2]];
-    const turn = (flat[2 * b] - flat[2 * a]) * (flat[2 * c + 1] - flat[2 * a + 1]) - (flat[2 * b + 1] - flat[2 * a + 1]) * (flat[2 * c] - flat[2 * a]);
-    if (turn > 0) out.triangle(first + a, first + c, first + b);
+    if (turning(flat, a, b, c) > 0) out.triangle(first + a, first + c, first + b);
     else out.triangle(first + a, first + b, first + c);
   }
 }
 
-// 輪と輪の間を、斜めの面でつなぐ
-function slope(out: Solid, lower: Float32Array, y0: number, upper: Float32Array, y1: number): void {
+// 輪と輪の間を、斜めの面でつなぐ。free は、面を張る辺
+function slope(out: Solid, lower: Float32Array, y0: number, upper: Float32Array, y1: number, free?: Uint8Array): void {
   const n = lower.length;
   for (let i = 0; i < n; i += 2) {
     const j = (i + 2) % n;
+    if (free?.[i / 2] === 0 || lower[i] === lower[j] && lower[i + 1] === lower[j + 1]) continue;
     const span = Math.hypot(lower[j] - lower[i], lower[j + 1] - lower[i + 1]);
     const a = out.vertex(lower[j], y0, lower[j + 1], 0, span);
     out.vertex(lower[i], y0, lower[i + 1], span, span);
     out.vertex(upper[i], y1, upper[i + 1], span, span);
     out.vertex(upper[j], y1, upper[j + 1], 0, span);
     out.triangle(a, a + 1, a + 2);
-    out.triangle(a, a + 2, a + 3);
+    if (upper[i] !== upper[j] || upper[i + 1] !== upper[j + 1]) out.triangle(a, a + 2, a + 3);
   }
+}
+
+// 斜めの面と、その上の平らな面。模様が続くので、頂点を共有する
+function crown(out: Solid, lower: Float32Array[], y0: number, upper: Float32Array[], y1: number, free?: Uint8Array[]): void {
+  const first = out.count;
+  const around = upper.map((ring, k) => {
+    const low = lower[k];
+    let along = 0; // 下の輪に沿った道のり
+    return Float32Array.from({ length: ring.length / 2 + 1 }, (_, i) => {
+      const [p, q] = [2 * i, (2 * i + 2) % ring.length];
+      const at = along;
+      if (p === ring.length) return at;
+      out.vertex(ring[p], y1, ring[p + 1], at, 1);
+      along += Math.hypot(low[q] - low[p], low[q + 1] - low[p + 1]);
+      return at;
+    });
+  });
+  fill(out, upper, first);
+  let start = first;
+  for (let k = 0; k < upper.length; k++) {
+    const [low, high] = [lower[k], upper[k]];
+    const n = high.length / 2;
+    let left = -1; // 前の辺と共有する、下の頂点
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      if (free?.[k][i] === 0 || low[2 * i] === low[2 * j] && low[2 * i + 1] === low[2 * j + 1]) {
+        left = -1;
+        continue;
+      }
+      if (left < 0) left = out.vertex(low[2 * i], y0, low[2 * i + 1], around[k][i], 1);
+      const right = out.vertex(low[2 * j], y0, low[2 * j + 1], around[k][i + 1], 1);
+      out.triangle(right, left, start + i);
+      if (high[2 * i] !== high[2 * j] || high[2 * i + 1] !== high[2 * j + 1]) {
+        // 輪の終わりでは、道のりが 0 に戻らないよう、上の頂点を作り直す
+        out.triangle(right, start + i, j ? start + j : out.vertex(high[0], y1, high[1], around[k][n], 1));
+      }
+      left = right;
+    }
+    start += n;
+  }
+}
+
+// 斜めの屋根のわきの、まっすぐな壁。足もとから屋根の上まで、1枚で張る。
+// rings は、heights の高さ(軒、折れ目、屋根の上)での輪で、壁の両端はそれに沿って引っ込む
+function gable(out: Solid, edge: number, bottom: number, heights: number[], rings: Float32Array[]): void {
+  const foot = rings[0];
+  const [i, j] = [2 * edge, (2 * edge + 2) % foot.length];
+  out.face(foot[j], foot[j + 1], foot[i], foot[i + 1]);
+  const [ux, uz] = [foot[i] - foot[j], foot[i + 1] - foot[j + 1]];
+  const span = Math.hypot(ux, uz);
+  // 片方の端を、下から上へたどる。まっすぐな所の、途中の点は省く
+  const chain = (p: number): [height: number, vertex: number][] => {
+    const last = rings.length - 1;
+    const bent = (k: number) => rings[k][p] !== rings[k + 1][p] || rings[k][p + 1] !== rings[k + 1][p + 1];
+    const put = (ring: Float32Array, y: number): [number, number] => [y, out.vertex(ring[p], y, ring[p + 1], ((ring[p] - foot[j]) * ux + (ring[p + 1] - foot[j + 1]) * uz) / span, span)];
+    const points = [put(foot, bottom)];
+    for (let k = 0; k < last; k++) if (bent(k) || (k > 0 && bent(k - 1))) points.push(put(rings[k], heights[k]));
+    points.push(put(rings[last], heights[last]));
+    return points;
+  };
+  const [left, right] = [chain(j), chain(i)];
+  let [a, b] = [0, 0];
+  while (a + 1 < left.length || b + 1 < right.length) {
+    const climb = b + 1 >= right.length || a + 1 < left.length && left[a + 1][0] < right[b + 1][0]; // 低いほうの次の点へ進む
+    out.triangle(left[a][1], right[b][1], climb ? left[a + 1][1] : right[b + 1][1]);
+    if (climb) a++;
+    else b++;
+  }
+}
+
+interface Stack { // となりとの境の壁に立つ、煙突の列
+  x: number;
+  z: number;
+  turn: number;
+  long: number;
+  base: number;
+  bottom: number;
+  top: number;
+  colour: number[];
 }
 
 export interface Raising {
   city: CityName;
   roofs: number[][]; // 屋根の色の一覧
   blocks: Blocks;    // となりの建物を調べる
+  stacks: Stack[];   // 本体を立ち上げながらためて、あとで描く
   salt: number;
 }
 
-// となりの同じ高さ以上の建物に隠れて、外からは見えない壁か
-function hidden(blocks: Blocks, self: number, ax: number, az: number, bx: number, bz: number, bottom: number, top: number): boolean {
+// 壁が、となりの建物でどの高さ(標高)まで隠れているか。壁の3か所で調べ、いちばん低い所を返す。
+// least より低くしか隠れない所があれば -Infinity。enough より上は調べない
+function cover(blocks: Blocks, self: number, ax: number, az: number, bx: number, bz: number, bottom: number, least: number, enough: number): number {
   const { low, high } = blocks.data;
   const d = Math.hypot(bx - ax, bz - az);
   // 外側へ 0.4m。輪は左回りなので、外は進む向きの左
   const [ox, oz] = [((bz - az) / d) * 0.4, (-(bx - ax) / d) * 0.4];
+  let shown = Infinity;
   for (const t of [0.12, 0.5, 0.88]) {
     const [x, z] = [ax + (bx - ax) * t + ox, az + (bz - az) * t + oz];
-    let covered = false;
+    let most = least;
     blocks.near(x, z, 0, (b) => {
-      if (!covered && b !== self && high[b] >= top - 0.3 && low[b] <= bottom + 0.3 && blocks.inside(b, x, z)) covered = true;
+      if (most < enough && b !== self && high[b] > most && low[b] <= bottom + 0.3 && blocks.inside(b, x, z)) most = high[b];
     });
-    if (!covered) return false;
+    if (most === least) return -Infinity;
+    shown = Math.min(shown, most);
   }
-  return true;
+  return shown;
+}
+
+// 屋根の斜めの面を付ける辺。となりの建物と接する辺と、小さな吹き抜けでは、壁がそのまま屋根の高さまで立ち上がる
+function open(rings: Float32Array[], covers: Float32Array[]): Uint8Array[] {
+  return rings.map((ring, k) => {
+    const n = ring.length / 2;
+    const well = k > 0 && Math.abs(areaOf(ring)) < WELL;
+    const free = Uint8Array.from(covers[k], (c) => (well || c > -Infinity ? 0 : 1));
+    // まっすぐ続く辺どうしは、そろえる
+    for (let round = 0; round < 2; round++) {
+      for (let i = 0; i < n; i++) {
+        const [h, j] = [(i + n - 1) % n, (i + 1) % n];
+        const [ax, az, bx, bz] = [ring[2 * i] - ring[2 * h], ring[2 * i + 1] - ring[2 * h + 1], ring[2 * j] - ring[2 * i], ring[2 * j + 1] - ring[2 * i + 1]];
+        const long = Math.hypot(ax, az) * Math.hypot(bx, bz);
+        if (ax * bx + az * bz > 0 && Math.abs(ax * bz - az * bx) < 0.07 * long) free[h] = free[i] = Math.max(free[h], free[i]);
+      }
+    }
+    return free;
+  });
 }
 
 // 建物の本体
 export function raise(out: Solid, b: Building, index: number, ctx: Raising): void {
-  const { kind, rings } = b;
+  const { rings } = b;
+  const kind = b.kind === PALACE ? STONE : b.kind;
   const own = b.group < 0 ? index : 65536 + b.group; // 1つの建物の部分どうしは、色と窓の並びをそろえる
-  const seed = Math.floor(hash(own * 7919 + ctx.salt) * 1024);
+  const seed = b.kind === PALACE ? QUIET : Math.floor(hash(own * 7919 + ctx.salt) * QUIET);
   const luck = (k: number) => hash(seed * 31 + own * 17 + k * 101 + ctx.salt);
   const roofColour = weathered(ctx.roofs[b.tint]);
   const wall = b.colour >= 0 ? weathered([((b.colour >> 11) & 31) * 8.2, ((b.colour >> 5) & 63) * 4.05, (b.colour & 31) * 8.2]) : wallColour(ctx.city, kind, luck(1));
@@ -184,17 +369,47 @@ export function raise(out: Solid, b: Building, index: number, ctx: Raising): voi
       const pitched = ctx.city === 'tokyo' ? 1 : ctx.city === 'paris' ? 0.85 : 0.4;
       if (luck(2) < pitched && frame.short > 3 && frame.short < 16) shape = n === 4 && luck(3) < 0.55 ? GABLE : HIP;
       rise = Math.min(frame.short * (ctx.city === 'paris' ? 0.36 : 0.25), 3.2, b.high * 0.4);
-    } else if (kind === STONE && simple && b.high > 9) {
+    } else if (kind === STONE && b.high > 9) {
       shape = MANSARD;
       rise = Math.min(4.6, b.high * 0.3);
     }
   }
+  if (!simple && (shape === GABLE || shape === BARREL)) shape = HIP; // 中庭をふさがない
   if (shape === FLAT || kind === CANOPY) rise = 0;
   rise = Math.min(rise, b.high - b.low);
-
+  let top = b.base + b.high;
   const bottom = b.low > 0 ? b.base + b.low : b.base - SKIRT;
-  const top = b.base + b.high;
+  // 屋根裏のある建物では、となりが半分より高ければ、境の壁とみる
+  const least = shape === MANSARD ? b.base + 0.55 * b.high : top - 0.3;
+  const covers = rings.map((line) => Float32Array.from({ length: line.length / 2 }, (_, i) => {
+    const [p, q] = [2 * i, (2 * i + 2) % line.length];
+    return cover(ctx.blocks, index, line[p], line[p + 1], line[q], line[q + 1], bottom, least, top + 0.31);
+  }));
+  // 斜めの面の、上の縁。形が複雑で作れなければ、屋根は平らにする
+  let lower: Float32Array[] | null = null;
+  let upper: Float32Array[] | null = null;
+  let free: Uint8Array[] | null = null; // 斜めの面を付ける辺
+  const boxy = simple && n === 4 && convex(ring);
+  if (shape === MANSARD) {
+    free = open(rings, covers);
+    lower = shrink(rings, 1.5, free) ?? shrink(rings, 0.8, free);
+    if (!lower && !simple) {
+      free = free.map((edges, k) => (k > 0 ? new Uint8Array(edges.length) : edges)); // 中庭の側は、まっすぐな壁にする
+      lower = shrink(rings, 1.5, free) ?? shrink(rings, 0.8, free);
+    }
+    upper = lower && (shrink(lower, simple ? Math.min(frame.short * 0.22, 4) : 2.5, free) ?? shrink(lower, 1, free));
+    if (!lower) rise = 0;
+  } else if (shape === HIP && !boxy) {
+    const depth = Math.min(frame.short * 0.3, 4);
+    upper = shrink(rings, depth) ?? shrink(rings, depth * 0.45);
+    if (!upper) {
+      top -= rise / 2;
+      rise = 0;
+    }
+  }
+
   const eaves = top - rise;
+  const knee = upper ? eaves + rise * 0.74 : top; // 屋根裏の、急な面の上の端
   out.base = b.base;
   out.top = eaves;
   out.colour = wall;
@@ -218,13 +433,21 @@ export function raise(out: Solid, b: Building, index: number, ctx: Raising): voi
   }
 
   out.look = kind | (seed << 5);
-  for (const line of rings) {
+  for (let k = 0; k < rings.length; k++) {
+    const line = rings[k];
     for (let i = 0; i < line.length; i += 2) {
       const j = (i + 2) % line.length;
       const [ax, az, bx, bz] = [line[i], line[i + 1], line[j], line[j + 1]];
       if (Math.hypot(bx - ax, bz - az) < 0.05) continue;
-      if (hidden(ctx.blocks, index, ax, az, bx, bz, bottom, top)) continue;
-      out.look = kind | (seed << 5);
+      if (covers[k][i / 2] >= top - 0.3) continue;
+      const party = free !== null && !free[k][i / 2] && covers[k][i / 2] > -Infinity; // となりとの境の壁には、窓がない
+      out.look = (party ? PLAIN : kind) | (seed << 5);
+      if (lower && free && !free[k][i / 2]) {
+        out.top = top;
+        gable(out, i / 2, bottom, upper ? [eaves, knee, top] : [eaves, top], upper ? [line, lower[k], upper[k]] : [line, lower[k]]);
+        out.top = eaves;
+        continue;
+      }
       if (!crest) {
         out.wall(bx, bz, ax, az, bottom, eaves);
         continue;
@@ -271,28 +494,36 @@ export function raise(out: Solid, b: Building, index: number, ctx: Raising): voi
       break;
     case HIP: {
       out.look = pitched | (seed << 5);
-      if (n === 4 && convex(ring)) hip(out, ring, eaves, top);
+      if (boxy) hip(out, ring, eaves, top);
       else {
-        const depth = Math.min(frame.short * 0.3, 4);
-        const upper = inset(ring, depth) ?? inset(ring, depth * 0.45);
-        if (upper) {
-          slope(out, ring, eaves, upper, top);
-          cap(out, [upper], () => top);
-        } else cap(out, rings, () => eaves);
+        if (upper) crown(out, rings, eaves, upper, top);
+        else cap(out, rings, () => top);
       }
       break;
     }
     case MANSARD: {
-      // 急な下の面には屋根裏部屋の窓が並び、上の面はゆるく傾く
-      const lower = inset(ring, 1.5) ?? inset(ring, 0.8);
-      const upper = lower && (inset(lower, Math.min(frame.short * 0.22, 4)) ?? inset(lower, 1));
-      const knee = eaves + rise * 0.74;
-      out.look = SLATE | (seed << 5);
-      if (lower) slope(out, ring, eaves, lower, knee);
+      // 急な下の面には屋根裏部屋の窓が並び、上の面はゆるく傾く。中庭の側も同じ
+      if (lower && free) {
+        out.look = SLATE | (seed << 5);
+        for (let k = 0; k < rings.length; k++) slope(out, rings[k], eaves, lower[k], knee, free[k]);
+        for (let i = 0; i < n; i++) {
+          const [p, q] = [2 * i, (2 * i + 2) % ring.length];
+          const [dx, dz] = [ring[q] - ring[p], ring[q + 1] - ring[p + 1]];
+          const long = Math.hypot(dx, dz);
+          // 同じ高さのとなりとは、どちらか一方が立てる
+          if (free[0][i] || long < 6 || covers[0][i] > top + 0.3 || luck(20 + i) > (covers[0][i] > top - 0.3 ? 0.45 : 0.8)) continue;
+          const t = 0.35 + 0.3 * luck(50 + i);
+          const warm = luck(80 + i);
+          ctx.stacks.push({
+            x: ring[p] + dx * t - (dz / long) * 0.35, z: ring[p + 1] + dz * t + (dx / long) * 0.35, turn: Math.atan2(dz, dx),
+            long: Math.min(0.5 * long, 2.4 + 2.6 * luck(110 + i)), base: b.base, bottom: knee, top: top + 1.5 + 0.7 * warm,
+            colour: warm < 0.45 ? [178, 134, 108] : warm < 0.75 ? [206, 190, 162] : [160, 150, 138],
+          });
+        }
+      }
       out.look = ZINC | (seed << 5);
-      if (lower && upper) slope(out, lower, knee, upper, top);
-      const [last, y] = lower ? upper ? [upper, top] : [lower, knee] : [ring, eaves];
-      cap(out, [last], () => y);
+      if (lower && upper) crown(out, lower, knee, upper, top, free ?? undefined);
+      else cap(out, lower ?? rings, () => top);
       break;
     }
     case DOME:
@@ -386,12 +617,23 @@ export function furnish(out: Solid, b: Building, index: number, ctx: Raising): v
     out.look = MACHINE | (Math.floor(luck(k + 40) * 1024) << 5);
     const shade = 120 + 90 * luck(k + 60);
     out.colour = [shade, shade, shade * 0.98];
-    out.box(x, z, wide, deep, top - 0.1, out.top, turn);
+    out.block(x, z, wide, deep, top - 0.1, out.top, turn);
   }
   // ニューヨークの古い建物の、木の給水塔
   if (ctx.city === 'newyork' && b.kind === MASONRY && b.high > 19 && b.high < 95 && luck(80) < 0.6) {
     const [x, z] = put((luck(81) - 0.5) * 0.5, (luck(82) - 0.5) * 0.5);
     if (clear(x, z, 4, 4)) tank(out, x, z, top + 2.6 + 2 * luck(83), 1.5 + 0.5 * luck(84));
+  }
+}
+
+// 煙突の列。筒は、面の模様で描く
+export function chimneys(out: Solid, stacks: Stack[]): void {
+  for (const { x, z, turn, long, base, bottom, top, colour } of stacks) {
+    out.base = base;
+    out.top = top;
+    out.look = STACK;
+    out.colour = colour;
+    out.block(x, z, long, 0.6, bottom, top, turn);
   }
 }
 

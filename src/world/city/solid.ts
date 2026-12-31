@@ -3,7 +3,9 @@
 export const GRAIN = 0.05; // 頂点の座標の刻み(m)。原点は区画の中心で、±1638m まで表せる
 
 // 面の種類。0〜9 は壁で、建物の見た目の種類と同じ番号
-export const FLAT_ROOF = 10, TILES = 11, SLATE = 12, ZINC = 13, MACHINE = 14, DECK = 15, CONCRETE = 16, QUAY = 17, TIMBER = 18, PLAIN = 19, RAILS = 20; // RAILS は、影を落とさない細い物
+export const FLAT_ROOF = 10, TILES = 11, SLATE = 12, ZINC = 13, MACHINE = 14, DECK = 15, CONCRETE = 16, QUAY = 17, TIMBER = 18, PLAIN = 19, RAILS = 20, STACK = 21; // RAILS は、影を落とさない細い物
+
+export const QUIET = 1023; // 1階に店のない石造りに付ける番号。ほかの建物の乱数(0〜1022)とは重ならない
 
 export interface SolidData {
   place: Int16Array; // x, y, z, 壁に沿った位置 ┆ 足もとの標高, 壁の幅, 壁の上端の標高, 面の種類と乱数
@@ -79,10 +81,15 @@ export class Solid {
     for (let i = from; i < this.indices; i += 3) [this.index[i + 1], this.index[i + 2]] = [this.index[i + 2], this.index[i + 1]];
   }
 
-  // 垂直な壁。外から見て、(ax, az) が左、(bx, bz) が右
+  // これから加える垂直な面の向き。外から見て、(ax, az) が左、(bx, bz) が右
+  face(ax: number, az: number, bx: number, bz: number): void {
+    this.facing = Math.round((Math.atan2(bx - ax, az - bz) / (2 * Math.PI)) * 256) & 255;
+  }
+
+  // 垂直な壁
   wall(ax: number, az: number, bx: number, bz: number, bottom: number, topA: number, topB = topA): void {
     const span = Math.hypot(bx - ax, bz - az);
-    this.facing = Math.round((Math.atan2(bx - ax, az - bz) / (2 * Math.PI)) * 256) & 255;
+    this.face(ax, az, bx, bz);
     const a = this.vertex(ax, bottom, az, 0, span);
     this.vertex(bx, bottom, bz, span, span);
     this.vertex(bx, topB, bz, span, span);
@@ -103,6 +110,20 @@ export class Solid {
     for (const [px, pz] of corners) this.vertex(px, top, pz);
     this.triangle(a, a + 1, a + 2);
     this.triangle(a, a + 2, a + 3);
+  }
+
+  // 小物の箱。面どうしで頂点を共有する。壁に沿った位置は、長いほうの面でだけ正しい
+  block(x: number, z: number, wide: number, deep: number, bottom: number, top: number, turn: number): void {
+    const [c, s] = [Math.cos(turn), Math.sin(turn)];
+    const first = this.count;
+    for (const y of [bottom, top]) for (const [i, j] of [[-1, 1], [1, 1], [1, -1], [-1, -1]]) this.vertex(x + (i * wide * c - j * deep * s) / 2, y, z + (i * wide * s + j * deep * c) / 2, i > 0 ? wide : 0);
+    for (let a = first; a < first + 4; a++) {
+      const b = a === first + 3 ? first : a + 1;
+      this.triangle(a, b, b + 4);
+      this.triangle(a, b + 4, a + 4);
+    }
+    this.triangle(first + 4, first + 5, first + 6);
+    this.triangle(first + 4, first + 6, first + 7);
   }
 
   done(main = this.indices, ends: number[] = []): SolidData {

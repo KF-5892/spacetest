@@ -13,12 +13,14 @@ import os
 import sys
 
 import numpy as np
+import pyarrow as pa
 import shapely
 from scipy.cluster.vq import kmeans2
 from scipy.spatial import cKDTree
 from shapely import affinity
 
 import buildings
+import france
 import ground
 import overture
 import plateau
@@ -39,12 +41,13 @@ BUILDING = ['geometry', 'height', 'num_floors', 'min_height', 'min_floor', 'roof
 AREA = ['geometry', 'subtype', 'class', 'names']
 
 # 建物の見た目の種類(src/world/city/facade.ts と同じ番号)
-HOUSE, SHOP, FLATS, OFFICE, GLASS, MASONRY, STONE, SHED, MONUMENT, CANOPY = range(10)
+HOUSE, SHOP, FLATS, OFFICE, GLASS, MASONRY, STONE, SHED, MONUMENT, CANOPY, PALACE = range(11)
 UNKNOWN = 15        # 屋根の形が分からない印
 ROOFS = {'flat': 0, 'hipped': 1, 'half_hipped': 1, 'gabled': 2, 'saltbox': 2, 'gambrel': 2, 'mansard': 3, 'dome': 4, 'onion': 5, 'skillion': 6, 'round': 7, 'pyramidal': 8, 'sawtooth': 0}
 RESIDENTIAL = {'house', 'detached', 'semidetached_house', 'terrace', 'apartments', 'residential', 'dormitory', 'bungalow'}
 WORK = {'commercial', 'office', 'retail', 'public', 'civic', 'hotel', 'hospital', 'government', 'university', 'supermarket'}
 SACRED = {'church', 'cathedral', 'chapel', 'temple', 'shrine', 'monastery', 'mosque', 'synagogue', 'religious'}
+CIVIC = {'public', 'civic', 'government', 'school', 'university', 'college', 'library', 'hospital'}
 SHEDS = {'industrial', 'warehouse', 'hangar', 'garage', 'garages', 'shed', 'storage_tank', 'factory', 'train_station', 'parking', 'service', 'manufacture'}
 
 
@@ -123,7 +126,7 @@ class City:
 
     # ---- 建物 --------------------------------------------------------------
     def buildings(self):
-        table, shapes = self.query('buildings', 'building', WIDE, ['id', *BUILDING, 'has_parts'])
+        table, shapes = self.query('buildings', 'building', WIDE, ['id', *BUILDING, 'has_parts', 'sources'])
         part_table, part_shapes = self.query('buildings', 'building_part', WIDE, ['building_id', *[c for c in BUILDING if c not in ('subtype', 'class')]])
         center = shapely.centroid(shapes)
         x, z = shapely.get_x(center), shapely.get_y(center)
@@ -139,28 +142,39 @@ class City:
 
         height, floors = buildings.numbers(table, 'height'), buildings.numbers(table, 'num_floors')
         kinds = words(table, 'class')
+        machine = buildings.machine(table)
+        seen, height = np.where(machine, height, np.nan), np.where(machine, np.nan, height)  # 機械による推定と、測ったり調べたりした高さ
         for lat, lon, tall, *_ in self.place.get('heights', []):
             px, pz = self.plane.flat(lon, lat)
             height[shapely.contains_xy(shapes, float(px), float(pz))] = tall
         known = np.where(np.isnan(height), self.storeys(table, floors, area), height)
         known[(known < 2) | (known > 830)] = np.nan
-        measured = None
+        measured, split, most = None, {}, np.inf
+        official, bare = height, np.zeros(len(shapes), bool)  # bare は、軒までの高さで、屋根の分を含まないもの
+        summit = height  # 地図に書かれた、屋根や塔まで含めた高さ
+        if self.place.get('eaves'):
+            pointed = np.isin(words(table, 'roof_shape'), ['pyramidal', 'dome', 'onion', 'cone', 'spherical'])
+            known, bare, most, split = self.eaves(shapes, x, z, height, floors, known, kinds, pointed)
+            official = known
+        # ほかに手がかりがなければ、機械による推定を、測量に合わせて直して使う
+        rough = np.isnan(known) & (seen > 1.5)
+        known, bare = np.where(rough, np.minimum(np.interp(seen, buildings.SEEN, buildings.REAL), most), known), bare | rough
         if self.place.get('surveyed_buildings'):
             keep, measured = self.surveyed(table, shapes, x, z, area, height, floors, known, kinds, part_table)
-            table, shapes, x, z, area, height, floors, known, kinds = table.filter(keep), shapes[keep], x[keep], z[keep], area[keep], height[keep], floors[keep], known[keep], kinds[keep]
-        solid, uses, heights = [np.concatenate([a, b]) if measured else a for a, b in (
-            (shapes, measured and measured.shape), (kinds, measured and measured.use), (known, measured and measured.peak))]
+            table, shapes, x, z, area, official, summit, floors, known, kinds, bare, rough = table.filter(keep), shapes[keep], x[keep], z[keep], area[keep], height[keep], height[keep], floors[keep], known[keep], kinds[keep], bare[keep], rough[keep]
+        solid, uses, heights, rough = [np.concatenate([a, b]) if measured else a for a, b in (
+            (shapes, measured and measured.shape), (kinds, measured and measured.use), (known, measured and measured.peak), (rough, measured and np.zeros(len(measured.peak), bool)))]
         code = np.array([buildings.KINDS.index(k) if k in buildings.KINDS else 0 for k in uses])
         px, pz = ground.points(ground.CELLS[0])
         bulk = np.maximum(ground.surface(self.plane, px, pz) - self.land, 0)
-        heights = buildings.guess(solid, code, bulk, self.lines, heights, self.name)
-        print(f'建物 {len(solid)} 棟。高さが分かっていたもの {np.mean(~np.isnan(known if measured is None else np.concatenate([known, measured.peak]))) * 100:.1f}%')
+        print(f'建物 {len(solid)} 棟。高さが分かっていたもの {np.mean(~np.isnan(heights) & ~rough) * 100:.1f}%、機械による推定を直したもの {np.mean(rough) * 100:.1f}%')
+        heights = buildings.guess(solid, code, bulk, self.lines, heights, rough, self.name)
         if measured:
             self.walls = solid
         # 建物全体は高いのに、部分がどこまで低ければ、描きかけとみなすか。駅や教会は、となりのビルの高さが書かれていることがある
         odd = np.isin(words(table, 'subtype'), ['religious', 'transportation'])
-        partial = np.where((floors >= 15) & (height / floors > 2.5) & (height / floors < 6.5), 0.6, np.where((height >= 60) & (area < 3000) & ~odd, 0.4, 0))
-        height = np.where(np.isnan(known), np.minimum(heights[:len(shapes)], self.ceiling(shapes, x, z, kinds, measured)), known)
+        partial = np.where((floors >= 15) & (official / floors > 2.5) & (official / floors < 6.5), 0.6, np.where((official >= 60) & (area < 3000) & ~odd, 0.4, 0))
+        height = np.where(np.isnan(known), np.minimum(heights[:len(shapes)], np.minimum(most, self.ceiling(shapes, x, z, kinds, measured))), known)
 
         # 部分ごとの高さがある建物は、外形の代わりに部分を使う
         ids = table.column('id').to_pylist()
@@ -169,24 +183,51 @@ class City:
         part_under = np.array([bool(u) for u in part_table.column('is_underground').to_pylist()])
         use = (owner >= 0) & ~part_under & (shapely.area(part_shapes) > 1)
         part_table, part_shapes, owner = part_table.filter(use), part_shapes[use], owner[use]
-        part_height = buildings.numbers(part_table, 'height')
-        storey = height[owner] / floors[owner]  # 部分の階数しかなければ、建物全体の1階あたりの高さを使う
-        part_floors = buildings.numbers(part_table, 'num_floors') * np.where((storey > 2.8) & (storey < 6.5), storey, 3.4)
+        part_height, levels = buildings.numbers(part_table, 'height'), buildings.numbers(part_table, 'num_floors')
+        # 部分の階数しかなければ、建物全体の1階あたりの高さを使う。軒の高さは、いちばん広い部分のものとみる
+        pairs, back = np.unique(np.stack([owner, np.nan_to_num(levels)]), axis=1, return_inverse=True)
+        order = np.argsort(np.bincount(back.ravel(), weights=shapely.area(part_shapes)))
+        widest = np.zeros(len(shapes))
+        widest[pairs[0, order].astype(int)] = pairs[1, order]
+        storey = height[owner] / np.where(bare & (widest > 0), widest, floors)[owner]
+        part_floors = levels * np.where((storey > 2.8) & (storey < 6.5), storey, 3.4)
         part_low = np.nan_to_num(np.where(np.isnan(buildings.numbers(part_table, 'min_height')), buildings.numbers(part_table, 'min_floor') * 3.4, buildings.numbers(part_table, 'min_height')))
         part_height = np.where(np.isnan(part_height), part_floors, part_height)
-        part_height = np.where(np.isnan(part_height), np.maximum(height[owner], part_low + 3), part_height)
+        told = ~np.isnan(part_height) | (part_low > 0)
+        # 高さの書かれていない部分のうち、とがった屋根の塔や棟は、建物のいちばん高い所まであるとみる
+        roofed = ~np.isin(words(part_table, 'roof_shape'), ['', 'flat'])
+        rest = np.where(roofed & bare[owner], np.fmax(height, summit)[owner], height[owner])
+        part_height = np.where(np.isnan(part_height), np.maximum(rest, part_low + 3), part_height)
         # 低い所の部分しか描かれていない塔は、部分を使わず、外形のまま描く
         reach = np.zeros(len(shapes))
         np.maximum.at(reach, owner, part_height)
         use = ~(reach < partial * np.nan_to_num(height))[owner]
-        # 建物の外形が、いちばん高い部分として重ねて描かれていることがある。ほかの部分で足もとが埋まるなら、塔の形を隠すので使わない
+        # 屋根の形だけを描いた部分のように、高さの書かれていない部分がほとんどの建物も、外形のまま描く
         size, foot = shapely.area(part_shapes), part_low < 4
+        plain = np.bincount(owner, weights=size * told, minlength=len(shapes)) < 0.5 * np.bincount(owner, weights=size, minlength=len(shapes))
+        tower = np.zeros(len(shapes))
+        np.maximum.at(tower, owner[told], part_height[told])
+        plain &= ~(tower > 1.02 * np.nan_to_num(height))  # 塔の高さだけが書かれているなら、部分を使う
+        use &= ~plain[owner]
+        # 建物の外形が、いちばん高い部分として重ねて描かれていることがある。ほかの部分で足もとが埋まるなら、塔の形を隠すので使わない
         full = foot & (shapely.area(shapely.intersection(part_shapes, shapes[owner])) > 0.93 * area[owner]) & (size < 1.07 * area[owner])
         others = np.bincount(owner[foot & ~full], weights=size[foot & ~full], minlength=len(shapes))
         double = full & (part_height > 0.95 * reach[owner]) & (others > 0.55 * area)[owner]
-        print(f'  外形が重ねて描かれていた建物 {len(np.unique(owner[double]))} 棟')
         use &= ~double
+        # 低い付属棟だけが部分として描かれている建物も、外形のまま描く
+        ground_floor = np.bincount(owner[foot & use], weights=size[foot & use], minlength=len(shapes))
+        annex = (ground_floor > 0) & (ground_floor < 0.55 * area) & (reach < 0.8 * np.nan_to_num(known))
+        use &= ~annex[owner]
+        print(f'  部分に高さが書かれていない建物 {plain.sum()} 棟、低い付属棟だけの建物 {annex.sum()} 棟、外形が重ねて描かれていた建物 {len(np.unique(owner[double]))} 棟')
         part_table, part_shapes, owner, part_height, part_low = part_table.filter(use), part_shapes[use], owner[use], part_height[use], part_low[use]
+        # 測量で高さの違う部分に分かれている建物も、同じように扱う。地図に部分が描かれていれば、そちらを使う
+        drawn = set(owner)
+        more = [(k, *piece) for k, pieces in split.items() if k not in drawn for piece in pieces]
+        part_bare = np.arange(len(owner) + len(more)) >= len(owner)
+        if more:
+            blank = pa.table({name: pa.nulls(len(more), part_table.schema.field(name).type) for name in part_table.column_names})
+            part_table, part_low = pa.concat_tables([part_table, blank]), np.concatenate([part_low, np.zeros(len(more))])
+            owner, part_shapes, part_height = [np.concatenate([old, new]) for old, new in zip((owner, part_shapes, part_height), map(list, zip(*more)))]
         whole = np.ones(len(shapes), bool)
         whole[np.unique(owner)] = False
         # 部分だけでは足もとが足りない建物は、外形を、いちばん低い部分の高さまで描く
@@ -236,6 +277,7 @@ class City:
             'z': np.concatenate([z[whole], z[owner]]),
             'part': np.concatenate([np.zeros(whole.sum(), bool), np.ones(len(owner), bool)]),
             'crest': np.concatenate([crest[whole], crest[owner]]),
+            'bare': np.concatenate([(bare & ~thin)[whole], part_bare]),
         }
         rows['sure'] = np.zeros(len(rows['shape']), bool)
         self.towers(rows)
@@ -280,10 +322,35 @@ class City:
         use, group = words(table, 'class'), words(table, 'subtype')
         home = np.isin(use, list(RESIDENTIAL)) | (group == 'residential')
         work = (np.isin(use, list(WORK - {'hotel'})) | np.isin(group, ['commercial', 'civic']) & (use != 'hotel')) & ~home
-        if self.name == 'paris':
-            return np.where(work & (floors >= 13), floors * 4.0, floors * 3.2 + 1)
+        if self.name == 'paris':  # 測量に合わせた、軒の高さ
+            return np.where(work & (floors >= 13), floors * 3.5, np.maximum(floors * 2.6 + 3, floors * 2.85))
         office = np.where(floors < 13, 4.0, 4.6 if self.name == 'tokyo' else 4.0)
         return np.where(work, floors * office, np.where(home | (area < 1200), floors * 3.2 + 1, floors * 3.7))
+
+    def historic(self, x, z):
+        """パリの、古い石造りの街並みが続く範囲"""
+        return np.hypot(x - 1800, (z - 600) * 1.15) < 5000
+
+    def eaves(self, shapes, x, z, height, floors, known, kinds, pointed):
+        """建物の高さを、測量による軒の高さに置き換える。戻り値は [高さ, 軒までの高さか, 推定するときの上限, 高さの違う部分]"""
+        found, most, split = france.match(shapes, self.plane, WIDE)
+        told = np.where(np.isnan(height), known, np.nan)  # 階数から求めた高さ
+        church = np.isin(kinds, list(SACRED))             # 地図の高さは、塔の先までのことが多い
+        # 測量よりずっと高く書かれている建物は、測量のあとに建て替わったとみる。古い街並みの中では、屋根や塔まで含めた高さのことが多い
+        later = (height >= 20) & (height > 1.35 * found) & ~self.historic(x, z)
+        tagged = ~np.isnan(height) & ~(church & ~np.isnan(found)) & (np.isnan(found) | (height >= 45) | later | pointed)
+        taller = (told > 1.5 * found) & (told > found + 6)
+        wrong = (found > 40) & (floors >= 2) & (floors * 4.5 + 5 < 0.7 * found)
+        mine = ~np.isnan(found) & ~tagged & ~taller & ~wrong
+        print(f'  高さは 測量 {mine.sum()} 棟、地図 {tagged.sum()} 棟、階数 {(~mine & ~tagged & ~np.isnan(told)).sum()} 棟')
+        pieces = {}
+        for k, parts in split.items():
+            top = max(high for _, high in parts)
+            if mine[k]:
+                pieces[k] = parts
+            elif tagged[k] and top > 0.6 * height[k]:  # 塔の部分だけを、地図に書かれた高さにする
+                pieces[k] = [(shape, height[k] if high == top else high) for shape, high in parts]
+        return np.where(mine, found, np.where(tagged, height, told)), ~tagged, most, pieces
 
     def ceiling(self, shapes, x, z, kinds, measured):
         """高さを推定するときの上限。推定では、まわりの高いビルに引かれて高くなりすぎる建物がある"""
@@ -379,7 +446,7 @@ class City:
             'use': np.where(found.open, 'roof', found.use)[owner], 'group': np.full(len(owner), '', dtype=object),
             'colour': found.facade_color[owner], 'material': found.facade_material[owner], 'roof': roof, 'rise': rise,
             'turn': np.where(step, np.nan, found.roof_direction[owner]),
-            'x': found.x[owner], 'z': found.z[owner], 'part': step, 'crest': crest[owner], 'sure': np.ones(len(owner), bool),
+            'x': found.x[owner], 'z': found.z[owner], 'part': step, 'crest': crest[owner], 'sure': np.ones(len(owner), bool), 'bare': np.zeros(len(owner), bool),
         }
 
     def looks(self, rows):
@@ -412,11 +479,18 @@ class City:
                  np.where(luck < 0.68, MASONRY, np.where(luck < 0.85, OFFICE, GLASS))],
                 np.where(luck < 0.42, MASONRY, np.where(luck < 0.55, OFFICE, GLASS)))
         else:
-            old = np.hypot(rows['x'] - 1800, (rows['z'] - 600) * 1.15) < 5000
+            old = self.historic(rows['x'], rows['z'])
             kind = np.select(
                 [(h < 11) & (a < 260), (h < 34) & old, h < 60],
                 [HOUSE, np.where((h > 11) & (luck < 0.86), STONE, SHOP), np.where(home | (luck < 0.6), FLATS, OFFICE)],
                 np.where(home, FLATS, np.where(luck < 0.25, OFFICE, GLASS)))
+            civic = np.isin(use, list(CIVIC)) | np.isin(group, ['civic', 'education', 'medical'])
+            palace = old & (h > 11) & (h < 45) & (civic | (a > 3000) & ~home & ~work)
+            for lat, lon, reach in self.place.get('palaces', []):
+                x, z = self.plane.flat(lon, lat)
+                palace |= np.hypot(rows['x'] - x, rows['z'] - z) < reach
+            use = np.where(palace & np.isin(use, list(SHEDS)), '', use)
+            kind = np.where(palace, PALACE, kind)
         kind = np.where(~rows['sure'] & (np.isin(use, list(SHEDS)) | (group == 'industrial')) | (a > 3000) & (h < 13) & ~home & ~(work & (self.name == 'tokyo')), SHED, kind)
         kind = np.where(np.isin(use, list(SACRED)) | (group == 'religious'), MONUMENT, kind)
         kind = np.where(rows['material'] == 'glass', GLASS, kind)
@@ -434,6 +508,14 @@ class City:
         thin = (use == 'roof') & ~rows['part']
         rows['low'] = np.where(thin & (rows['low'] < 1), np.maximum(rows['height'] - 0.8, 2.5), rows['low'])
         return np.where((use == 'roof') & (rows['height'] - rows['low'] < 1.6), CANOPY, kind)
+
+    def roofs(self, rows, kinds):
+        """軒までの高さしか分からない建物に、屋根の分を足す。家の傾いた屋根と、石造りの街並みの屋根裏。
+        足す高さは、地図に全体の高さも書かれている建物とくらべて決めた"""
+        short, _ = buildings.sides(rows['shape'])
+        more = np.select([kinds == HOUSE, np.isin(kinds, [STONE, PALACE])], [np.minimum(0.25 * short, 2.6), 1.2], 0) * rows['bare']
+        for name in ('height', 'top', 'crest'):
+            rows[name] = rows[name] + more
 
     def used(self, h, a, use, luck, other):
         """使い道が測量で分かっている東京の建物の、見た目の種類"""
@@ -553,6 +635,7 @@ class City:
         self.lines, self.network = roads.load(self)
         rows = self.buildings()
         kinds = self.looks(rows)
+        self.roofs(rows, kinds)
         tint, palette = self.roof_colours(rows)
         far = np.maximum(np.abs(rows['x']), np.abs(rows['z'])) > HALF * 1000
         # 測量の外形は細かいので、空から見て分からないくらいまで角を減らす

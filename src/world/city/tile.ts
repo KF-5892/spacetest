@@ -3,7 +3,7 @@ import { Blocks, outlines } from './blocks';
 import type { BlockData } from './blocks';
 import { landAt } from './land';
 import type { CityName } from './palette';
-import { furnish, raise } from './raise';
+import { chimneys, furnish, raise } from './raise';
 import { bridgeWork } from './ribbons';
 import type { BridgeWork } from './ribbons';
 import { GRAIN, QUAY, Solid } from './solid';
@@ -215,7 +215,7 @@ export function buildTile({ buildings, roads, plots, pools, trees }: RawTile, tx
   buildings.sort((a, b) => bulk(b) - bulk(a));
   const data = outlines(buildings, TILE);
   const blocks = new Blocks(data);
-  const ctx = { city: facts.name, roofs: facts.roofs, blocks, salt: (tx * 73856093) ^ (tz * 19349663) };
+  const ctx = { city: facts.name, roofs: facts.roofs, blocks, stacks: [], salt: (tx * 73856093) ^ (tz * 19349663) };
   const solid = new Solid(TILE / 2, TILE / 2);
   quays(solid, pools, land, QUAYS[facts.name]);
   const ends = BULK_STEPS.map(() => solid.indices);
@@ -225,6 +225,7 @@ export function buildTile({ buildings, roads, plots, pools, trees }: RawTile, tx
   });
   const main = solid.indices;
   buildings.forEach((b, i) => furnish(solid, b, i, ctx));
+  chimneys(solid, ctx.stacks);
   const { data: strip, main: wide } = strips(roads);
   return {
     solid: solid.done(main, ends),
@@ -253,7 +254,7 @@ export function buildTall(bytes: Uint8Array, corners: [number, number][], facts:
   const blocks = corners.map(([x, z], k) => {
     const buildings = readBuildings(parts[k]).filter((b) => !bridgeTower(facts.name, x * BLOCK + b.rings[0][0], z * BLOCK + b.rings[0][1]));
     const data = outlines(buildings, BLOCK);
-    const ctx = { city: facts.name, roofs: facts.roofs, blocks: new Blocks(data), salt: (x * 83492791) ^ (z * 2971215073) };
+    const ctx = { city: facts.name, roofs: facts.roofs, blocks: new Blocks(data), stacks: [], salt: (x * 83492791) ^ (z * 2971215073) };
     const solid = new Solid(BLOCK / 2, BLOCK / 2);
     const ends: number[] = TALL_STEPS.map(() => 0);
     // データは、建物全体の高さの順に並んでいる。区切りの高さを下回ったら、それより高い物だけの範囲が決まる
@@ -264,6 +265,7 @@ export function buildTall(bytes: Uint8Array, corners: [number, number][], facts:
     ends[0] = solid.indices;
     const main = solid.indices;
     buildings.forEach((b, i) => furnish(solid, b, i, ctx));
+    chimneys(solid, ctx.stacks);
     return { x, z, solid: solid.done(main, ends), blocks: data };
   });
   return { blocks, ...bridgeWork(readRibbons(parts[corners.length]), facts) };

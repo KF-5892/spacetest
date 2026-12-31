@@ -268,7 +268,7 @@ export const CARDS: Readonly<Record<string, Card | undefined>> = {
       ['9月の気温', '平均17.2℃、最高21.5℃'],
     ],
     text: '屋根の高さがそろって見えるのは、道の幅に合わせて建物の高さを決めてきたためです。19世紀には、知事のオスマンが古い街を切り開き、まっすぐな大通りを何本も通しました。',
-    note: '建物の形と位置は地図のとおりです。高さや外壁には推定が混じり、遠くの郊外は架空です。',
+    note: '建物の位置と形は地図、高さの多くは国の測量に基づきます。屋根や外壁には推定が混じり、遠くの郊外は架空です。',
     sources: [['フランス国立統計経済研究所', 'https://www.insee.fr/fr/statistiques/1405599?geo=COM-75056'], ['パリ市', 'https://www.paris.fr/pages/haussmann-l-homme-qui-a-transforme-paris-23091'], ['フランス気象局', 'https://donneespubliques.meteofrance.fr/FichesClim/FICHECLIM_75114001.pdf']],
   },
   エッフェル塔: {
@@ -358,7 +358,7 @@ export const AIR_CARDS: Readonly<Record<Zone, Card & { readonly title: string }>
     chart: { title: '深さごとの水温', measure: '深さ', unit: 'm', down: true, ticks: [0, 200, 400, 600, 800, 1000], heat: [0, 10, 20, 30], lines: [{ name: '水温', points: SEA_WATER }] },
     text: '太陽の光で暖まるのは海面の近くだけで、潜るほど冷たくなります。水は空気の約800倍も重いので、圧力もすぐに増えます。熱水噴出孔の根元の、深さ約750 mでは、1 cm四方に約77 kgの重さがかかります。',
     note: '計器の水温は、小笠原の近くで測られた値をつないだものです。',
-    sources: [['東京都の海洋観測', 'https://www.ifarc.metro.tokyo.lg.jp/survey/uploads/1830daf7dd93409c9cb10034ac2aea43.pdf'], ['北海道大学の観測', 'https://eprints.lib.hokudai.ac.jp/repo/huscap/all/64982/Data.Rec.Oceanogr.Obs.Expl.Fish.58.61.pdf']],
+    sources: [['東京都の海洋観測', 'https://www.ifarc.metro.tokyo.lg.jp/survey/uploads/c1cc4124e605d9b49c6efe7b10e1058f.pdf'], ['気象庁の観測船の測定', 'https://www.data.jma.go.jp/kaiyou/db/vessel_obs/data-report/html/ship/ship.html']],
   },
   moon: {
     title: '月の大気',

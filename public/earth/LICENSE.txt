@@ -2,7 +2,8 @@
 ================================================================================
 
 tokyo/, newyork/, paris/ の tiles.bin・tall.bin・city.json は、Overture Maps(2026-12-16.0)から
-作った派生データベースです(東京は、国土交通省 PLATEAU の3D都市モデルも合わせています)。
+作った派生データベースです(東京は国土交通省 PLATEAU の3D都市モデル、パリはフランス国土地理院の
+BD TOPO も合わせています)。
 Overture Maps の元になった OpenStreetMap などのデータの条件に従い、
 Open Database License (ODbL) 1.0 で提供します。作り方は docs/04_earth-data.md と tools/earth/ にあります。
 
@@ -25,6 +26,13 @@ Database Contents License: https://opendatacommons.org/licenses/dbcl/1-0/
   (CC BY 4.0, modified), by way of
     FLATEAU, Pacific Spatial Solutions Inc.  https://source.coop/pacificspatial/flateau (CC BY 4.0)
     indigo-lab/plateau-lod2-mvt  https://github.com/indigo-lab/plateau-lod2-mvt (CC BY 4.0)
+
+  パリの建物の高さ: 出典 IGN - BD TOPO(2021年12月15日版)を加工して作成
+  The heights of the buildings in Paris also come from BD TOPO (15 December 2021),
+  Institut national de l'information geographique et forestiere (IGN)
+  https://geoservices.ign.fr/bdtopo
+  (Licence Ouverte / Open Licence, https://www.data.gouv.fr/pages/legal/licences/etalab-2.0, modified),
+  by way of EUBUCCO v0.2, https://eubucco.com/
 
 --------------------------------------------------------------------------------
 ground0.webp, ground1.webp, ground2.webp, cover.webp, cover-wide.webp  (CC BY 4.0, modified)

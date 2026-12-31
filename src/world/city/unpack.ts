@@ -50,7 +50,7 @@ export async function inflate(packed: ArrayBuffer): Promise<Uint8Array> {
 }
 
 // 建物の見た目の種類
-export const HOUSE = 0, SHOP = 1, FLATS = 2, OFFICE = 3, GLASS = 4, MASONRY = 5, STONE = 6, SHED = 7, MONUMENT = 8, CANOPY = 9;
+export const HOUSE = 0, SHOP = 1, FLATS = 2, OFFICE = 3, GLASS = 4, MASONRY = 5, STONE = 6, SHED = 7, MONUMENT = 8, CANOPY = 9, PALACE = 10; // PALACE は、1階に店のない石造り(宮殿や役所、学校)
 
 export interface Building {
   kind: number;

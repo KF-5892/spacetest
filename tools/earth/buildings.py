@@ -1,5 +1,6 @@
 """建物の形と高さをそろえる。高さの分からない建物は、高さの分かっている建物から推定する"""
 import numpy as np
+import pyarrow.compute as pc
 import shapely
 from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
@@ -9,11 +10,28 @@ from sklearn.model_selection import GroupKFold
 KINDS = ['', 'house', 'detached', 'semidetached_house', 'terrace', 'apartments', 'residential', 'commercial', 'office', 'retail', 'public', 'civic', 'hotel',
          'school', 'university', 'hospital', 'industrial', 'warehouse', 'garage', 'garages', 'shed', 'roof', 'church', 'temple', 'shrine', 'train_station', 'service',
          'mall', 'shophouse', 'mixed', 'workhouse', 'government', 'factory']
+# 航空写真から機械で推定した高さと、同じ建物の測量による軒の高さ(m)。パリの約10万棟をくらべた中央値で、高い建物ほど低く推定されている
+MACHINE = 'Microsoft ML Buildings'
+SEEN = [2.6, 3.6, 4.6, 5.5, 6.4, 7.4, 8.4, 9.5, 10.9, 12.8, 14.9, 16.9, 18.9, 21.6, 26.1, 31.6, 60]
+REAL = [3.9, 4.7, 5.5, 6.2, 7.0, 8.3, 10.1, 11.8, 13.9, 15.4, 17.6, 20.7, 23.5, 27.1, 35.7, 44.6, 85]
 ROADS = {'motorway': 1, 'trunk': 1, 'primary': 2, 'secondary': 3, 'tertiary': 4, 'unclassified': 5, 'residential': 5, 'living_street': 5, 'pedestrian': 5}
 
 
 def numbers(table, name):
     return table.column(name).to_numpy(zero_copy_only=False).astype(float)
+
+
+def machine(table):
+    """高さが、機械による推定か。出どころは、高さだけのものがあればそれ、なければ建物全体のもの"""
+    lists = table.column('sources').combine_chunks()
+    row = pc.list_parent_indices(lists).to_numpy()
+    entries = pc.list_flatten(lists)
+    place = pc.fill_null(pc.struct_field(entries, 'property'), '')
+    made = pc.equal(pc.struct_field(entries, 'dataset'), MACHINE).to_numpy(zero_copy_only=False)
+    count = lambda chosen: np.bincount(row[chosen], minlength=len(table)) > 0
+    mine = pc.match_substring(place, 'height').to_numpy(zero_copy_only=False)
+    whole = pc.equal(place, '').to_numpy(zero_copy_only=False)
+    return np.where(count(mine), count(mine & made), count(whole & made))
 
 
 def flatten(table, plane):
@@ -72,14 +90,14 @@ def features(shapes, kinds, bulk, roads, known):
     return np.stack(columns, 1)
 
 
-def guess(shapes, kinds, bulk, roads, known, report=''):
-    """分からない高さを推定して埋める"""
+def guess(shapes, kinds, bulk, roads, known, rough, report=''):
+    """分からない高さを推定して埋める。rough は、手本にしない(機械の推定による)もの"""
     have = ~np.isnan(known)
     if have.all():
         return known
     table = features(shapes, kinds, bulk, roads, known)
     rng = np.random.default_rng(1)
-    rows = np.where(have)[0]
+    rows = np.where(have & ~rough)[0]
     if len(rows) > 120000:
         rows = rng.choice(rows, 120000, replace=False)
     goal = np.log(np.clip(known[rows], 2, 700))

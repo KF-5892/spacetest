@@ -3,7 +3,7 @@ import { BAKED_NOISE_GLSL } from '../noise';
 import { AIR_GLSL } from './air';
 import { LAND_GLSL } from './land';
 import type { CityName } from './palette';
-import { DECK, FLAT_ROOF, GRAIN, MACHINE, QUAY, SLATE, TILES, TIMBER, ZINC } from './solid';
+import { DECK, FLAT_ROOF, GRAIN, MACHINE, QUAY, QUIET, SLATE, STACK, TILES, TIMBER, ZINC } from './solid';
 import type { SolidData } from './solid';
 import { FLATS, GLASS, HOUSE, MASONRY, MONUMENT, OFFICE, SHED, SHOP, STONE } from './unpack';
 
@@ -152,12 +152,13 @@ export function createSolidMaterial(uniforms: Record<string, THREE.IUniform>, ma
 
         if (kind <= ${STONE} && upright > 0.5 && span > 0.0) {
           // ---- 窓の並ぶ壁
-          float low = kind == ${STONE} ? 4.3 : kind == ${HOUSE} ? 0.0 : kind == ${FLATS} ? 3.2 : 4.0; // 1階の高さ
-          float storey = kind == ${HOUSE} ? 2.8 : kind == ${FLATS} ? 3.0 : kind == ${SHOP} ? 3.3 : kind == ${STONE} ? 3.35 : kind == ${MASONRY} ? 3.4 + 0.3 * r1 : 3.9;
+          bool quiet = kind == ${STONE} && seed == ${QUIET}.0; // 宮殿や役所。階が高く、1階に店がない
+          float low = quiet || kind == ${HOUSE} ? 0.0 : kind == ${STONE} ? 4.3 : kind == ${FLATS} ? 3.2 : 4.0; // 1階の高さ
+          float storey = kind == ${HOUSE} ? 2.8 : kind == ${FLATS} ? 3.0 : kind == ${SHOP} ? 3.3 : quiet ? 4.6 : kind == ${STONE} ? 3.35 : kind == ${MASONRY} ? 3.4 + 0.3 * r1 : 3.9;
           if (tall < low + 2.5) low = 0.0;
           float floors = max(1.0, floor((tall - low - 0.4) / storey + 0.5));
           storey = (tall - low - 0.4) / floors;
-          float bay = kind == ${HOUSE} ? 2.9 : kind == ${FLATS} ? 3.3 + 0.8 * r2 : kind == ${SHOP} ? 1.9 + 1.6 * r2 : kind == ${STONE} ? 2.25 + 0.35 * r2 : kind == ${MASONRY} ? 2.2 + 0.9 * r2 : kind == ${GLASS} ? 1.5 : 1.6 + 1.6 * r2;
+          float bay = kind == ${HOUSE} ? 2.9 : kind == ${FLATS} ? 3.3 + 0.8 * r2 : kind == ${SHOP} ? 1.9 + 1.6 * r2 : quiet ? 3.7 : kind == ${STONE} ? 2.25 + 0.35 * r2 : kind == ${MASONRY} ? 2.2 + 0.9 * r2 : kind == ${GLASS} ? 1.5 : 1.6 + 1.6 * r2;
           float bays = max(1.0, floor((span - 0.5) / bay + 0.5));
           float width = (span - 0.5) / bays;
           float u = (x - 0.25) / width, v = (h - low) / storey;
@@ -217,11 +218,11 @@ export function createSolidMaterial(uniforms: Record<string, THREE.IUniform>, ma
             float sill = stripes(u, 0.22, 0.78, wu) * (stripes(v, 0.18, 0.24, wv) + stripes(v, 0.76, 0.84, wv));
             stored = mix(stored, vec3(0.80, 0.76, 0.69), 0.65 * sill);
           } else {
-            box = vec4(0.25, 0.75, 0.07, 0.76);
+            box = quiet ? vec4(0.31, 0.69, 0.16, 0.76) : vec4(0.25, 0.75, 0.07, 0.76);
             pane.x = 1.0;
             frame = 0.05;
             // 2階と、上から2つめの階に、鉄の手すりのバルコニーが続く
-            float line = cell.y == 1.0 || cell.y == floors - 2.0 ? 1.0 : 0.0;
+            float line = !quiet && (cell.y == 1.0 || cell.y == floors - 2.0) ? 1.0 : 0.0;
             float iron = band(fract(v), 0.02, 0.30, wv) * line;
             float bars = mix(0.45, stripes(x / 0.16, 0.0, 0.35, wx / 0.16), 1.0 - smoothstep(0.05, 0.16, wx));
             stored *= 1.0 - 0.16 * stripes(v, 0.95, 1.0, wv);
@@ -294,10 +295,21 @@ export function createSolidMaterial(uniforms: Record<string, THREE.IUniform>, ma
           pane = vec3(dorm, max(edge - dorm, 0.0), 0.12);
         } else if (kind == ${ZINC}) {
           vec3 metal = ${city === 'paris' ? 'vec3(0.60, 0.635, 0.675)' : 'mix(vec3(0.62, 0.64, 0.65), vPaint.rgb, 0.6)'};
-          float seam = span > 0.0 ? stripes(x / 0.7, 0.0, 0.1, wx / 0.7) : 0.0;
+          float seam = span > 0.0 && N.y < 0.995 ? stripes(x / 0.7, 0.0, 0.1, wx / 0.7) : 0.0; // 平らな所には、つぎ目を描かない
           stored = mix(metal, vPaint.rgb, 0.35) * (1.0 - 0.22 * seam) * (1.0 + 0.12 * noises(vAt.xz * 0.23).x + 0.06 * dirt.y);
         } else if (kind == ${MACHINE}) {
           stored *= upright > 0.5 ? 1.0 - 0.25 * stripes(h / 0.3, 0.0, 0.4, wy / 0.3) * step(r1, 0.5) : 0.95;
+        } else if (kind == ${STACK}) {
+          // 上の端に、素焼きの筒が並ぶ
+          float pots = band(y, vFacts.z - 0.5, vFacts.z + 1.0, wy);
+          vec3 clay = mix(vec3(0.76, 0.50, 0.38), vec3(0.40, 0.36, 0.34), stripes((x + 0.3) / 0.45, 0.0, 0.34, wx / 0.45));
+          stored = mix(stored * (1.0 + 0.10 * dirt.x), clay, pots);
+        } else if (kind == ${GLASS}) {
+          // 傾いたガラスの屋根。鉄の細い骨で支える
+          float bars = max(stripes(x / 1.9, 0.0, 0.06, wx / 1.9), stripes(h / 1.6, 0.0, 0.07, wy / 1.6));
+          stored = vec3(0.60, 0.63, 0.65);
+          pane = vec3(1.0 - bars, 0.0, 0.42);
+          mirror = 0.20;
         } else if (kind == ${TIMBER}) {
           stored *= 1.0 - 0.3 * stripes(x / 0.2, 0.0, 0.15, wx / 0.2);
         } else if (kind == ${DECK}) {
