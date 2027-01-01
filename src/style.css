@@ -919,6 +919,10 @@ body.free-mode #free-info { display: flex; }
 .legend b { position: absolute; top: -3px; width: 3px; height: 13px; margin-left: -1.5px; background: #fff; border-radius: 2px; box-shadow: 0 0 4px #000; }
 .legend em { display: block; margin: 18px -12px 0; font-style: normal; line-height: 1.5; color: #9fb4d8; }
 #grain { margin: 0; font-size: 11px; line-height: 1.5; color: #9fb4d8; }
+/* 探査機の印の読み方 */
+.craft-keys { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0; font-size: 11px; line-height: 1.5; color: #cfe2ff; }
+.craft-keys.hidden { display: none; }
+.craft-icon { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; }
 
 /* ---- 2点の間を測る道具(FR-75) ---- */
 #ruler-layer { position: fixed; inset: 0; z-index: 6; width: 100%; height: 100%; pointer-events: none; }
@@ -1133,6 +1137,7 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 .chart-head { display: flex; align-items: center; gap: 16px; }
 .chart-head h2 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0.1em; white-space: nowrap; color: #eaf4ff; }
 #chart-close {
+  flex: none;
   width: 40px;
   height: 40px;
   margin: -4px -8px -4px auto;
@@ -1231,8 +1236,8 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 #moons-events button { padding: 3px 0; font: inherit; text-align: left; color: #cfe2ff; background: none; border: none; cursor: pointer; }
 #moons-events .now button { font-weight: 700; color: #ffd27f; }
 @media (hover: hover) { #moons-events button:hover { color: #fff; text-decoration: underline; } }
-#chart:is([data-tab="facts"], [data-tab="inside"], [data-tab="field"]) .chart-now, #chart:not([data-tab="facts"]) .chart-compare,
-#chart:not([data-tab="inside"]) .chart-inside, #chart:not([data-tab="field"]) .chart-field,
+#chart:is([data-tab="facts"], [data-tab="inside"], [data-tab="field"], [data-tab="craft"]) .chart-now, #chart:not([data-tab="facts"]) .chart-compare,
+#chart:not([data-tab="inside"]) .chart-inside, #chart:not([data-tab="field"]) .chart-field, #chart:not([data-tab="craft"]) .chart-craft,
 #chart:not([data-tab="now"]) .for-planets, #chart:not([data-tab="moons"]) .for-moons { display: none; }
 /* 内部のつくり(FR-79)と、磁場(FR-80) */
 .chart-all { display: grid; grid-template-columns: repeat(14, 1fr); gap: 4px 2px; margin: 12px 0 14px; }
@@ -1323,6 +1328,68 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 #field-ranks .chosen text { fill: #fff; }
 #field-ranks .bar { fill: #2f6f9f; }
 #field-ranks .mean { fill: #9fdcff; stroke: #040914; stroke-width: 2; }
+/* 探査の歴史(FR-81) */
+#craft-all { grid-template-columns: repeat(9, 1fr); }
+#craft-all small { margin-left: 1px; font-size: 10px; font-weight: 400; }
+#craft-all b { display: block; font-size: 17px; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--cyan); }
+#craft-time { display: block; width: 100%; outline-offset: 2px; cursor: pointer; }
+#craft-time text { fill: #b9cdee; pointer-events: none; }
+#craft-time .body { font-size: 12px; fill: #dfeaff; }
+#craft-time .name { font-size: 9.5px; fill: #9fb4d8; }
+#craft-time .year { font-size: 11px; font-variant-numeric: tabular-nums; text-anchor: middle; }
+#craft-time .back { fill: rgba(127, 170, 230, 0.06); }
+#craft-time .chosen .back { fill: rgba(255, 210, 127, 0.14); }
+#craft-time .chosen .body { font-weight: 700; fill: #fff; }
+#craft-time .grid { stroke: rgba(127, 170, 230, 0.2); }
+#craft-time .end { stroke: rgba(255, 255, 255, 0.5); stroke-dasharray: 2 3; }
+#craft-time .due { fill: none; stroke: #ffd27f; stroke-width: 1.2; stroke-dasharray: 2 1.6; }
+#craft-time .cursor { fill: none; stroke: #fff; stroke-width: 1.5; pointer-events: none; }
+.chart-craft .hidden { display: none; }
+.chart-craft .craft-keys { margin: 4px 2px 6px; }
+.chart-craft .craft-icon { display: inline-block; }
+.chart-craft .choice { width: fit-content; max-width: 100%; }
+#craft-reading { min-height: 1.6em; margin: 0 2px 12px; }
+.chart-craft:not(.ready) > :not(#craft-reading) { display: none; } /* 記録を読み込むまで */
+#craft-frame { width: 100%; }
+#craft-views { margin: 0 auto 8px; }
+#craft-views button:disabled { opacity: 0.4; cursor: default; }
+#craft-map { max-width: 100%; margin: 0 auto; overflow: hidden; border-radius: 6px; background: #101a2e; touch-action: pan-y; cursor: pointer; }
+#craft-map .grid { stroke: rgba(255, 255, 255, 0.16); stroke-width: 0.8; }
+#craft-map .start { text-anchor: start; }
+#craft-map .degree { font-size: 9.5px; fill: #c6d3e8; stroke-width: 2.5px; }
+#craft-map .site { font-size: 11px; }
+#craft-map .round { fill: rgba(255, 255, 255, 0.08); stroke: rgba(255, 255, 255, 0.85); }
+#craft-map .scale { fill: none; stroke: #fff; stroke-width: 1.5; }
+#craft-map .tag { pointer-events: none; }
+#craft-map .tag circle { fill: none; stroke: #fff; stroke-width: 2; }
+#craft-map .tag rect { fill: rgba(4, 10, 22, 0.92); stroke: rgba(255, 255, 255, 0.55); }
+#craft-map .tag text { font-weight: 700; fill: #fff; stroke: none; }
+#craft-slot { width: 100%; }
+.craft-one { padding: 10px 12px; text-align: left; white-space: normal; background: rgba(127, 212, 255, 0.07); border: 1px solid rgba(127, 212, 255, 0.28); border-radius: 10px; }
+#chart .craft-one h3 { margin: 0 0 4px; font-size: 15px; color: #eaf4ff; }
+.craft-one dl, #craft-sum { margin: 0; font-size: 12px; line-height: 1.75; }
+.craft-one dl div, #craft-sum div { display: flex; justify-content: space-between; gap: 12px; }
+.craft-one dt, #craft-sum dt { flex: none; color: var(--dim); }
+.craft-one dd, #craft-sum dd { margin: 0; word-break: keep-all; overflow-wrap: anywhere; text-align: right; color: var(--cyan); font-variant-numeric: tabular-nums; }
+.craft-one p { margin: 6px 0; font-size: 12.5px; line-height: 1.7; color: #cfe2ff; }
+.craft-one p.chart-sources { font-size: 11px; color: var(--dim); }
+#chart #craft-head { margin-top: 14px; font-size: 15px; color: #eaf4ff; }
+#craft-note small { display: block; margin-top: 6px; font-size: 11px; color: var(--dim); }
+#craft-coming { margin: 0 2px; padding: 0; list-style: none; font-size: 12px; line-height: 1.65; color: #b9cdee; }
+#craft-coming li { margin-bottom: 6px; }
+#craft-coming b { color: #eaf4ff; }
+#craft-coming small { margin-left: 4px; font-size: 11px; color: var(--dim); }
+#craft-coming a { color: #9fd0f5; }
+#craft-kinds { margin: 16px 0 4px; }
+#craft-kinds small { margin-left: 4px; font-size: 10px; opacity: 0.75; font-variant-numeric: tabular-nums; }
+.chart-craft table { width: 100%; margin-bottom: 10px; }
+#chart .chart-craft :is(th, td) { text-align: left; }
+#craft-list tr:not(.craft-row) { cursor: pointer; }
+#craft-list .chosen { background: rgba(255, 210, 127, 0.14); }
+#craft-list button:not(.plain) { padding: 0; font: inherit; font-weight: 700; text-align: left; white-space: normal; color: #e6f2ff; background: none; border: none; cursor: pointer; }
+#chart #craft-list .craft-row td { padding: 6px 4px 10px; }
+#chart .chart-craft .plain { margin: 0 4px 6px 0; }
+@media (hover: hover) { #craft-list tr:not(.craft-row, .chosen):hover { background: rgba(127, 212, 255, 0.08); } }
 #inside-keys { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 11px; color: #b9cdee; }
 #chart-sizes { display: block; width: 100%; min-width: 600px; margin: 8px 0; }
 #chart-sizes text { font-size: 13px; fill: #cfe2ff; text-anchor: middle; }
@@ -1341,9 +1408,10 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
   #chart .panel { padding: 12px 12px 14px; }
   .chart-head { gap: min(8px, 1.8vw); }
   .chart-head h2 { font-size: min(15px, 4.1vw); letter-spacing: 0.02em; }
-  .chart-head .choice button { padding: 5px min(12px, 2vw); }
-  @media (max-width: 450px) { .chart-head h2 span { display: none; } }
-  @media (max-width: 380px) { .chart-head h2 { display: none; } }
+  .chart-head .choice button { padding: 5px min(12px, 1.8vw); }
+  @media (max-width: 500px) { .chart-head h2 span { display: none; } }
+  @media (max-width: 430px) { .chart-head h2 { display: none; } }
+  @media (max-width: 358px) { .chart-head .choice button { padding: 5px 1.5vw; font-size: 11px; letter-spacing: 0; } }
   :is(.chart-view, .chart-time) .choice button { padding: 5px min(13px, 2.1vw); }
   #moons-looks span { display: none; }
   /* 輪切りの図は2段にして、横へ送る */
@@ -1355,7 +1423,15 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
     #field-head svg { float: left; margin-right: 10px; }
   }
   #chart :is(.chart-inside, .chart-field) :is(th, td) { padding: 4px 4px; }
-  :is(#inside-go, #field-go) { letter-spacing: 0.02em; }
+  :is(#inside-go, #field-go, #craft-go) { letter-spacing: 0.02em; }
+  @media (max-width: 480px) { #craft-all { grid-template-columns: repeat(5, 1fr); } }
+  #chart .chart-craft tr:not(.craft-row) > :is(:nth-child(2), :nth-child(5), :nth-child(6)) { display: none; } /* くわしくは、選ぶと出る */
+  #chart .chart-craft :is(th, td) { white-space: normal; }
+  #chart .chart-craft tr:not(.craft-row) > :nth-child(3) { word-break: keep-all; }
+  #chart .chart-craft tr:not(.craft-row) > :nth-child(4) { white-space: nowrap; }
+  #craft-kinds button { padding: 5px min(9px, 1.7vw); letter-spacing: 0; }
+  #craft-kinds small { margin-left: 2px; }
+  @media (max-width: 358px) { #craft-kinds button { padding: 5px 4px; font-size: 11px; } }
   @media (max-width: 340px) {
     #chart .chart-side :is(th, td) { padding: 4px 6px; }
     #chart :is(.chart-inside, .chart-field) :is(th, td) { padding: 4px 2px; }
@@ -1404,7 +1480,7 @@ body.free-mode.card-open #card { display: block; }
 #card dl div { display: flex; justify-content: space-between; gap: 12px; }
 #card dt { color: var(--dim); }
 #card dd { margin: 0; color: var(--cyan); font-variant-numeric: tabular-nums; }
-#card-more {
+:is(#card-more, #card-land) {
   display: block;
   width: 100%;
   min-height: 34px;
@@ -1418,8 +1494,8 @@ body.free-mode.card-open #card { display: block; }
   border-radius: 999px;
   cursor: pointer;
 }
-#card-more.hidden { display: none; }
-@media (hover: hover) { #card-more:hover { background: rgba(127, 212, 255, 0.26); } }
+:is(#card-more, #card-land).hidden { display: none; }
+@media (hover: hover) { :is(#card-more, #card-land):hover { background: rgba(127, 212, 255, 0.26); } }
 /* 大気の成分と、高さごとの気温のグラフ */
 .card-gases { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; margin-bottom: 8px; }
 .card-gases .gas-bar { grid-column: 1 / -1; height: 8px; margin-bottom: 4px; }
@@ -1877,7 +1953,7 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
 @media (max-width: 640px) and (orientation: portrait) {
   /* 切り開いている間は、降りる場所の列と操作の案内をしまって、切り口を広く見せる */
   body:has([data-view="inside"][aria-pressed="true"]) #landings { display: none; }
-  body.touch #free-info:has(#readout:is(.inside, .field)) .fi-touch { position: absolute; visibility: hidden; }
+  body.touch #free-info:has(#readout:is(.inside, .field, .craft)) .fi-touch { position: absolute; visibility: hidden; }
   /* 測る道具は、照準にかからないよう上に出す。断面図を広げている間は下へ移す */
   body.measuring .fi-target { display: none; }
   body.measuring #ruler { order: -1; margin-top: 0; }
@@ -1917,8 +1993,8 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
     font-size: 12px;
   }
   .fi-target { margin-bottom: 13px; } /* 続きを、上のボタンの列より下へ */
-  /* 地表では見どころの名前と、切り開いた天体では切り口と重ならないよう、読み取りを左上へ寄せる。行の多い、磁場の読み取りも */
-  body.touch :is(#free-info:not(:has(#landings:not(.hidden))) #readout, #readout:is(.inside, .field)) {
+  /* 地表では見どころの名前と、切り開いた天体では切り口と重ならないよう、読み取りを左上へ寄せる。行の多い、磁場や探査機の読み取りも */
+  body.touch :is(#free-info:not(:has(#landings:not(.hidden))) #readout, #readout:is(.inside, .field, .craft)) {
     position: fixed;
     top: calc(var(--arch) + 56px);
     left: calc(var(--left) + 12px);
@@ -1926,6 +2002,7 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
     text-align: left;
   }
   body.touch #free-info:not(:has(#landings:not(.hidden))) #readout.off { width: 10.5em; white-space: normal; text-align: left; }
+  @media (max-width: 820px) { body.touch #free-info:has(#readout:is(.inside, .field, .craft)) #landings { translate: 76px; } } /* 降りる場所の列は、左上の読み取りをよける */
   body.profiling #readout, body.measuring .fi-actions { display: none; }
   #chart .chart-side :is(th, td) { padding: 4px 5px; }
   #chart .chart-inside :is(th, td) { padding: 4px 3px; }
@@ -1949,13 +2026,13 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   #find input { padding: 0 8px; }
   #find input::placeholder { font-size: 11px; }
   body.touch.map-open #free-info:not(:has(#landings:not(.hidden))) #map-tools { align-self: flex-end; max-width: calc(100% - 172px); }
-  body.touch.map-open #free-info:has(#readout:is(.inside, .field)) #map-tools { align-self: flex-end; }
+  body.touch.map-open #free-info:has(#readout:is(.inside, .field, .craft)) #map-tools { align-self: flex-end; }
   #card dl { display: flex; flex-wrap: wrap; gap: 0 18px; }
   #card dl div { gap: 8px; }
 }
 /* とくに背の低いスマホでは、読み取りが4行になったら、縮尺を省いて、操縦装置に重ならないようにする */
 @media (max-height: 320px) and (orientation: landscape) {
-  body.touch #readout { font-size: 11px; }
+  body.touch #readout { font-size: 11px; line-height: 1.28; }
   body.touch #readout:has(.ro-place:not(:empty)):has(.ro-ground:not(:empty)) .ro-scale { display: none; }
 }
 /* 横幅の足りないスマホでは、断面図を広げている間は、操縦装置をしまって横いっぱいに使う */

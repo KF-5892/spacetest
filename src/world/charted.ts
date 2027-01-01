@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import type { BodyKind } from '../sky/bodies';
 import type { Depth } from '../sky/interiors';
 import type { Reading } from '../sky/magnetism';
+import type { Mission } from '../sky/missions';
 
 // 緯度と経度で読める景色。宇宙から見た惑星(mapped.ts)と、実際の地形に降りた地表(site/site.ts)が、同じ道具(ui/maptools.ts)で使える
 
@@ -17,6 +18,7 @@ export interface Views {
   circles: boolean; // 天球の線
   inside: boolean;  // 切り開いて、内部を見せる
   field: boolean;   // 磁力線
+  craft: boolean;   // 探査機が降りた所や、落ちた所
 }
 
 export interface Spot {
@@ -33,6 +35,7 @@ export interface Readout extends Spot {
   layer?: { name: string; bars: string }; // 地面がなく、雲の層に当たったときの、層の名前と気圧
   inside?: Depth; // 切り口に当たったときの、内部の様子。緯度と経度は、中心から見た向き
   field?: Reading & { unit: 'nT' | 'µT' }; // 磁場の地図か磁力線を出しているときの、そこの磁場と、書くときの単位
+  craft?: Mission; // 探査機の印に当たったときの、その記録
   note?: string; // 値についての断り書き
 }
 
@@ -77,8 +80,9 @@ export interface Charted {
   // その地点の、景色の中での位置を out に入れる。戻り値は、正面からどれだけ見えているか。1で真正面、0より小さければ裏側
   find(spot: Spot, eye: THREE.Vector3, out: THREE.Vector3): number;
   hides?(at: THREE.Vector3, eye: THREE.Vector3): boolean; // at が、手前の地形の陰になっているか
-  aim(eye: THREE.Vector3, way: THREE.Vector3): Readout | null; // eye から way の向きに見える地点
+  aim(eye: THREE.Vector3, way: THREE.Vector3, reach?: number): Readout | null; // eye から way の向きに見える地点。reach(ラジアン)より近くに探査機の印があれば、その地点
   parts?(eye: THREE.Vector3): readonly Part[];
+  readonly sites?: readonly { one: Mission; spot: Spot }[]; // 見えている探査機の印。名前を先に出す順
   ringAt?(eye: THREE.Vector3, way: THREE.Vector3): { name: string; km: number } | null; // eye から way の向きに見える輪と、惑星の中心からの距離
   // 標高。grain(m)より細かい起伏は、ならす。標高のデータがなければ null
   sample(spot: Spot, grain: number): Sample | null;

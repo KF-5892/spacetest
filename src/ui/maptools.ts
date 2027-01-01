@@ -1,6 +1,10 @@
+import { craftSpot } from '../craftcards';
+import { crafts } from '../sky/crafts';
 import { INSIDES, STUFF } from '../sky/interiors';
+import type { Mission } from '../sky/missions';
 import type { Named, Place } from '../sky/names';
 import type { Charted, Layer, Legend, Readout, Views } from '../world/charted';
+import { markKeys } from './craftkeys';
 import { rule } from './picture';
 import type { Find, Sight } from './skyguide';
 import { about, atmospheres, dipText, length, number, pressure, spotText, strength, three, turnText, within } from './words';
@@ -11,6 +15,7 @@ import { about, atmospheres, dipText, length, number, pressure, spotText, streng
 interface Callbacks {
   onLayer(layer: Layer): void;
   onFind(place: Place): void;
+  onCraft(one: Mission): void; // 探査機の降りた所へ向かう
   onGaze(star: Find): void; // 星や星座のほうを向く
   onMiss(words: string): void; // さがした名前がなかった
   onRuler(): void; // 2点の間を測る
@@ -50,7 +55,7 @@ function put(node: Element, text: string): void {
 }
 
 export class MapTools {
-  readonly views: Views = { names: true, grid: false, plain: false, spin: false, figures: false, circles: false, inside: false, field: false };
+  readonly views: Views = { names: true, grid: false, plain: false, spin: false, figures: false, circles: false, inside: false, field: false, craft: false };
   private readonly panel = document.getElementById('map')!;
   private readonly button = document.getElementById('map-btn') as HTMLButtonElement;
   private readonly layers = document.getElementById('layers')!;
@@ -61,11 +66,14 @@ export class MapTools {
   private readonly legend = document.getElementById('legend')!;
   private readonly now = document.createElement('b');
   private readonly grain = document.getElementById('grain')!;
+  private readonly keys = document.getElementById('craft-keys')!; // 探査機の印の読み方
   private readonly readout = document.getElementById('readout')!;
   private readonly line: Record<'place' | 'at' | 'ground' | 'scale', HTMLElement>;
   private readonly north: SVGElement;
   private chart: Charted | null = null;
   private places: readonly Place[] = [];
+  private crafts: readonly Mission[] = []; // 名前でさがせる探査機
+  private keyed: readonly Mission[] = []; // 印の読み方に、いま並べている探査機
   private stars: readonly Find[] | null = null;
   private entries: Entry[] = [];
   private layer: Layer | null = null;
@@ -95,8 +103,8 @@ export class MapTools {
   }
 
   // 近くにいる惑星や、降りている地表の欄を出す。離れているときや、緯度と経度のない地表では null。
-  // stars は、名前でさがせる星。星空が見えない所では null。off なら、欄ごと隠す
-  use(chart: Charted | null, places: readonly Place[], stars: readonly Find[] | null, off: boolean): void {
+  // crafts は、位置の分かっている探査機。stars は、名前でさがせる星。星空が見えない所では null。off なら、欄ごと隠す
+  use(chart: Charted | null, places: readonly Place[], crafts: readonly Mission[], stars: readonly Find[] | null, off: boolean): void {
     this.panel.classList.toggle('hidden', off);
     this.button.classList.toggle('hidden', off);
     this.panel.classList.toggle('bare', !chart && !stars);
@@ -104,7 +112,7 @@ export class MapTools {
     put(this.button, chart ? '地図' : stars ? '星空' : '記録');
     if (off || (!chart && !stars && this.chart)) this.open(false);
     this.explain(chart?.legend ?? null);
-    if (chart === this.chart && (chart?.layer ?? null) === this.layer && places === this.places && stars === this.stars) return;
+    if (chart === this.chart && (chart?.layer ?? null) === this.layer && places === this.places && crafts === this.crafts && stars === this.stars) return;
     if (chart !== this.chart) {
       this.words.value = '';
       this.views.spin = false;
@@ -118,17 +126,18 @@ export class MapTools {
       button.addEventListener('click', () => { button.blur(); this.cb.onLayer(layer); });
       return button;
     }));
-    if (places !== this.places || stars !== this.stars) this.list(places, stars);
+    if (places !== this.places || crafts !== this.crafts || stars !== this.stars) this.list(places, crafts, stars);
     this.paint();
   }
 
   // さがせる物を並べる
-  private list(places: readonly Place[], stars: readonly Find[] | null): void {
-    [this.places, this.stars] = [places, stars];
+  private list(places: readonly Place[], crafts: readonly Mission[], stars: readonly Find[] | null): void {
+    [this.places, this.crafts, this.stars] = [places, crafts, stars];
     this.entries = [
       ...places.map((place): Entry => ({
         words: place.famous ? `${place.title} (${place.name})` : place.name, short: [place.title, place.name], listed: true, run: () => this.cb.onFind(place),
       })),
+      ...crafts.map((one): Entry => ({ words: one.name, short: [one.id.replace(/[-/]/g, ' ')], listed: true, run: () => this.cb.onCraft(one) })),
       ...(stars ?? []).map((star): Entry => ({ words: star.words, short: star.also, listed: star.listed, run: () => this.cb.onGaze(star) })),
     ];
     this.names.replaceChildren(...this.entries.filter(({ listed }) => listed).map(({ words }) => {
@@ -137,7 +146,8 @@ export class MapTools {
       return option;
     }));
     this.find.classList.toggle('hidden', this.entries.length === 0);
-    this.words.placeholder = this.words.ariaLabel = !stars?.length ? '地名をさがす' : places.length ? '地名や星をさがす' : '星や星座をさがす';
+    const kinds = [...(places.length ? ['地名'] : []), ...(crafts.length ? ['探査機'] : []), ...(stars?.length ? ['星'] : [])];
+    this.words.placeholder = this.words.ariaLabel = `${kinds.length > 1 ? kinds.join(kinds.length > 2 ? '・' : 'や') : kinds[0] === '星' ? '星や星座' : kinds[0] ?? '地名'}をさがす`;
   }
 
   // 色の凡例を書く。目盛りは、いちばん右のものにだけ単位を付ける
@@ -186,6 +196,9 @@ export class MapTools {
       button.setAttribute('aria-pressed', String(this.views[view]));
       button.classList.toggle('hidden', !this.usable(view));
     }
+    const keyed = this.views.craft && this.usable('craft') && crafts() !== null;
+    this.keys.classList.toggle('hidden', !keyed);
+    if (keyed && this.keyed !== this.crafts) this.keys.replaceChildren(...markKeys(this.keyed = this.crafts));
   }
 
   // 次の種類の地図
@@ -217,22 +230,23 @@ export class MapTools {
     this.readout.classList.toggle('off', !at);
     this.readout.classList.toggle('inside', !!at?.inside);
     this.readout.classList.toggle('field', !!at?.field);
+    this.steady();
     if (!at) {
       this.now.style.display = 'none';
       put(this.grain, '');
       return put(this.line.at, this.chart ? AIM : AIM_SKY);
     }
-    const { height, slope, grain, layer, inside, field } = at;
+    const { height, slope, grain, layer, inside, field, craft } = at;
     const shell = inside && INSIDES[this.chart!.kind].shells[inside.shell];
-    put(this.line.place, shell?.name ?? layer?.name ?? (named ? titleOf(named) : this.places.length ? NAMELESS : ''));
-    this.line.place.classList.toggle('none', !named && !layer && !shell);
+    put(this.line.place, craft ? `${craft.name}${named ? `(${(named.around ?? named.place).title})` : ''}` : shell?.name ?? layer?.name ?? (named ? titleOf(named) : this.places.length ? NAMELESS : ''));
+    this.line.place.classList.toggle('none', !named && !layer && !shell && !craft);
     if (shell) this.line.place.style.borderColor = STUFF[shell.stuff].color;
     const landed = this.chart!.unit < 1;
     const digits = layer ? 2 : landed ? 4 : 1;
     const high = height === null ? '' : `標高 ${landed ? `${number(height)} m` : `${number(height / 1000, 1)} km`}`;
-    const spot = spotText(at, digits);
-    put(this.line.at, inside ? `深さ ${within(inside.depth, inside.depth + inside.r)} 中心から ${within(inside.r, inside.depth + inside.r)}` : landed || !high ? spot : `${spot} ${high}`);
-    put(this.line.ground, inside ? `圧力 ${pressure(inside.pressure)}(${atmospheres(inside.pressure)})\n密度 ${three(inside.density)} g/cm³ 重力 ${three(inside.gravity)} m/s²` : layer?.bars
+    const spot = craft ? craftSpot(craft) : spotText(at, digits);
+    put(this.line.at, inside ? `深さ ${within(inside.depth, inside.depth + inside.r)} 中心から ${within(inside.r, inside.depth + inside.r)}` : landed || craft || !high ? spot : `${spot} ${high}`);
+    put(this.line.ground, inside ? `圧力 ${pressure(inside.pressure)}(${atmospheres(inside.pressure)})\n密度 ${three(inside.density)} g/cm³ 重力 ${three(inside.gravity)} m/s²` : craft ? `${crafts()!.markText(craft)}${high && `\n${high}`}` : layer?.bars
       ?? (field ? `磁場 ${strength(field.size, field.unit)}\n伏角 ${dipText(field.dip)} 偏角 ${turnText(field.turn)}` : landed ? `${high}${slope === undefined ? '' : ` 傾き ${number(slope)}°`}` : ''));
     put(this.grain, shell ? `${shell.what}${shell.heat ? `。温度 ${shell.heat}` : ''}` : grain ? `細かさ: ${this.chart!.nameOf('look')} ${about(grain[0])}、標高 ${about(grain[1])}` : at.note ?? '');
     const { long, px } = rule(perKm, 110);
@@ -243,9 +257,15 @@ export class MapTools {
     if (value !== null) this.now.style.left = this.along(value);
   }
 
+  // 探査機の印を出している間は、読む物が替わっても、読み取りを同じ所に出す
+  private steady(): void {
+    this.readout.classList.toggle('craft', this.views.craft && this.usable('craft'));
+  }
+
   // 照準の先の、空の様子。perDegree は、そこでの1度の長さ(px)
   readSky({ title, facts, spot, note }: Sight, perDegree: number, north: number): void {
     this.readout.classList.remove('off', 'inside', 'field');
+    this.steady();
     put(this.line.place, title);
     this.line.place.classList.remove('none');
     put(this.line.at, facts || spot);

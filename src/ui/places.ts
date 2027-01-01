@@ -15,10 +15,10 @@ const PANELS = '#toolbar button, #sound summary, .fi-target, #landings, #map, #m
 const CHIP = 5; // 内部の層の名前に添える、色の印の幅(px)
 const SEEN: CheckVisibilityOptions = { opacityProperty: true, visibilityProperty: true };
 
-type Look = 'place' | 'famous' | 'shell' | SkyName['look'];
+type Look = 'place' | 'famous' | 'shell' | 'craft' | SkyName['look'];
 // 文字の大きさ・太さ・色。画面でも、保存する画像でも同じ
 const LOOKS: Record<Look, readonly [size: number, weight: number, color: string]> = {
-  place: [11, 400, '#e9f3ff'], famous: [12, 700, '#fff3d6'], shell: [12, 700, '#f4f8ff'],
+  place: [11, 400, '#e9f3ff'], famous: [12, 700, '#fff3d6'], shell: [12, 700, '#f4f8ff'], craft: [11, 700, '#f4f8ff'],
   planet: [12, 700, '#ffe2a8'], lit: [14, 700, '#bfe0ff'], figure: [12, 400, '#86abd6'], star: [11, 400, '#dfeaff'], letter: [11, 400, '#9db9dc'], circle: [11, 400, '#e6c98c'],
 };
 
@@ -54,18 +54,17 @@ export class PlaceLabels {
     this.shown = [];
   }
 
-  // on は、地名を出すか。inside は、切り口の層の名前を出すか。sky は、星空の名前を返す。出さないときは null
-  update(dt: number, camera: THREE.PerspectiveCamera, view: THREE.Vector2, on: boolean, inside: boolean, sky: (() => SkyNames) | null): void {
-    const chart = on ? this.chart : null;
-    const parts = inside ? this.chart : null;
-    if (!chart && !parts && !sky) {
+  // names は、地名を出すか。parts は、切り口の層や磁場の軸の名前を、craft は、探査機の名前を出すか。sky は、星空の名前を返す。出さないときは null
+  update(dt: number, camera: THREE.PerspectiveCamera, view: THREE.Vector2, on: { names: boolean; parts: boolean; craft: boolean }, sky: (() => SkyNames) | null): void {
+    const [chart, parts, craft] = [on.names, on.parts, on.craft].map((one) => (one ? this.chart : null));
+    if (!chart && !parts && !craft && !sky) {
       if (this.spots.length) this.draw(this.shown = [], camera, view);
       return;
     }
     this.wait -= dt;
     if (this.wait <= 0) {
       this.wait = REFRESH;
-      this.shown = this.pick(chart, parts, sky?.() ?? null, camera, view);
+      this.shown = this.pick(chart, parts, craft, sky?.() ?? null, camera, view);
     }
     this.draw(this.shown, camera, view);
   }
@@ -75,7 +74,7 @@ export class PlaceLabels {
     return [(p.x * 0.5 + 0.5) * view.x, (-p.y * 0.5 + 0.5) * view.y, p.z];
   }
 
-  private pick(chart: Charted | null, cut: Charted | null, sky: SkyNames | null, camera: THREE.PerspectiveCamera, view: THREE.Vector2): Label[] {
+  private pick(chart: Charted | null, cut: Charted | null, crafts: Charted | null, sky: SkyNames | null, camera: THREE.PerspectiveCamera, view: THREE.Vector2): Label[] {
     const taken: [x: number, y: number, half: number][] = [[view.x / 2, view.y / 2, 14]]; // 照準
     const panels = [...document.querySelectorAll(PANELS)].filter((node) => node.checkVisibility?.(SEEN) ?? true).map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0);
     const out: Label[] = [];
@@ -103,6 +102,12 @@ export class PlaceLabels {
     const eye = camera.position;
     const zoom = view.y / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
     for (const { title, color, spots, drop = 0 } of cut?.parts?.(eye) ?? []) spots.some((find) => put({ title, look: 'shell', color, drop, find }, () => false));
+    const marked = crafts && new Set([...document.querySelectorAll('.marker')].filter((node) => node.checkVisibility?.(SEEN) ?? true).map((node) => node.querySelector('.marker-label')!.textContent));
+    for (const { one, spot } of crafts?.sites ?? []) { // 探査機の名前は、地名より先に置く。地名の分も、少し残す。同じ名前の目印があれば、省く
+      if (out.length >= (big ? 13 : 6)) break;
+      if (marked!.has(one.name)) continue;
+      put({ title: one.name, look: 'craft', drop: 16, find: (at) => { crafts!.find(spot, eye, at); } }, () => false);
+    }
     if (chart) {
       const ranked: { place: Place; score: number }[] = [];
       for (const place of this.places) {

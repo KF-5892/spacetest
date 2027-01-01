@@ -147,7 +147,8 @@ export class Region {
   // tilt は画面の縦の視野の半分、aspect は画面の横÷縦、tall は画面の高さ(画素)。天体や輪が画面に収まる距離も、ここで決める
   update(dt: number, eye: THREE.Vector3, tilt: number, aspect: number, tall: number, views: Views): void {
     const side = Math.atan(Math.tan(tilt) * aspect);
-    const dot = (LEAST * 2 * Math.tan(tilt)) / tall;
+    const zoom = tall / (2 * Math.tan(tilt)); // 画面の真ん中での、1ラジアンの長さ(px)
+    const dot = LEAST / zoom;
     for (const [i, globe] of this.globes.entries()) {
       const body = this.bodies[i];
       body.view = Math.max(body.radius * (VIEW[body.kind] ?? 3.2), (1.12 * globe.reach) / Math.sin(side));
@@ -164,7 +165,7 @@ export class Region {
       }
       if (i && body.radius > LOOK * far) globe.request(false);
       this.shade(i);
-      globe.update(dt, this.sun, eye, this.sunSize, views, tall * aspect, tall);
+      globe.update(dt, this.sun, eye, this.sunSize, views, tall * aspect, tall, zoom);
       if (body.kind === 'earth') this.earth.open(...globe.gap);
     }
   }

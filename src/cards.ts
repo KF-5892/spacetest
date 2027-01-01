@@ -16,6 +16,8 @@ import type { Line, Profile } from './ui/profile';
 export interface Card {
   readonly layers?: BodyKind; // 内部の層の一覧を出す天体
   readonly field?: BodyKind; // 磁場の解説なら、その天体
+  readonly craft?: BodyKind; // 探査機の解説なら、行き先の天体
+  readonly ground?: string;  // そこへ降りられるなら、その地表の名前
   readonly figures: readonly (readonly [name: string, value: string])[];
   readonly chart?: Profile;
   readonly text: string;

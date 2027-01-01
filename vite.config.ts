@@ -5,6 +5,6 @@ export default defineConfig({
   base: './',
   build: {
     target: 'es2022',
-    chunkSizeWarningLimit: 1300,
+    chunkSizeWarningLimit: 1320,
   },
 });

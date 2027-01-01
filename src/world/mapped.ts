@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { BODIES, KM_PER_UNIT, homeOf, radiusOf } from '../sky/bodies';
 import type { BodyKind } from '../sky/bodies';
+import { SITED, crafts } from '../sky/crafts';
 import { Figure } from '../sky/geodesy';
 import { FIELD_COLORS, isMagnet, magnetOf, magnetismOf, noteOf, unitOf } from '../sky/magnetism';
 import type { MagnetKind } from '../sky/magnetism';
+import type { Mission } from '../sky/missions';
 import type { Charted, Layer, Legend, Part, Readout, Sample, Spot, Views } from './charted';
+import { CraftMarks } from './craftmarks';
 import { Cutaway, SPREAD } from './cutaway';
 import { FieldLines } from './fieldlines';
 import { chartField, epochOf } from './magnetics';
@@ -389,7 +392,8 @@ export class MappedGlobe implements Charted {
   private epoch = '';      // 磁場の地図の年代
   private charting = false; // 地図を計算しているところか
   private fielded: 'map' | 'lines' | null = null; // 磁場の地図か、磁力線を出しているか
-  date = 0; // 地球の磁場を決める日時
+  private marks: CraftMarks | null = null; // 初めて探査機の印を出すときに作る
+  date = 0; // 地球の磁場と、出す印を決める日時
   private readonly turn = new THREE.Matrix4();
   private readonly up = new THREE.Vector3();
   private closed = false;
@@ -434,7 +438,7 @@ export class MappedGlobe implements Charted {
 
   // 地球は降りる場所に合わせて回るので、自転を早送りできない。衛星では、惑星の磁力線を見られる
   get views(): readonly (keyof Views)[] {
-    return ['names', 'grid', 'plain', ...(this.kind === 'earth' ? [] : ['spin' as const]), 'inside', ...(isMagnet(homeOf(this.kind)) ? ['field' as const] : [])];
+    return ['names', 'grid', 'plain', ...(this.kind === 'earth' ? [] : ['spin' as const]), 'inside', ...(isMagnet(homeOf(this.kind)) ? ['field' as const] : []), ...(SITED.includes(this.kind) ? ['craft' as const] : [])];
   }
 
   get legend(): Legend | null {
@@ -581,9 +585,9 @@ export class MappedGlobe implements Charted {
     this.slopes = [textureOf(parts[0], THREE.RedFormat), textureOf(parts[1], THREE.RedFormat)];
   }
 
-  // eye は宇宙の座標でのカメラの位置。size は太陽の見かけの半径(ラジアン)。plain: 夜の側も照らす。grid: 経緯線を引く。field: 磁力線を描く。
-  // wide と tall は、画面の大きさ(CSSの画素)
-  update(dt: number, sun: THREE.Vector3, eye: THREE.Vector3, size: number, { plain, grid, field }: Views, wide: number, tall: number): void {
+  // eye は宇宙の座標でのカメラの位置。size は太陽の見かけの半径(ラジアン)。plain: 夜の側も照らす。grid: 経緯線を引く。field: 磁力線を描く。craft: 探査機の印を出す。
+  // wide と tall は、画面の大きさ(CSSの画素)。zoom は、画面の真ん中での、1ラジアンの長さ(px)
+  update(dt: number, sun: THREE.Vector3, eye: THREE.Vector3, size: number, { plain, grid, field, craft }: Views, wide: number, tall: number, zoom: number): void {
     const u = this.material.uniforms;
     const { magnet } = this;
     const charted = this.layer === 'field';
@@ -609,6 +613,11 @@ export class MappedGlobe implements Charted {
     u.uSun.value.copy(sun).transformDirection(this.turn);
     u.uEye.value.copy(eye).applyMatrix4(this.turn);
     this.rings?.update(u.uSun.value, u.uEye.value, u.uPlain.value);
+    if (!this.marks && craft && SITED.includes(this.kind)) {
+      this.marks = new CraftMarks(this.kind, this.figure, u.uEye as THREE.IUniform<THREE.Vector3>);
+      this.group.add(this.marks.group);
+    }
+    this.marks?.update(dt, craft, this.date, zoom / Math.sqrt(Math.max(1e-6, u.uEye.value.lengthSq() - 1)), (spot) => this.gone(spot), wide, tall);
     this.fielded = charted ? 'map' : field && this.views.includes('field') ? 'lines' : null;
     if (!magnet || !(field || this.fieldLines)) return;
     if (!this.fieldLines) {
@@ -628,9 +637,17 @@ export class MappedGlobe implements Charted {
     return lost ? -1 : (this.up.dot(eye) - this.up.dot(out)) / eye.distanceTo(out);
   }
 
-  aim(eye: THREE.Vector3, way: THREE.Vector3): Readout | null {
+  // そこの標高と、磁場の地図か磁力線を出しているときの磁場
+  private reading(spot: Spot): Pick<Readout, 'lat' | 'lon' | 'height' | 'field'> {
+    const field = this.fielded && this.magnet ? magnetismOf(this.magnet, this.date) : null;
+    return { ...spot, height: this.heightAt(spot.lat, spot.lon), ...(field ? { field: { ...field.at(spot), unit: unitOf(field.kind) } } : {}) };
+  }
+
+  aim(eye: THREE.Vector3, way: THREE.Vector3, reach = 0): Readout | null {
     const from = eye.clone().applyMatrix4(this.turn);
     const dir = way.clone().transformDirection(this.turn);
+    const site = reach ? this.marks?.near(from, dir, reach) : null;
+    if (site) return { ...this.reading(site.spot), at: site.at.clone().applyMatrix4(this.group.matrixWorld), craft: site.one, note: crafts()!.knownText(site.one) };
     const shape = this.material.uniforms.uShape.value as THREE.Vector3;
     const [o, d] = [from.clone().divide(shape), dir.clone().divide(shape)];
     const [a, b, c] = [d.dot(d), o.dot(d), o.dot(o) - 1];
@@ -648,17 +665,20 @@ export class MappedGlobe implements Charted {
     const spot = this.figure.spot(at);
     const { fielded, magnet } = this;
     const field = fielded && magnet ? magnetismOf(magnet, this.date) : null;
-    const note = !fielded ? '' : (fielded === 'map' ? '' : '磁力線の橙は上向き、青は下向き。')
-      + (field ? noteOf(field) : magnet ? '' : `描いているのは${BODIES[homeOf(this.kind)].name}の磁力線で、${BODIES[this.kind].name}が自分で作る磁場は、見つかっていない`);
-    return {
-      ...spot, height: this.heightAt(spot.lat, spot.lon), at: at.clone().applyMatrix4(this.group.matrixWorld),
-      ...(field ? { field: { ...field.at(spot), unit: unitOf(field.kind) } } : {}), ...(note ? { note } : {}),
-    };
+    const note = [!fielded ? '' : (fielded === 'map' ? '' : '磁力線の橙は上向き、青は下向き。')
+      + (field ? noteOf(field) : magnet ? '' : `描いているのは${BODIES[homeOf(this.kind)].name}の磁力線で、${BODIES[this.kind].name}が自分で作る磁場は、見つかっていない`),
+    reach && this.marks?.hint(spot)].filter(Boolean).join('。');
+    return { ...this.reading(spot), at: at.clone().applyMatrix4(this.group.matrixWorld), ...(note ? { note } : {}) };
   }
 
-  // 照準の先の層を明るくする
+  // 照準の先の層を明るくし、印を大きくする
   pick(at: Readout | null): void {
     this.cutaway.pick(at?.inside?.shell ?? null);
+    this.marks?.pick(at?.craft ?? null);
+  }
+
+  get sites(): readonly { one: Mission; spot: Spot }[] {
+    return this.marks?.seen ?? [];
   }
 
   // 磁場の軸の端と、切り口に見えている層。名前を置く所は、手前に何もない所だけ
@@ -727,6 +747,7 @@ export class MappedGlobe implements Charted {
     (this.material.uniforms.uField.value as THREE.Texture).dispose();
     this.material.dispose();
     this.fieldLines?.close();
+    this.marks?.close();
     this.cutaway.close();
     this.rings?.close();
     this.group.removeFromParent();

@@ -127,9 +127,11 @@
             <button data-view="spin">自転を早送り</button>
             <button data-view="inside">内部<span class="for-keys"> U</span></button>
             <button data-view="field">磁力線<span class="for-keys"> J</span></button>
+            <button data-view="craft">探査機<span class="for-keys"> Y</span></button>
             <button data-view="figures">星座<span class="for-keys"> O</span></button>
             <button data-view="circles">天球の線<span class="for-keys"> E</span></button>
           </div>
+          <p id="craft-keys" class="craft-keys hidden"></p>
           <!-- 測る、リンクにする、画像にする(FR-75) -->
           <div id="records" class="choice" role="group" aria-label="記録する">
             <button id="ruler-btn">測る<span class="for-keys"> H</span></button>
@@ -157,7 +159,7 @@
         <button id="map-btn" class="hidden" aria-controls="map-tools">地図</button>
       </div>
       <div class="fi-touch for-touch">左の丸:&nbsp;移動 ┆ 画面をなぞる:&nbsp;向きを変える<br />名前をたたく:&nbsp;そこへ飛ぶ ┆ 気温をたたく:&nbsp;大気の解説</div>
-      <div class="fi-keys for-keys">W/S/A/D 推進 ┆ R/F 上下 ┆ Shift ブースト ┆ B ブレーキ ┆ ドラッグ 操舵 ┆ 目印クリックで自動接近 ┆ G 降下/上昇 ┆ L 地図の種類 ┆ U 内部 ┆ J 磁力線 ┆ I 解説 ┆ T 大気 ┆ N 太陽系の地図 ┆ V 音 ┆ Esc メニュー</div>
+      <div class="fi-keys for-keys">W/S/A/D 推進 ┆ R/F 上下 ┆ Shift ブースト ┆ B ブレーキ ┆ ドラッグ 操舵 ┆ 目印クリックで接近 ┆ G 降下/上昇 ┆ L 地図 ┆ U 内部 ┆ J 磁力線 ┆ Y 探査機 ┆ I 解説 ┆ T 大気 ┆ N 太陽系 ┆ V 音 ┆ Esc メニュー</div>
     </div>
 
     <!-- 今いる場所の解説(FR-22)と、大気の解説(FR-34)。中身は src/cards.ts -->
@@ -167,6 +169,7 @@
       <div class="card-gases"></div>
       <div class="card-layers"></div>
       <dl></dl>
+      <button id="card-land" class="hidden">ここへ降りて、景色を見る</button>
       <button id="card-more" class="hidden"></button>
       <figure class="card-chart"></figure>
       <p class="card-text"></p>
@@ -226,6 +229,7 @@
             <button data-tab="moons">衛星</button>
             <button data-tab="inside">内部</button>
             <button data-tab="field">磁場</button>
+            <button data-tab="craft">探査</button>
             <button data-tab="facts">くらべる</button>
           </div>
           <button id="chart-close" aria-label="太陽系の地図を閉じる">×</button>
@@ -346,6 +350,44 @@
           <div><svg id="field-ranks" role="img" aria-label="天体ごとの、磁場の強さの範囲と平均"></svg></div>
           <p class="chart-foot">伏角は、磁力線が水平から下へ傾く角度、偏角は、方位磁針が真北からずれる角度です。値は、天体の中で作られる磁場だけのもので、太陽風や、まわりを流れる電流が作る磁場は含みません。木星・土星・天王星・海王星では、気圧が1気圧の高さの値です。図の棒磁石は、磁場を1本の棒磁石で表したときの傾きと、中心のずれを表します。磁力線が出る極と入る極(地球では、地磁気北極と地磁気南極)は、その軸の端です。磁気圏の端は、太陽の側の、いつもの位置です。「棒磁石の形の割合」は、強さの2乗の平均のうち、その形の成分が占める割合です。火星の値は軌道から測ったもので、地面では何倍も違うことがあります。天王星と海王星の経度は、ボイジャー2号が通った年の値に合わせたもので、いまどの向きかは分かりません。</p>
         </div>
+        <!-- 探査の歴史(FR-81)。中身は src/ui/craftchart.ts -->
+        <div class="chart-craft">
+          <div id="craft-all" class="chart-all" role="group" aria-label="探査の歴史を見る天体"></div>
+          <h3>年表</h3>
+          <div><svg id="craft-time" role="img" tabindex="0" aria-label="探査機が、いつ、どの天体を訪れたかの年表。左右の矢印のキーで探査機を、上下で天体を選べます"></svg></div>
+          <div id="craft-time-keys" class="craft-keys"></div>
+          <p id="craft-reading" class="chart-reading" aria-live="polite"></p>
+          <div class="chart-body">
+            <div class="chart-view">
+              <div id="craft-frame">
+                <div id="craft-views" class="choice" role="group" aria-label="地図の範囲">
+                  <button data-view="all">全体</button><button data-view="face">地球に向いた側</button><button data-view="close">選んだ所を拡大</button>
+                </div>
+                <svg id="craft-map" role="img" tabindex="0"></svg>
+                <div id="craft-map-keys" class="craft-keys"></div>
+              </div>
+              <div id="craft-slot"></div>
+            </div>
+            <div class="chart-side">
+              <button id="craft-go" class="go"></button>
+              <h3 id="craft-head"></h3>
+              <dl id="craft-sum"></dl>
+              <p id="craft-note" class="chart-text"></p>
+              <h3>いま向かっている探査機</h3>
+              <ul id="craft-coming"></ul>
+            </div>
+          </div>
+          <div id="craft-kinds" class="choice" role="group" aria-label="一覧に出す探査機">
+            <button data-kind="all">すべて<small></small></button><button data-kind="down">着陸など<small></small></button><button data-kind="orbit">周回<small></small></button><button data-kind="pass">通過<small></small></button><button data-kind="now">活動中<small></small></button>
+          </div>
+          <table>
+            <thead><tr><th>探査機</th><th>国や地域</th><th>したこと</th><th>着いた日</th><th>働いた期間や時間</th><th>場所</th></tr></thead>
+            <tbody id="craft-list"></tbody>
+          </table>
+          <button id="craft-csv" class="plain">この天体の一覧を保存 (CSV)</button>
+          <button id="craft-all-csv" class="plain">全部の天体の一覧を保存 (CSV)</button>
+          <p class="chart-foot">2027年1月1日までの記録です。日時は世界時(UTC)で、日本では翌日のこともあります。天体に届いた探査機と、そばを通った探査機(月では、10万 kmより近く)を載せています。打ち上げに失敗した物、着く前に連絡が途絶えた物(ベネラ3号のほか)、使い終わったロケット、中継だけの衛星は、入れていません。一緒に行った周回機・着陸機・探査車は、1機と数えます。着陸の「成功」は、地面から値か写真を送った物で、一部だけの成功も含みます。月のアポロのうち、飛行士を乗せて月を回った8号と10号は、周回に数えます。場所は、写真で見つかった物はその位置、ほかは発表された位置です。</p>
+        </div>
         <div class="chart-compare">
           <div class="scroll"><svg id="chart-sizes" role="img" aria-label="惑星と月の大きさくらべ"></svg></div>
           <div class="scroll"><table id="chart-facts"></table></div>
@@ -380,6 +422,8 @@
           <dd>層の境目と密度: 天体ごとの論文の値。「太陽系の地図」の「内部」と、切り開いたときの解説に、天体ごとの出典を出しています。圧力・重力・質量の割合・慣性モーメント係数(模型)は、その密度から、このアプリで計算</dd>
           <dt>磁場</dt>
           <dd>地球: <a href="https://doi.org/10.5281/zenodo.14012303" target="_blank" rel="noopener">国際標準地球磁場 IGRF-14</a>。火星: <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8793354/" target="_blank" rel="noopener">Langlais ほか(2019)</a>。ほかの天体は、論文の表の値から計算しています。木星 = <a href="https://doi.org/10.1029/2021JE007055" target="_blank" rel="noopener">JRM33</a>、土星 = <a href="https://arxiv.org/abs/1911.06952" target="_blank" rel="noopener">カッシーニの測定(2020年)</a>、天王星 = <a href="https://doi.org/10.1029/2009JA014394" target="_blank" rel="noopener">AH5</a>、海王星 = <a href="https://doi.org/10.1029/91JA01165" target="_blank" rel="noopener">O8</a>。それぞれの出典は、太陽系の地図の「磁場」にあります</dd>
+          <dt>探査の歴史</dt>
+          <dd>2000年までの記録: <a href="https://science.nasa.gov/wp-content/uploads/2023/09/DSC_monograph24.pdf" target="_blank" rel="noopener">NASA の深宇宙探査の年代記</a>。それより後の記録: NASA と ESA の、探査機ごとのページ。月の着陸地点: 月を回る探査機 LRO の写真のページ(<a href="https://www.lroc.im-ldi.com/images/938" target="_blank" rel="noopener">LROC</a>)。火星の着陸地点: <a href="https://www.uahirise.org/" target="_blank" rel="noopener">HiRISE</a> の写真のページと、論文。記録ごとの出典は、太陽系の地図の「探査」にあります</dd>
           <dt>星空</dt>
           <dd>星: <a href="https://heasarc.gsfc.nasa.gov/W3Browse/star-catalog/bsc5p.html" target="_blank" rel="noopener">輝星カタログ 第5版</a>(Hoffleit・Warren 1991、NASA HEASARC)。距離 = van Altena ほか(1995)の視差と、論文の値。名前 = <a href="https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt" target="_blank" rel="noopener">国際天文学連合 IAU の一覧</a>(CC BY)。惑星の明るさ = <a href="https://arxiv.org/abs/1808.01973" target="_blank" rel="noopener">Mallama・Hilton(2018)</a>の式</dd>
           <dd>星座: 線と、名前の位置 = <a href="https://github.com/ofrohn/d3-celestial" target="_blank" rel="noopener">d3-celestial</a>(© 2015 Olaf Frohn、BSD 3-Clause)、境界 = Delporte(1930)と Roman(1987)、日本語の名前 = 国立天文台。This app makes use of data from the <a href="https://doi.org/10.26093/cds/vizier" target="_blank" rel="noopener">VizieR</a> catalogue access tool, CDS, Strasbourg, France</dd>

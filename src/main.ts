@@ -9,6 +9,7 @@ import { SoundPanel } from './ui/soundpanel';
 import { InfoCard } from './ui/infocard';
 import { Gauges } from './ui/gauges';
 import { Chart } from './ui/chart';
+import type { Opening } from './ui/chart';
 import { MapTools, titleOf } from './ui/maptools';
 import { PlaceLabels } from './ui/places';
 import { Ruler, stamp } from './ui/ruler';
@@ -23,6 +24,7 @@ import type { Link } from './link';
 import { hull, marsAir, MARS_AU, MARS_EDGE, MARS_FLOOR } from './atmosphere';
 import type { Outside } from './atmosphere';
 import { CARDS } from './cards';
+import { craftSpot, craftTitle } from './craftcards';
 import { fieldTitle } from './fieldcards';
 import { insideTitle } from './insidecards';
 import { Pace } from './pace';
@@ -54,8 +56,10 @@ import { Clock, distanceText, solarDay } from './sky/almanac';
 import { AU_KM, BODIES, KM_PER_UNIT, LIGHT_SPEED, homeOf } from './sky/bodies';
 import type { BodyKind } from './sky/bodies';
 import { aboutField, hasField, isMagnet, magnetOf, yearOf } from './sky/magnetism';
+import { crafts, loadCrafts } from './sky/crafts';
 import { compass } from './sky/geodesy';
 import { BASES, INSIDES, STUFF } from './sky/interiors';
+import type { Mission } from './sky/missions';
 import { moonAt } from './sky/orbits';
 import { placeAt, placesOf } from './sky/names';
 import type { Named, Place } from './sky/names';
@@ -101,7 +105,8 @@ const SMALL_MAPS = Math.min(window.screen.width, window.screen.height) < 500; //
 const AIR: Record<LandKind, number> = { earth: 1, moon: 0, mars: 0.35, mercury: 0, venus: 1, jupiter: 1, saturn: 1, uranus: 1, neptune: 1 };
 
 // 景色に重ねるものの切り替えのキー
-const VIEW_KEYS: Record<string, keyof Views | undefined> = { KeyK: 'names', KeyX: 'grid', KeyZ: 'plain', KeyO: 'figures', KeyE: 'circles', KeyU: 'inside', KeyJ: 'field' };
+const VIEW_KEYS: Record<string, keyof Views | undefined> = { KeyK: 'names', KeyX: 'grid', KeyZ: 'plain', KeyO: 'figures', KeyE: 'circles', KeyU: 'inside', KeyJ: 'field', KeyY: 'craft' };
+const SPACE_VIEWS: readonly (keyof Views)[] = ['inside', 'field', 'craft']; // 宇宙から見るときだけのもの
 
 const LANDMARK_NEAR = 70; // 見どころにこれより近づいたら、名前を消す
 const CARD_KEEP = 1.3;    // 解説を出したら、出した距離のこの倍率まで離れても、出したままにする
@@ -110,7 +115,9 @@ const MARKER_REACH = 120; // 目印の幅の半分より少し長い(px)。画�
 const MARKER_ROW = 27;    // 重なった目印を、上へずらす幅(px)
 const MARKER_TRIES = 8;
 const SHELL = 4600;       // 星を置いてある、いちばん遠い所(world/stars.ts)
-const AIM_REACH = 26;     // 照準からこの範囲(px)にある星を読む
+const AIM_REACH = 26;     // 照準からこの範囲(px)にある星や、探査機の印を読む
+const HOLD_TIME = 0.3;    // 探査機の印に、照準をこれだけ合わせていたら(秒)、その解説を出す
+const HOLD_REACH = 60;    // 照準がこれより離れたら(px)、その解説をやめる
 const PLACE_REACH = THREE.MathUtils.degToRad(30); // 地球を見渡すとき、降りる場所が円盤の中心から離れてよい角度
 
 type Mode = 'tour' | 'free';
@@ -199,7 +206,7 @@ class App {
   private readonly awake = new Awake();
   private readonly sound = new Sound();
   private readonly soundPanel = new SoundPanel(this.sound);
-  private readonly card = new InfoCard((kind, graph) => (graph ? this.chart.showOn(graph, kind, this.here) : this.visit(kind, 'inside')));
+  private readonly card = new InfoCard((kind, graph) => (graph ? this.chart.showOn(graph, kind, this.here, graph === 'craft' ? this.held : null) : this.visit(kind, 'inside')), (id) => this.landAt(id));
   private readonly gauges = new Gauges(() => this.card.toggleAir());
   private readonly shared: SharedUniforms = {
     uTime: { value: 0 },
@@ -242,6 +249,7 @@ class App {
   private chosen: Landing | null = null; // 自分で選んだ、降りる場所。選ぶまでは、地図の取り寄せを控える
   private errand: Place | null = null;   // 地表から離れて、宇宙から見に行く地形
   private bound: BodyKind | null = null; // 地表から離れて、向かう天体
+  private quest: Mission | null = null;  // その天体に着いたら、降りた所の上へ飛ぶ探査機
   private dark = false;                  // そばにいる衛星が、惑星の影に入っているか
   private marks: (Mark | null)[] = [];
   private readonly touchdown = new THREE.Vector3(); // 降りた直後にいた所
@@ -260,6 +268,10 @@ class App {
   private voyage: Voyage | null = null;
   private seen: Charted | null = null;   // 地図の道具で見ている、惑星か地表
   private places: readonly Place[] = []; // その地名
+  private sited: readonly Mission[] = []; // その天体の、降りた所や落ちた所の分かっている探査機
+  private marking = false;               // 探査機の印を出しているか
+  private held: Mission | null = null;   // 照準を合わせて、解説を出している探査機
+  private eyed: { one: Mission | null; time: number } = { one: null, time: 0 }; // いま照準の先にある印と、合わせている時間(秒)
 
   // 測る・記録する・持ち出す(FR-75)
   private readonly ruler = new Ruler(() => this.linkHere());
@@ -369,18 +381,19 @@ class App {
     });
     this.controls = new Controls(canvas, {
       onLook: (dx, dy) => (this.mode === 'free' ? this.free : this.rig).addLook(dx, dy),
-      onTap: (x, y) => { if (this.ruler.choosing) this.ruler.pin(this.groundAt(x, y)); },
+      onTap: (x, y) => this.tap(x, y),
       onDoubleTap: () => { if (this.mode === 'tour') this.rig.recenter(); },
       onStick: (x, y) => this.free.setStick(x, y),
       onHold: (code, down) => this.free.setKey(code, down),
     });
     this.chart = new Chart(this.clock, {
-      onVisit: (kind, open) => this.visit(kind, open),
+      onVisit: (kind, open, one) => this.visit(kind, open, one),
       onShow: () => this.letGo(),
     });
     this.tools = new MapTools({
       onLayer: (layer) => this.seen?.setLayer(layer),
       onFind: (place) => this.goTo(place),
+      onCraft: (one) => this.goToCraft(one),
       onGaze: (star) => this.gaze(star),
       onMiss: (words) => this.tell(`「${words.slice(0, 24)}」は、ここでは見つかりません`),
       onRuler: () => (this.ruler.active ? this.ruler.close() : this.measure()),
@@ -407,6 +420,7 @@ class App {
       view: (name: keyof MapTools['views'], on: boolean) => { if (this.tools.views[name] !== on) this.tools.flip(name); },
       over: (name: string) => { const place = this.places.find((p) => p.name === name); if (place) this.goTo(place); return !!place; },
       aim: () => this.aimed(),
+      sites: () => this.seen?.sites?.map(({ one }) => one.name) ?? [],
       layers: () => this.seen?.layers,
       bodies: () => this.region?.bodies.map(({ kind, pos, radius, view }) => ({ kind, pos: pos.toArray(), radius, view })),
       visit: (i: number) => this.free.visit(this.free.surface!.landmarks[i]),
@@ -557,8 +571,10 @@ class App {
   }
 
   // 天体へ向かう。同じ宇宙にあれば飛んで行き、ほかの惑星へはワープする。
-  // open が inside なら、切り開いて内部を、field なら、磁力線を見せる。もう見渡せる所にいれば、動かない
-  private visit(kind: BodyKind, open: 'inside' | 'field' | null = null): void {
+  // open が inside なら、切り開いて内部を、field なら、磁力線を、craft なら、探査機の印を見せる。もう見渡せる所にいれば、動かない。
+  // quest は、着いたら降りた所を見下ろす探査機
+  private visit(kind: BodyKind, open: Opening = null, quest: Mission | null = null): void {
+    this.quest = quest;
     if (open && !this.tools.views[open]) this.tools.flip(open);
     if (this.mode !== 'free') {
       this.hud.showStart(false);
@@ -623,14 +639,26 @@ class App {
     if (chart === this.seen) return;
     this.seen = chart;
     this.places = [];
+    this.sited = [];
     this.labels.use(null, []);
     if (!chart) return;
     chart.request(true);
+    if (chart.views.includes('craft')) this.listSites(chart);
     placesOf(chart.kind).then((places) => {
       if (this.seen !== chart) return;
       this.places = places;
       this.labels.use(chart, places);
     }, (error) => console.warn('地名を読み込めませんでした', error));
+  }
+
+  // その天体に降りた探査機や、落ちた探査機を並べる
+  private listSites(chart: Charted): void {
+    loadCrafts().then(({ missionsOf, targetOf }) => {
+      if (this.seen === chart) this.sited = missionsOf(targetOf(chart.kind)).filter(({ spot }) => spot);
+    }, (error) => {
+      console.warn('探査機の記録を読み込めませんでした', error);
+      if (this.seen === chart && this.tools.views.craft) this.tell('探査機の記録を読み込めませんでした。通信を確かめて、印を出し直してください');
+    });
   }
 
   // 名前で選んだ地形へ向かう。地表にいて、遠すぎるときは、宇宙へ出てから向かう
@@ -648,6 +676,35 @@ class App {
       this.errand = place;
       this.tryAscend();
     }
+  }
+
+  // 探査機が降りた所や、落ちた所の上へ飛ぶ。印を出していなければ、出す
+  private goToCraft(one: Mission): void {
+    const { dateText, markDate, spotOf, startOf } = crafts()!;
+    const spot = spotOf(one);
+    if (!spot || !this.seen || this.free.surface || this.transition || this.voyage) return;
+    this.seal();
+    if (!this.tools.views.craft) this.tools.flip('craft');
+    const date = markDate(one);
+    if (startOf(date) > this.clock.date) this.tell(`${one.name}の印は、日付を${dateText(date)}より後にすると出ます`);
+    this.flyOver(this.seen.kind, one.name, spot, 0);
+  }
+
+  // 探査機が降りた所の地形へ降りる。遠すぎれば、その上空へ向かう
+  private landAt(id: string): void {
+    const landing = this.landings.find(({ surface }) => surface.id === id);
+    if (!landing) return;
+    if (this.surfaceInRange()?.kind !== landing.surface.kind) return this.choose(landing);
+    this.pick(landing);
+    this.tryDescend();
+  }
+
+  // 景色をたたいた。測っているときは点を決め、探査機の印なら、その上へ飛ぶ
+  private tap(x: number, y: number): void {
+    if (this.ruler.choosing) return this.ruler.pin(this.groundAt(x, y));
+    if (this.mode !== 'free') return;
+    const one = this.groundAt(x, y)?.craft;
+    if (one) this.goToCraft(one);
   }
 
   // 天体の、その地点の真上へ飛ぶ。大きな地形ほど、離れて見下ろす。夜の側なら、照らして見せる
@@ -673,15 +730,20 @@ class App {
   // 照準の先の地点
   private aimed(): Readout | null {
     const { camera } = this.rig;
-    return this.seen?.aim(camera.position, camera.getWorldDirection(this.camFwd)) ?? null;
+    return this.seen?.aim(camera.position, camera.getWorldDirection(this.camFwd), this.aimReach) ?? null;
   }
 
   // 画面の (x, y) に見える地点。切り口の中は、地面ではないので null
   private groundAt(x: number, y: number): Readout | null {
     const { camera } = this.rig;
     const way = new THREE.Vector3((2 * x) / this.view.x - 1, 1 - (2 * y) / this.view.y, 0.5).unproject(camera).sub(camera.position).normalize();
-    const at = this.seen?.aim(camera.position, way);
+    const at = this.seen?.aim(camera.position, way, this.aimReach);
     return at && !at.inside ? at : null;
+  }
+
+  // 印を読む範囲(ラジアン)
+  private get aimReach(): number {
+    return THREE.MathUtils.degToRad(AIM_REACH / this.perDegree);
   }
 
   // 内部を見せる切り口を閉じる。表面の地形へ向かうとき、行き先を取り除いてしまわないように
@@ -724,7 +786,10 @@ class App {
     this.dark = dark;
     this.watch(surface ? surface.chart ?? null : close ? region.globe(body.kind)! : null);
     if (surface?.chart) surface.chart.grid = views.grid;
-    this.tools.use(this.seen, this.places, this.heavens.group.visible ? this.guide.all : null, this.voyage !== null);
+    // 探査機の記録を読み込めなかったときは、印を出し直したときや、太陽系の地図で読み込めたあとに、並べ直す
+    if (this.seen?.views.includes('craft') && !this.sited.length && (crafts() || (views.craft && !this.marking))) this.listSites(this.seen);
+    this.marking = views.craft;
+    this.tools.use(this.seen, this.places, this.sited, this.heavens.group.visible ? this.guide.all : null, this.voyage !== null);
   }
 
   // 照準の先の読み取りと、景色に重ねる名前や線
@@ -740,16 +805,39 @@ class App {
       const { perKm, north } = at ? this.scaleAt(at) : { perKm: 1, north: 0 };
       tools.read(at, at && this.nameAt(at), perKm, north);
     }
+    this.hold(at?.craft ?? null, dt);
     const discs = this.discs();
     const starry = heavens.group.visible && !this.voyage;
     heavens.highlight(starry && views.figures && !at && !this.veiled(this.camFwd, discs) ? this.guide.constellation(this.camFwd) : null);
     heavens.draw(starry && views.figures, starry && views.circles);
-    this.labels.update(dt, camera, this.view, views.names && !this.chart.open, (views.inside || views.field) && !this.chart.open, starry && (views.figures || views.circles) && !this.chart.open ? () => ({
+    const shut = !this.chart.open;
+    this.labels.update(dt, camera, this.view, { names: views.names && shut, parts: (views.inside || views.field) && shut, craft: views.craft && shut }, starry && (views.figures || views.circles) && shut ? () => ({
       names: this.guide.names(views.figures, views.circles, this.free.surface !== null, discs, heavens.chosen),
       hides: (way) => this.veiled(way, discs),
     }) : null);
     ruler.use(this.seen);
     ruler.update(dt, camera, this.view, ground, ruler.choosing && this.pointer ? this.groundAt(this.pointer.x, this.pointer.y) : ground);
+  }
+
+  // 照準を少しのあいだ合わせた探査機の解説を出し、照準が大きく離れるまで、出したままにする。
+  // 自動操縦で通り過ぎる印や、着いたときにたまたま照準の先にある印では、照準を合わせ直すまで出さない
+  private hold(one: Mission | null, dt: number): void {
+    const { approaching } = this.free;
+    const passing = this.voyage !== null || this.transition !== null || (approaching !== null && approaching !== one?.name);
+    this.eyed = { one, time: passing ? -Infinity : one && one === this.eyed.one ? this.eyed.time + dt : 0 };
+    if (one && this.eyed.time > HOLD_TIME) this.held = one;
+    if (!this.held || one === this.held) return;
+    const { camera } = this.rig;
+    const to = new THREE.Vector3();
+    const facing = this.tools.views.craft && !this.free.surface && this.seen?.sites?.some((site) => site.one === this.held) ? this.seen.find(crafts()!.spotOf(this.held)!, camera.position, to) : -1;
+    if (facing < 0 || to.sub(camera.position).angleTo(this.camFwd) > THREE.MathUtils.degToRad(HOLD_REACH / this.perDegree)) this.held = null;
+  }
+
+  // いま見えている印の種類の、名前と色
+  private markKinds(): (readonly [name: string, color: string])[] {
+    const { MARKS, markOf } = crafts()!;
+    const kinds: string[] = this.seen!.sites!.map(({ one }) => markOf(one));
+    return Object.entries(MARKS).flatMap(([kind, { name, color }]) => (kinds.includes(kind) ? [[name, color] as const] : []));
   }
 
   // ---- 星空(FR-77) ------------------------------------------------------
@@ -900,7 +988,7 @@ class App {
       ...this.standing(),
       date: this.clock.date,
       layer: this.seen && this.seen.layer !== 'look' ? this.seen.layer : undefined,
-      views: this.seen || this.heavens.group.visible ? LINKED.filter((view) => views[view] && !((view === 'inside' || view === 'field') && surface)) : undefined,
+      views: this.seen || this.heavens.group.visible ? LINKED.filter((view) => views[view] && !(SPACE_VIEWS.includes(view) && surface)) : undefined,
       line: this.ruler.line,
       site: landing === this.firstLanding(this.near) ? undefined : landing?.surface.id,
       cut: surface ? null : this.region!.globe(this.near)!.facing,
@@ -987,6 +1075,7 @@ class App {
     const { at: [lat, lon, high], look: [heading, tilt] } = this.standing();
     const fine = surface ? 4 : 1;
     const lines: string[] = [];
+    const marked = this.tools.views.craft && (seen?.sites?.length ?? 0) > 0;
     const cut = !surface && this.region!.globe(near)!.facing ? INSIDES[near] : null;
     if (at?.inside) {
       const { shell, depth, r, pressure: press, density, gravity } = at.inside;
@@ -995,7 +1084,7 @@ class App {
     } else if (at) {
       const name = this.nameAt(at);
       const height = at.height === null ? '' : ` 標高 ${surface ? `${number(at.height)} m` : `${number(at.height / 1000, 1)} km`}`;
-      lines.push(`画像の中央: ${name ? `${titleOf(name)}、` : ''}${spotText(at, fine)}${height}${at.layer ? `、${at.layer.name} ${at.layer.bars}` : ''}${at.field ? `、磁場 ${strength(at.field.size, at.field.unit)}(伏角 ${dipText(at.field.dip)}、偏角 ${turnText(at.field.turn)})` : ''}。縮尺と北の向きは、ここでの値`);
+      lines.push(`画像の中央: ${at.craft ? `${at.craft.name}(${crafts()!.markText(at.craft)})、` : ''}${name ? `${titleOf(name)}、` : ''}${at.craft ? craftSpot(at.craft) : spotText(at, fine)}${height}${at.layer ? `、${at.layer.name} ${at.layer.bars}` : ''}${at.field ? `、磁場 ${strength(at.field.size, at.field.unit)}(伏角 ${dipText(at.field.dip)}、偏角 ${turnText(at.field.turn)})` : ''}。縮尺と北の向きは、ここでの値`);
     } else if (sight) lines.push(`画像の中央: ${[sight.title, sight.facts, sight.spot && `${sight.spot}(2000年の座標)`].filter(Boolean).join('、')}。角度の目盛りと北の向きは、ここでの値`);
     const tall = surface?.room ? `${this.levelText()}(${number(surface.sense(pos).hpa)} hPa)` : surface ? `${surface.sea ? '海面' : '地面'}からの高さ ${inKm(pos.y - (surface.sea ? 0 : surface.heightAt(pos.x, pos.z)))}` : `高さ ${distanceText(high)}`;
     const way = surface?.chart ? `、${compass(heading)}(${number(heading)}°)の向き` : '';
@@ -1006,6 +1095,7 @@ class App {
     }
     if (cut) lines.push(`内部: ${BASES[cut.basis]}。層の厚さは、実際と同じ比。色は、物の種類を表す印。圧力と重力は、密度からの計算`);
     if (!surface) lines.push(...this.fieldText());
+    if (marked) lines.push(`印: 探査機が降りた所や、落ちた所。丸は着陸、×は着陸の失敗、ひし形は衝突、下向きの三角は大気への突入。中が抜けた印は、位置が確かめられていない。${timeText(this.clock.date)}までに着いた物だけ`);
     if (this.skyTime) lines.push(`空: ${this.skyTime}`);
     if (surface?.room) lines.push('雲の細かな形と厚さ、下の層の色は、想像で描いたもの');
     if (ruler.line) lines.push(`AからB: ${ruler.values.join('、')}${ruler.profile ? '' : `。${ruler.lack}`}`);
@@ -1022,7 +1112,7 @@ class App {
       scale: this.scaleShown(at, sight),
       title: sight?.spot ? `${place}から見た空` : `${place}${layer}`,
       lines, legend: seen?.legend ?? null, section: ruler.profile,
-      keys: cut ? cut.shells.map(({ name, stuff }) => [name, STUFF[stuff].color] as const).reverse() : [], sea: body === BODIES.earth.name,
+      keys: cut ? cut.shells.map(({ name, stuff }) => [name, STUFF[stuff].color] as const).reverse() : marked ? this.markKinds() : [], sea: body === BODIES.earth.name,
       credit: `${credit}${cut ? `。内部: ${cut.sources.map(([name, url]) => `${name} ${url}`).join('、')}` : ''}${this.heavens.group.visible ? `。${STAR_CREDIT}` : ''}。コスモライナー(${location.origin}${location.pathname})で作成`,
     });
     this.pixelRatio = 0; // もとの大きさに戻して、描き直す
@@ -1069,6 +1159,8 @@ class App {
     this.chosen = null;
     this.errand = null;
     this.bound = null;
+    this.quest = null;
+    this.held = null;
     this.mode = 'tour';
     this.started = false;
     this.ended = false;
@@ -1334,6 +1426,7 @@ class App {
           if (e.repeat) return;
           if (this.tools.usable(view)) this.tools.flip(view);
           else if (view === 'field' && this.seen && !this.free.surface) this.tell(`${BODIES[this.near].name}が自分で作る磁場は、見つかっていません`);
+          else if (view === 'craft' && this.seen && !this.free.surface) this.tell(this.near === 'earth' ? '地球に戻った探査機は、載せていません' : `${BODIES[this.near].name}に降りた探査機は、ありません`);
           return;
         }
         if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
@@ -1421,6 +1514,11 @@ class App {
         this.bound = null;
         if (body) this.headTo(body);
       }
+      if (this.quest && !this.transition && !this.voyage) {
+        const one = this.quest;
+        if (this.seen?.kind === one.at || !this.free.approaching) this.quest = null; // 途中で向かうのをやめたときも、忘れる
+        if (this.seen?.kind === one.at) this.goToCraft(one);
+      }
     }
     const here = this.transition || this.voyage || surface ? [] : this.landingsHere();
     this.hud.setLandings(here.length > 0 ? here.map(({ name }) => name) : null, here.findIndex((landing) => landing === this.picks.get(landing.surface.kind)));
@@ -1462,15 +1560,17 @@ class App {
     this.soundFree(tele, surface, outside.hpa, charge, warp);
   }
 
-  // 解説を出す場所。宇宙では見渡せる距離にある天体、地表では、見渡せる所まで近づいた見どころ。星座を出している間は、星空。切り開いている間は、その天体の内部。磁力線や磁場の地図を出している間は、その天体の磁場
+  // 解説を出す場所。宇宙では見渡せる距離にある天体、地表では、見渡せる所まで近づいた見どころ。星座を出している間は、星空。探査機の印に照準を合わせている間は、その探査機。切り開いている間は、その天体の内部。磁力線や磁場の地図を出している間は、その天体の磁場。印を出している間は、その天体の探査
   private placeNearby(surface: Surface | null): string | null {
     if (this.tools.views.figures && this.heavens.group.visible) return '星空';
     if (!surface) {
       const { name, pos, view } = this.body(this.near)!;
       const globe = this.region!.globe(this.near)!;
+      if (this.held) return this.held.name;
       if (globe.facing) return insideTitle(this.near);
       if (this.free.pos.distanceTo(pos) >= CARD_RANGE * view) return null;
-      return (this.tools.views.field || globe.layer === 'field') && hasField(this.near) ? fieldTitle(this.near) : name;
+      if ((this.tools.views.field || globe.layer === 'field') && hasField(this.near)) return fieldTitle(this.near);
+      return this.tools.views.craft && this.sited.length > 0 ? craftTitle(this.near) : name;
     }
     const { pos: eye, approaching, gazing } = this.free;
     const bound = gazing ? null : approaching; // 自動操縦の途中で通り過ぎるだけの場所は、出さない
@@ -1576,9 +1676,15 @@ class App {
       if (x < -MARKER_REACH || x > this.view.x + MARKER_REACH) return null;
       return { x: Math.min(Math.max(x, side), this.view.x - side), y, name: mark.name, dist: mark.dist, selected: target === mark.name };
     });
+    const half = ({ name, dist }: Marker) => 6.5 * name.length + 3.4 * dist.length + 20;
+    for (const { spot } of (!surface && this.tools.views.craft && this.seen?.sites) || []) { // 探査機の印を隠す目印は、印の下へずらす
+      this.seen!.find(spot, cam.position, this.projV);
+      this.projV.project(cam);
+      const [x, y] = [(this.projV.x * 0.5 + 0.5) * this.view.x, (-this.projV.y * 0.5 + 0.5) * this.view.y];
+      for (const mark of shown) if (mark && Math.abs(mark.x - x) < half(mark) && Math.abs(mark.y - y) < 23) mark.y = y + 25;
+    }
     const floor = this.dashboard.getBoundingClientRect().top || this.view.y; // 計器盤の裏にある物は、隠す
     shown.forEach((mark, i) => { if (mark && mark.y > floor - 10) shown[i] = null; });
-    const half = ({ name, dist }: Marker) => 6.5 * name.length + 3.4 * dist.length + 20;
     const panels = this.sidePanels.map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0);
     const under = (mark: Marker) => panels.find((b) => mark.y > b.top - 14 && mark.y < b.bottom + 14 && mark.x + half(mark) > b.left && mark.x - half(mark) < b.right);
     shown.forEach((mark, i) => {

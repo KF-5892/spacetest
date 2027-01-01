@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AU_KM, BODIES, LIGHT_SPEED, MOONS, PLANETS, density, escape, gravity, homeOf, isMoon, isSatellite, massOf, rotation } from './bodies';
 import type { BodyKind, MoonKind, PlanetKind } from './bodies';
+import { VISITS } from './crafts';
 import { toCsv } from './csv';
 import { INSIDES, interiorOf } from './interiors';
 import { SUMS, isMagnet, pauseOf } from './magnetism';
@@ -113,6 +114,9 @@ export const FACTS: readonly Fact[] = [
   { title: '衛星の数', unit: '', value: (k) => (k === 'moon' ? null : BODIES[k].moons) },
   { title: '輪', unit: '', value: (k) => BODIES[k].ring },
   { title: '天の北極に近い星', unit: '3.5等まで', value: (k) => BODIES[k].star },
+  { title: '探査機が初めて訪れた年', unit: '', value: (k) => (k === 'earth' ? null : VISITS[k][0]) },
+  { title: '訪れた探査機', unit: '機。2026年まで', value: (k) => (k === 'earth' ? null : VISITS[k][1]) },
+  { title: 'いま調べている探査機', unit: '機。2027年1月', value: (k) => (k === 'earth' ? null : VISITS[k][2]) },
   { title: '気温', unit: '', value: (k) => BODIES[k].heat },
   { title: '空気', unit: '', value: (k) => BODIES[k].air },
   { title: '地面の気圧', unit: '', value: (k) => BODIES[k].press },

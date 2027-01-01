@@ -3,11 +3,14 @@ import { ALL, FACTS, LIGHT_AU, MOON_FACTS, distanceText, factText, factsCsv, lig
 import type { Fact } from '../sky/almanac';
 import { AU_KM, BODIES, MOONS, PLANETS, SYSTEMS, homeOf, isSatellite } from '../sky/bodies';
 import type { BodyKind, PlanetKind, SatelliteKind } from '../sky/bodies';
+import { loadCrafts } from '../sky/crafts';
+import type { Mission } from '../sky/missions';
 import { FIRST_DATE, LAST_DATE, monthOf, orbitOf, orbitPath, planetAt } from '../sky/orbits';
 import { tracksCsv } from '../sky/phenomena';
 import { loadSky, magnitudeText } from '../sky/stars';
 import type { Sky } from '../sky/stars';
 import { FieldChart } from './fieldchart';
+import type { CraftChart } from './craftchart';
 import { Labels, draw, make } from './figure';
 import { InsideChart } from './insidechart';
 import { MoonChart } from './moonchart';
@@ -15,7 +18,7 @@ import { saveCsv } from './save';
 
 // ============================================================
 // 太陽系の地図(FR-71)。その日の惑星の並びを北から見下ろし、行き先を選ぶ。
-// 衛星の位置(FR-78、moonchart.ts)、内部のつくり(FR-79、insidechart.ts)、磁場(FR-80、fieldchart.ts)、惑星や衛星を比べる表(FR-73)も、ここで見る
+// 衛星の位置(FR-78、moonchart.ts)、内部のつくり(FR-79、insidechart.ts)、磁場(FR-80、fieldchart.ts)、探査の歴史(FR-81、craftchart.ts)、惑星や衛星を比べる表(FR-73)も、ここで見る
 // ============================================================
 
 type Scale = 'even' | 'true' | 'inner';
@@ -32,8 +35,10 @@ const NAKED = 6.5; // 暗い空で、肉眼で見える限りの明るさ(等級
 const DOTS: Record<PlanetKind, number> = { mercury: 4, venus: 5, earth: 5, mars: 4.5, jupiter: 8, saturn: 7.5, uranus: 6.5, neptune: 6.5 };
 const MOON_COLOR = '#cfd3da';
 
+export type Opening = 'inside' | 'field' | 'craft' | null; // 着いたら見せるもの。内部なら切り開き、磁場なら磁力線を描き、探査なら探査機の印を出す
+
 interface Callbacks {
-  onVisit(kind: BodyKind, open: 'inside' | 'field' | null): void; // open は、着いたら見せるもの。内部なら切り開き、磁場なら磁力線を描く
+  onVisit(kind: BodyKind, open: Opening, one?: Mission): void; // one は、降りた所を見下ろす探査機
   onShow(open: boolean): void;
 }
 
@@ -54,7 +59,9 @@ export class Chart {
   private readonly moons: MoonChart;
   private readonly inside: InsideChart;
   private readonly field: FieldChart;
-  private tab = 'now'; // now: 惑星の位置、moons: 衛星の位置、inside: 内部、field: 磁場、facts: くらべる
+  private craft: CraftChart | null = null; // 記録と一緒に、初めて使うときに読み込む
+  private one: Mission | null = null;      // 開いたら選んでおく探査機
+  private tab = 'now'; // now: 惑星の位置、moons: 衛星の位置、inside: 内部、field: 磁場、craft: 探査、facts: くらべる
   private scale: Scale = 'even';
   private chosen: BodyKind = 'jupiter';
   private here: BodyKind | null = null;
@@ -73,13 +80,12 @@ export class Chart {
     press('chart-moon-facts-csv', () => saveCsv('cosmoliner-moons.csv', moonFactsCsv()));
     press('moons-csv', () => saveCsv(`cosmoliner-${this.moons.planet}-moons-${this.stamp}.csv`, tracksCsv(this.moons.planet, this.clock.date)));
     this.moons = new MoonChart(clock, (kind) => this.choose(kind), (date) => { this.clock.set(date); this.play(0); }, () => { this.listed = 0; this.drawn = NaN; });
-    const leave = (kind: BodyKind, open: 'inside' | 'field' | null) => { this.show(false); this.cb.onVisit(kind, open); };
-    this.inside = new InsideChart((kind) => this.choose(kind), (kind) => leave(kind, 'inside'));
-    this.field = new FieldChart(clock, (kind) => this.choose(kind), (kind, field) => leave(kind, field ? 'field' : null));
+    this.inside = new InsideChart((kind) => this.choose(kind), (kind) => this.leave(kind, 'inside'));
+    this.field = new FieldChart(clock, (kind) => this.choose(kind), (kind, field) => this.leave(kind, field ? 'field' : null));
     this.go.addEventListener('click', () => {
       // 衛星の図は、光が届くまでの時間だけ前の姿。訪ねたときに同じ姿を見られるよう、時刻をそろえる
       if (this.tab === 'moons') this.clock.set(this.moons.sighting.seen);
-      leave(this.chosen, null);
+      this.leave(this.chosen, null);
     });
     this.day.min = new Date(FIRST_DATE).toISOString().slice(0, 10);
     this.day.max = new Date(LAST_DATE).toISOString().slice(0, 10);
@@ -94,6 +100,26 @@ export class Chart {
     window.addEventListener('resize', () => { if (this.open) this.build(); });
     this.compare();
     this.turnTo('now');
+  }
+
+  private leave(kind: BodyKind, open: Opening, one?: Mission): void {
+    this.show(false);
+    this.cb.onVisit(kind, open, one);
+  }
+
+  // 探査の歴史の図と記録を読み込む
+  private async loadCraft(): Promise<void> {
+    const reading = document.getElementById('craft-reading')!;
+    if (!this.craft) reading.textContent = '読み込んでいます…';
+    try {
+      const [{ CraftChart }] = await Promise.all([import('./craftchart'), loadCrafts()]);
+      this.craft ??= new CraftChart((kind) => this.choose(kind), (kind, sited, one) => this.leave(kind, sited ? 'craft' : null, one));
+      reading.parentElement!.classList.add('ready');
+      if (this.open && this.tab === 'craft') this.choose(this.chosen);
+    } catch (error) {
+      console.warn('探査機の記録を読み込めませんでした', error);
+      reading.textContent = '探査機の記録を読み込めませんでした。通信を確かめて、もう一度「探査」を選ぶか、ページを開き直してください';
+    }
   }
 
   get open(): boolean {
@@ -126,10 +152,11 @@ export class Chart {
     this.cb.onShow(open);
   }
 
-  // kind の内部か、磁場の図を開く
-  showOn(tab: 'inside' | 'field', kind: BodyKind, here: BodyKind | null): void {
+  // kind の内部か、磁場か、探査の図を開く。one は、選んでおく探査機
+  showOn(tab: 'inside' | 'field' | 'craft', kind: BodyKind, here: BodyKind | null, one: Mission | null = null): void {
     this.show(true, here);
     this.chosen = kind;
+    this.one = one;
     this.turnTo(tab);
   }
 
@@ -165,6 +192,7 @@ export class Chart {
     this.tab = this.panel.dataset.tab = tab;
     for (const button of this.tabs) button.setAttribute('aria-pressed', String(button.dataset.tab === tab));
     if (!this.open) return;
+    if (tab === 'craft' && !this.craft) this.loadCraft();
     if (this.rates.some((button) => button.getAttribute('aria-pressed') === 'true' && !button.offsetWidth)) this.play(0); // この図にはない速さだった
     this.build();
   }
@@ -189,6 +217,10 @@ export class Chart {
     this.go.disabled = kind === this.here;
     if (this.tab === 'inside') this.inside.show(kind, kind === this.here);
     if (this.tab === 'field') this.field.show(kind, this.here);
+    if (this.tab === 'craft' && this.craft) {
+      this.craft.show(kind, this.here, this.one);
+      this.one = null;
+    }
     this.listed = 0;
     this.drawn = NaN;
   }
