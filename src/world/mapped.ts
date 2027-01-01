@@ -2,18 +2,20 @@ import * as THREE from 'three';
 import { BODIES, KM_PER_UNIT, homeOf, radiusOf } from '../sky/bodies';
 import type { BodyKind } from '../sky/bodies';
 import { SITED, crafts } from '../sky/crafts';
+import { loadDaylight } from '../sky/daylight';
 import { Figure } from '../sky/geodesy';
 import { FIELD_COLORS, isMagnet, magnetOf, magnetismOf, noteOf, unitOf } from '../sky/magnetism';
 import type { MagnetKind } from '../sky/magnetism';
 import type { Mission } from '../sky/missions';
 import { isRocky } from '../sky/rocks';
-import type { Charted, Keyed, Layer, Legend, Part, Readout, Sample, Spot, Views } from './charted';
+import type { Charted, Jump, Keyed, Layer, Legend, Part, Readout, Sample, Spot, Views } from './charted';
 import { CraftMarks } from './craftmarks';
 import { Cutaway, SPREAD } from './cutaway';
 import { FieldLines } from './fieldlines';
 import { chartField, epochOf } from './magnetics';
 import { bandAt, createRings } from './rings';
 import { ROCK_GLSL, RockMap, isBy } from './rockmap';
+import type { SunMap } from './sunmap';
 
 // ============================================================
 // 探査機と望遠鏡の観測から作った地図を貼った惑星と衛星。地図の作り方は tools/planets/
@@ -24,7 +26,7 @@ import { ROCK_GLSL, RockMap, isBy } from './rockmap';
 // ============================================================
 
 const LAYER_NAMES: Record<Layer, string> = {
-  look: '見た目の色', strong: '色を強調', radar: 'レーダー', infra: '地表(赤外線)', height: '標高', slope: '傾斜', deep: 'メタンの波長', rock: '地質', era: '地質年代', field: '磁場',
+  look: '見た目の色', strong: '色を強調', radar: 'レーダー', infra: '地表(赤外線)', height: '標高', slope: '傾斜', deep: 'メタンの波長', rock: '地質', era: '地質年代', field: '磁場', sun: '日当たり',
 };
 
 interface Spec {
@@ -113,7 +115,7 @@ export const MAPS: Record<BodyKind, Spec> = {
 
 export const HIGH = { wide: 1080, tall: 540 }; // height.bin の升目の数
 const SHADES = 7; // 影を落とす天体の数の上限。いちばん多い土星の衛星の数
-const SHINY: readonly Layer[] = ['height', 'radar', 'infra', 'rock', 'era', 'field']; // 太陽の光で見た姿ではないので、いつも全面を照らす地図
+const SHINY: readonly Layer[] = ['height', 'radar', 'infra', 'rock', 'era', 'field', 'sun']; // 太陽の光で見た姿ではないので、いつも全面を照らす地図
 
 // 磁場の凡例。地面に垂直な成分を、上向きを正として示す
 const fieldLegends = new Map<MagnetKind, Legend>();
@@ -248,7 +250,7 @@ void main() {
 
 const FRAG = /* glsl */ `
 #define SHADES ${SHADES}
-uniform sampler2D uMap, uEast, uNorth, uHeight, uRamp, uField, uPoles;
+uniform sampler2D uMap, uEast, uNorth, uHeight, uRamp, uField, uPoles; // uField と uPoles は、磁場か日光の、値と色
 uniform vec3 uSun, uEye;       // 惑星に固定した座標での、太陽の向きとカメラの位置
 uniform vec3 uFlat;            // 地図を読み込むまでの色
 uniform vec2 uRange;           // 標高の色の、両端の高さ(km)
@@ -310,6 +312,19 @@ float zero(float value) { // value が0になる所に引く線
 ${ROCK_GLSL}
 #endif
 
+#ifdef SUNLIT
+uniform vec2 uNodes, uLimits; // 日光の升目の数と、白夜の境・極夜の境の緯度(度)
+uniform float uFine;          // 画面の1pxあたりの、画素の数
+uniform float uDark;          // 惑星の影の中なら1
+uniform vec2 uNoon;           // 太陽が真上に来ている所の、画面での位置(画素)
+float apart(float value) { // 値が0になる所までの長さ(px)
+  return abs(value) / max(length(vec2(dFdx(value), dFdy(value))), 1e-6) / uFine;
+}
+vec3 rule(vec3 color, float px, vec3 pen) { // 明るい地でも暗い地でも見えるように、暗いふちを付けた線
+  return mix(mix(color, vec3(0.02, 0.04, 0.1), 0.6 * (1.0 - smoothstep(1.2, 2.6, px))), pen, 1.0 - smoothstep(0.4, 1.3, px));
+}
+#endif
+
 void main() {
   vec3 n = normalize(vNormalB);
   vec3 d = mix(normalize(vAt), n, uGraphic);
@@ -357,11 +372,28 @@ void main() {
   } else
 #endif
   if (uLayer > 1.5) {
+#ifdef SUNLIT
+    // 日の当たり方は地面の向きで決まるので、地面に垂直な向きから測った緯度と経度で読む
+    float high = asin(clamp(n.y, -1.0, 1.0));
+    float up = texture2D(uField, (vec2(atan(-n.z, n.x) / 6.2831853 + 0.5, 0.5 - high / 3.14159265) * (uNodes - vec2(0.0, 1.0)) + 0.5) / uNodes).r;
+#else
     float up = texture2D(uField, map).r;
+#endif
     color = texture2D(uPoles, vec2(0.5 + 0.5 * up, 0.5)).rgb;
     color *= clamp(1.0 + 0.5 * uHill * hill, 0.55, 1.35) * (1.0 + uTrace * (dot(texture2D(uMap, map).rgb, vec3(0.6)) - 0.9)) * edge;
     color *= 1.0 + uCoast * (0.32 * smoothstep(-0.02, 0.02, texture2D(uHeight, map).r) - 0.24); // 陸を明るくして、海岸線を見せる
+#ifdef SUNLIT
+    float above = dot(n, uSun);
+    float stripe = 6.4 * abs(fract((gl_FragCoord.x + gl_FragCoord.y) / (9.0 * uFine)) - 0.5); // 斜線までの長さ(px)
+    color = mix(color, vec3(0.2, 0.35, 0.7), 0.6 * max(uDark, smoothstep(0.0, -0.01, above)) * (1.0 - smoothstep(0.3, 1.1, stripe)));
+    color = rule(color, apart(above), vec3(0.8, 0.9, 1.0));
+    color = rule(color, apart(degrees(high) - uLimits.x), vec3(1.0, 0.95, 0.86));
+    color = rule(color, apart(degrees(high) - uLimits.y), vec3(0.5, 0.65, 0.96));
+    float noon = distance(gl_FragCoord.xy, uNoon) / uFine;
+    color = rule(color, min(abs(noon - 6.0), max(noon - 0.8, 0.0)), vec3(1.0));
+#else
     color = mix(color, vec3(0.95, 0.96, 1.0), uLevel * zero(up));
+#endif
   } else if (uLayer > 0.5) {
     float height = texture2D(uHeight, map).r;
     color = texture2D(uRamp, vec2((height - uRange.x) / (uRange.y - uRange.x), 0.5)).rgb * clamp(0.94 + uHill * hill, 0.45, 1.25) * edge;
@@ -411,6 +443,9 @@ export class MappedGlobe implements Charted {
   private marks: CraftMarks | null = null; // 初めて探査機の印を出すときに作る
   private rock: RockMap | null = null; // 初めて地質図を出すときに読み込む
   private only: number | null = null;  // 読み込むまで覚えておく、凡例で選んだ物
+  private sunMap: SunMap | null = null; // 初めて日当たりを出すときに読み込む
+  private fieldMap: THREE.Texture | null = null; // 磁場の地図
+  private readonly blank = textureOf(null, THREE.RGBAFormat);
   date = 0; // 地球の磁場と、出す印を決める日時
   private readonly turn = new THREE.Matrix4();
   private readonly up = new THREE.Vector3();
@@ -425,8 +460,8 @@ export class MappedGlobe implements Charted {
     const { legend = HEIGHT_LEGEND, sphere, hill = 5, bright, dusty, graphic } = this.spec;
     this.rings = kind === 'saturn' || kind === 'uranus' || kind === 'neptune' ? createRings(kind, bright) : null;
     this.magnet = isMagnet(kind) ? kind : null;
-    this.layers = [...this.spec.layers, ...(isRocky(kind) ? ['rock', 'era'] as const : []), ...(this.magnet ? ['field'] as const : [])];
-    const blank = textureOf(null, THREE.RGBAFormat);
+    this.layers = [...this.spec.layers, ...(isRocky(kind) ? ['rock', 'era'] as const : []), ...(this.magnet ? ['field'] as const : []), 'sun'];
+    const { blank } = this;
     const shape = new THREE.Vector3(1, this.figure.flat, this.figure.wide);
     this.cutaway = new Cutaway(kind, shape);
     this.material = new THREE.ShaderMaterial({
@@ -439,6 +474,7 @@ export class MappedGlobe implements Charted {
         uShown: { value: 0 }, uLayer: { value: 0 }, uSteep: { value: 0 }, uBright: { value: bright },
         uDusty: { value: dusty }, uGraphic: { value: graphic ? 1 : 0 }, uPlain: { value: 0 }, uGrid: { value: 0 },
         uField: { value: blank }, uPoles: { value: rampOf(FIELD_COLORS) }, uCoast: { value: kind === 'earth' ? 1 : 0 }, uTrace: { value: 0 }, uLevel: { value: this.magnet && !magnetOf(this.magnet).crust ? 0.7 : 0 },
+        uNodes: { value: null }, uLimits: { value: null }, uFine: { value: 1 }, uDark: { value: 0 }, uNoon: { value: new THREE.Vector2() },
         ...(isRocky(kind) ? { uRock: { value: blank }, uInks: { value: blank }, uTint: { value: blank } } : {}),
         ...(this.rings?.veil ? { uVeil: { value: this.rings.veil }, uReach: { value: this.rings.reach } } : {}),
       },
@@ -446,6 +482,17 @@ export class MappedGlobe implements Charted {
       fragmentShader: FRAG,
     });
     this.globe = new THREE.Mesh(ball(16), this.material);
+    this.globe.onBeforeRender = (renderer, _, camera) => {
+      const { uFine, uNoon, uSun, uEye } = this.material.uniforms;
+      uFine.value = renderer.getPixelRatio();
+      if (!this.sunny) return;
+      const at = this.up.copy(uSun.value).multiply(shape).normalize().multiply(shape);
+      if (uSun.value.dot(at) > uSun.value.dot(uEye.value)) uNoon.value.set(-99, -99); // 向こう側に隠れている
+      else {
+        at.applyMatrix4(this.group.matrixWorld).project(camera);
+        renderer.getDrawingBufferSize(uNoon.value).multiply({ x: 0.5 + 0.5 * at.x, y: 0.5 + 0.5 * at.y });
+      }
+    };
     this.group.add(this.globe, this.cutaway.mesh);
     if (this.rings) this.group.add(this.rings.group);
     this.group.scale.setScalar(this.radius);
@@ -457,11 +504,28 @@ export class MappedGlobe implements Charted {
 
   // 地球は降りる場所に合わせて回るので、自転を早送りできない。衛星では、惑星の磁力線を見られる
   get views(): readonly (keyof Views)[] {
-    return ['names', 'grid', 'plain', ...(this.kind === 'earth' ? [] : ['spin' as const]), 'inside', ...(isMagnet(homeOf(this.kind)) ? ['field' as const] : []), ...(SITED.includes(this.kind) ? ['craft' as const] : [])];
+    return ['names', 'grid', 'plain', ...(this.kind === 'earth' ? [] : ['spin' as const]), ...(this.layer === 'sun' ? ['year' as const] : []), 'inside', ...(isMagnet(homeOf(this.kind)) ? ['field' as const] : []), ...(SITED.includes(this.kind) ? ['craft' as const] : [])];
   }
 
   get legend(): Legend | null {
-    return this.layer === 'height' ? this.spec.legend ?? HEIGHT_LEGEND : this.layer === 'field' ? fieldLegend(this.magnet!) : null;
+    return this.layer === 'height' ? this.spec.legend ?? HEIGHT_LEGEND : this.layer === 'field' ? fieldLegend(this.magnet!) : this.sunny?.legend ?? null;
+  }
+
+  // 日当たりの地図。出していないときは null
+  private get sunny(): SunMap | null {
+    return this.layer === 'sun' ? this.sunMap : null;
+  }
+
+  get jumps(): readonly Jump[] | null {
+    return this.sunny?.jumps ?? null;
+  }
+
+  get about(): string | null {
+    return this.sunny?.about ?? null;
+  }
+
+  later(from: number, part: number): number | null {
+    return this.sunny?.later(from, part) ?? null;
   }
 
   get keyed(): Keyed | null {
@@ -520,12 +584,12 @@ export class MappedGlobe implements Charted {
   }
 
   get ready(): boolean {
-    return this.maps.has(this.layer) || this.layer === 'height' || this.layer === 'field' || isBy(this.layer);
+    return this.maps.has(this.layer) || this.layer === 'height' || this.base !== this.layer;
   }
 
-  // いまの地図の下に敷く、写真や画像。磁場の地図と地質図では、見た目の色の模様を薄く残す
+  // いまの地図の下に敷く、写真や画像。磁場や日当たりの地図と地質図では、見た目の色の模様を薄く残す
   private get base(): Layer {
-    return this.layer === 'field' || isBy(this.layer) ? 'look' : this.layer;
+    return this.layer === 'field' || this.layer === 'sun' || isBy(this.layer) ? 'look' : this.layer;
   }
 
   setLayer(layer: Layer): void {
@@ -557,10 +621,11 @@ export class MappedGlobe implements Charted {
       rock.choose(this.only);
       for (const [name, { value }] of Object.entries(rock.uniforms)) this.material.uniforms[name].value = value;
     }));
+    if (layer === 'sun') this.once('sun', () => loadDaylight().then(({ SunMap }) => { if (!this.closed) this.sunMap = new SunMap(kind, this.date); }));
     if (base !== 'height' && kind !== 'earth') this.once(base, () => this.loadMap(base, false));
     if (!near || this.small) return;
     if (spec.steep) this.once('slope-large', () => this.loadSlopes('-slope'));
-    if (spec.large.includes(base) && layer !== 'field') this.once(`${base}-large`, () => this.loadMap(base, true));
+    if (spec.large.includes(base) && layer !== 'field' && layer !== 'sun') this.once(`${base}-large`, () => this.loadMap(base, true));
   }
 
   // 磁場の地図を、裏で計算させる。地球では、日時が大きく動いたら作り直す
@@ -571,9 +636,9 @@ export class MappedGlobe implements Charted {
     chartField(magnet, date).then(({ map }) => {
       this.charting = false;
       if (this.closed) return;
-      if (this.epoch) (this.material.uniforms.uField.value as THREE.Texture).dispose();
+      this.fieldMap?.dispose();
       this.epoch = epochOf(magnet, date);
-      this.material.uniforms.uField.value = fieldTexture(map.up, map.wide, map.tall, magnetOf(magnet).range);
+      this.fieldMap = fieldTexture(map.up, map.wide, map.tall, magnetOf(magnet).range);
     }, (error) => {
       console.warn('磁場の地図を作れませんでした', error);
       window.setTimeout(() => { this.charting = false; }, 8000);
@@ -631,7 +696,7 @@ export class MappedGlobe implements Charted {
   // wide と tall は、画面の大きさ(CSSの画素)。zoom は、画面の真ん中での、1ラジアンの長さ(px)
   update(dt: number, sun: THREE.Vector3, eye: THREE.Vector3, size: number, { plain, grid, field, craft }: Views, wide: number, tall: number, zoom: number): void {
     const u = this.material.uniforms;
-    const { magnet } = this;
+    const { magnet, sunny } = this;
     const charted = this.layer === 'field';
     const map = this.maps.get(this.base);
     const flat = this.plainly(this.layer);
@@ -646,8 +711,19 @@ export class MappedGlobe implements Charted {
     u.uShown.value = flat ? 0 : this.shown;
     if (charted) this.chartField();
     const rocky = this.rock !== null && isBy(this.layer);
-    u.uLayer.value = rocky ? 3 : charted && this.epoch ? 2 : this.layer === 'height' && this.heights ? 1 : 0;
-    u.uTrace.value = (charted || rocky) && map && !this.plainly('look') && !this.slopes ? (rocky ? 0.8 : 0.35) * this.shown : 0; // 起伏の陰影がある天体では、模様は残さない
+    if (sunny) {
+      sunny.update(this.date);
+      [u.uNodes.value, u.uLimits.value, u.uDark.value] = [sunny.size, sunny.limits, Number(sunny.dark)];
+    }
+    if (!sunny === 'SUNLIT' in this.material.defines) { // 日当たりを塗る計算は、使うときだけ加える
+      this.material.defines = { ...this.material.defines, SUNLIT: '' };
+      if (!sunny) delete this.material.defines.SUNLIT;
+      this.material.needsUpdate = true;
+    }
+    u.uField.value = sunny?.texture ?? this.fieldMap ?? this.blank;
+    u.uPoles.value = rampOf(sunny?.colors ?? FIELD_COLORS);
+    u.uLayer.value = rocky ? 3 : sunny || (charted && this.epoch) ? 2 : this.layer === 'height' && this.heights ? 1 : 0;
+    u.uTrace.value = (charted || rocky || sunny) && map && !this.plainly('look') && !this.slopes ? (rocky ? 0.8 : 0.35) * this.shown : 0; // 起伏の陰影がある天体では、模様は残さない
     const ease = 1 - Math.exp(-6 * dt);
     u.uPlain.value += ((plain || this.lit ? 1 : 0) - u.uPlain.value) * ease;
     u.uGrid.value += ((grid ? 1 : 0) - u.uGrid.value) * ease;
@@ -680,12 +756,14 @@ export class MappedGlobe implements Charted {
     return lost ? -1 : (this.up.dot(eye) - this.up.dot(out)) / eye.distanceTo(out);
   }
 
-  // そこの標高と、磁場の地図か磁力線を出しているときの磁場と、地質図を出しているときの単元
-  private reading(spot: Spot): Pick<Readout, 'lat' | 'lon' | 'height' | 'field' | 'rock'> {
+  // そこの標高と、磁場の地図か磁力線を出しているときの磁場と、地質図を出しているときの単元と、日当たりの地図を出しているときの日の当たり方
+  private reading(spot: Spot): Pick<Readout, 'lat' | 'lon' | 'height' | 'field' | 'rock' | 'sun'> {
     const field = this.fielded && this.magnet ? magnetismOf(this.magnet, this.date) : null;
+    const { sunny, up } = this;
+    if (sunny) this.figure.axes(spot, up, new THREE.Vector3());
     return {
       ...spot, height: this.heightAt(spot.lat, spot.lon), ...(field ? { field: { ...field.at(spot), unit: unitOf(field.kind) } } : {}),
-      ...(this.rock && isBy(this.layer) ? { rock: this.rock.at(spot) } : {}),
+      ...(this.rock && isBy(this.layer) ? { rock: this.rock.at(spot) } : {}), ...(sunny ? { sun: sunny.at(up, this.material.uniforms.uSun.value) } : {}),
     };
   }
 
@@ -711,7 +789,7 @@ export class MappedGlobe implements Charted {
     const spot = this.figure.spot(at);
     const { fielded, magnet } = this;
     const field = fielded && magnet ? magnetismOf(magnet, this.date) : null;
-    const note = [!fielded ? '' : (fielded === 'map' ? '' : '磁力線の橙は上向き、青は下向き。')
+    const note = [this.sunny?.note, !fielded ? '' : (fielded === 'map' ? '' : '磁力線の橙は上向き、青は下向き。')
       + (field ? noteOf(field) : magnet ? '' : `描いているのは${BODIES[homeOf(this.kind)].name}の磁力線で、${BODIES[this.kind].name}が自分で作る磁場は、見つかっていない`),
     reach && this.marks?.hint(spot)].filter(Boolean).join('。');
     return { ...this.reading(spot), at: at.clone().applyMatrix4(this.group.matrixWorld), ...(note ? { note } : {}) };
@@ -727,7 +805,7 @@ export class MappedGlobe implements Charted {
     return this.marks?.seen ?? [];
   }
 
-  // 磁場の軸の端と、切り口に見えている層。名前を置く所は、手前に何もない所だけ
+  // 磁場の軸の端と、日当たりの境と、切り口に見えている層。名前を置く所は、手前に何もない所だけ
   parts(eye: THREE.Vector3): readonly Part[] {
     const shape = this.material.uniforms.uShape.value as THREE.Vector3;
     const { matrixWorld } = this.group;
@@ -739,6 +817,11 @@ export class MappedGlobe implements Charted {
     const ends: Part[] = (this.fieldLines?.ends ?? []).map(({ title, color, spots }) => ({
       title, color, drop: 24, spots: spots.filter(clear).map((spot) => (out: THREE.Vector3) => { out.copy(spot).applyMatrix4(matrixWorld); }),
     }));
+    const { uSun, uEye } = this.material.uniforms;
+    for (const { title, color, aside, spots } of this.sunny?.marks(uSun.value, uEye.value, shape) ?? []) {
+      const seen = spots.filter((spot) => this.find(this.figure.spot(spot), eye, new THREE.Vector3()) > 0.2);
+      ends.push({ title, color, aside, drop: 18, spots: seen.map((spot) => (out: THREE.Vector3) => { out.copy(spot).applyMatrix4(matrixWorld); }) });
+    }
     if (!this.cutaway.half) return ends;
     return ends.concat(this.cutaway.labels().map(({ title, color, spots }) => ({
       title, color,
@@ -790,7 +873,8 @@ export class MappedGlobe implements Charted {
     for (const { texture } of this.maps.values()) texture.dispose();
     this.slopes?.forEach((texture) => texture.dispose());
     (this.material.uniforms.uHeight.value as THREE.Texture).dispose();
-    (this.material.uniforms.uField.value as THREE.Texture).dispose();
+    this.fieldMap?.dispose();
+    this.sunMap?.close();
     this.material.dispose();
     this.fieldLines?.close();
     this.marks?.close();

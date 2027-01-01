@@ -874,7 +874,7 @@ body.free-mode #free-info { display: flex; }
 #map { display: contents; }
 #map.hidden, #map .hidden { display: none; }
 /* 緯度と経度のない所。星空が見えていれば、その道具だけを出す */
-#map.starry :is(#layers, #legend, #rock-keys, #ruler-btn), #map.bare :is(#readout, #layers, #legend, #rock-keys, #grain, #views, #find, #ruler-btn) { display: none; }
+#map.starry :is(#layers, #legend, #rock-keys, #jumps, #ruler-btn), #map.bare :is(#readout, #layers, #legend, #rock-keys, #jumps, #grain, #views, #find, #ruler-btn) { display: none; }
 #readout {
   display: flex;
   flex-direction: column;
@@ -891,8 +891,8 @@ body.free-mode #free-info { display: flex; }
 .ro-place.none { font-weight: 400; color: #a9bddd; }
 .ro-ground { white-space: pre; }
 #readout.inside .ro-place { padding-left: 7px; border-left: 10px solid; } /* 内部の層の色 */
-/* 地質図の、塗ってある色と、単元の名前・時代・年代 */
-#readout.rock .ro-ground { padding-left: 7px; white-space: normal; text-align: left; border-left: 10px solid; }
+/* 塗ってある色を添えて書く物。地質図の単元の名前・時代・年代と、日当たりの光の量・昼の長さ・時刻 */
+#readout.told .ro-ground { padding-left: 7px; white-space: normal; text-align: left; border-left: 10px solid; }
 .ro-ground span { display: block; white-space: nowrap; }
 .ro-scale { display: flex; align-items: center; gap: 6px; font-size: 11px; }
 .ro-scale i { height: 5px; border: solid #e6f2ff; border-width: 0 1px 1px; box-shadow: 0 1px 2px #000; }
@@ -941,7 +941,28 @@ body.free-mode #free-info { display: flex; }
 #rock-keys button[aria-pressed="true"] { color: #fff; background: rgba(127, 212, 255, 0.24); border-color: #8fd6ff; }
 #rock-keys i { width: 10px; height: 10px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(230, 242, 255, 0.4); }
 #rock-keys em { width: 100%; font-style: normal; color: #9fb4d8; }
-#map:has(#readout.rock) #grain { min-height: 49.5px; } /* 説明の長さが変わっても、下のボタンが動かないように */
+#map:has(#rock-keys:not(.hidden)) #grain { min-height: 49.5px; } /* 説明の長さが変わっても、下のボタンが動かないように */
+/* 日当たりの地図で、日付を季節の変わり目へ移すボタン */
+#jumps { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 4px; font-size: 11px; line-height: 1.5; }
+#jumps em { grid-column: 1 / -1; font-style: normal; color: #9fb4d8; }
+#jumps button {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 2px 7px;
+  font: inherit;
+  white-space: nowrap;
+  color: #cfe7ff;
+  background: rgba(127, 212, 255, 0.1);
+  border: 1px solid transparent;
+  border-radius: 7px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+#jumps small { font-size: 10.5px; font-variant-numeric: tabular-nums; color: #a9bddd; }
+#jumps button[aria-pressed="true"] { color: #fff; background: rgba(127, 212, 255, 0.24); border-color: #8fd6ff; }
+#jumps button:disabled { opacity: 0.5; cursor: default; }
+@media (hover: hover) { #jumps button:not(:disabled, [aria-pressed="true"]):hover { background: rgba(127, 212, 255, 0.2); } }
 /* 探査機の印の読み方 */
 .craft-keys { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0; font-size: 11px; line-height: 1.5; color: #cfe2ff; }
 .craft-keys.hidden { display: none; }
@@ -1100,8 +1121,10 @@ body.choosing #ruler #ruler-pin { font-weight: 700; color: #1a1204; background: 
   /* 地質図の時代と年代は、入るかぎり1行に並べる */
   .ro-ground span:nth-child(n + 2) { display: inline-block; margin-right: 0.6em; }
   #rock-keys { align-self: stretch; gap: 5px; margin-right: -38px; font-size: 12px; } /* 閉じるボタンの下まで使う */
-  #map:has(#readout.rock) #grain { min-height: 33px; }
+  #map:has(#rock-keys:not(.hidden)) #grain { min-height: 33px; }
   #rock-keys button { min-height: 32px; padding: 0 8px 0 6px; }
+  #jumps { align-self: stretch; font-size: 12px; }
+  #jumps button { align-items: center; min-height: 34px; }
   #map-close { /* 中身を縦へ送っても、右上に残す。場所は取らない */
     position: sticky;
     top: 0;
@@ -1271,8 +1294,9 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 #moons-events button { padding: 3px 0; font: inherit; text-align: left; color: #cfe2ff; background: none; border: none; cursor: pointer; }
 #moons-events .now button { font-weight: 700; color: #ffd27f; }
 @media (hover: hover) { #moons-events button:hover { color: #fff; text-decoration: underline; } }
-#chart:is([data-tab="facts"], [data-tab="inside"], [data-tab="field"], [data-tab="craft"], [data-tab="rock"]) .chart-now, #chart:not([data-tab="facts"]) .chart-compare,
+#chart:not([data-tab="now"], [data-tab="moons"]) .chart-now, #chart:not([data-tab="facts"]) .chart-compare, #chart:not([data-tab="season"]) .chart-season,
 #chart:not([data-tab="inside"]) .chart-inside, #chart:not([data-tab="field"]) .chart-field, #chart:not([data-tab="craft"]) .chart-craft, #chart:not([data-tab="rock"]) .chart-rock,
+.wait:empty, :is(.chart-field, .chart-craft, .chart-rock, .chart-season):not(.ready) > :not(.wait), /* 図の部品を読み込むまで */
 #chart:not([data-tab="now"]) .for-planets, #chart:not([data-tab="moons"]) .for-moons { display: none; }
 /* 内部のつくり(FR-79)と、磁場(FR-80) */
 .chart-all { display: grid; grid-template-columns: repeat(14, 1fr); gap: 4px 2px; margin: 12px 0 14px; }
@@ -1366,7 +1390,7 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 #field-ranks .mean { fill: #9fdcff; stroke: #040914; stroke-width: 2; }
 /* 地質(FR-82) */
 #chart[data-tab="rock"] .panel { overflow-anchor: none; }
-.chart-rock:not(.ready) > :not(#rock-reading), .chart-rock.bare :is(.chart-view, .of-sheet, #rock-shares), .chart-rock :is(#rock-facts, #rock-kin):empty { display: none; }
+.chart-rock.bare :is(.chart-view, .of-sheet, #rock-shares), .chart-rock :is(#rock-facts, #rock-kin):empty { display: none; }
 #rock-all { margin-bottom: 4px; }
 #rock-all svg { width: 40px; height: 11px; margin: 2px auto 3px; }
 #rock-all .base { fill: rgba(127, 170, 230, 0.28); }
@@ -1407,8 +1431,8 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 :is(#rock-facts, #rock-story, .chart-rock th, .chart-rock td) small { display: block; }
 #rock-story small { margin-top: 6px; color: var(--dim); }
 #rock-kin { margin-bottom: 8px; }
-.chart-rock details { margin: 0 0 8px; }
-.chart-rock summary { padding: 6px 2px; font-size: 12px; font-weight: 700; color: #cfe2ff; cursor: pointer; }
+:is(.chart-rock, .chart-season) details { margin: 0 0 8px; }
+:is(.chart-rock, .chart-season) summary { padding: 6px 2px; font-size: 12px; font-weight: 700; color: #cfe2ff; cursor: pointer; }
 .chart-rock table { width: 100%; }
 #chart .chart-rock :is(th, td) { padding: 5px 8px; line-height: 1.5; text-align: left; vertical-align: top; white-space: normal; }
 #chart .chart-rock tbody th { color: #e6f2ff; white-space: nowrap; }
@@ -1466,7 +1490,6 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 .chart-craft .craft-icon { display: inline-block; }
 .chart-craft .choice { width: fit-content; max-width: 100%; }
 #craft-reading { min-height: 1.6em; margin: 0 2px 12px; }
-.chart-craft:not(.ready) > :not(#craft-reading) { display: none; } /* 記録を読み込むまで */
 #craft-frame { width: 100%; }
 #craft-views { margin: 0 auto 8px; }
 #craft-views button:disabled { opacity: 0.4; cursor: default; }
@@ -1505,8 +1528,84 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 #craft-list .chosen { background: rgba(255, 210, 127, 0.14); }
 #craft-list button:not(.plain) { padding: 0; font: inherit; font-weight: 700; text-align: left; white-space: normal; color: #e6f2ff; background: none; border: none; cursor: pointer; }
 #chart #craft-list .craft-row td { padding: 6px 4px 10px; }
-#chart :is(.chart-craft, .chart-rock) .plain { margin: 0 4px 6px 0; }
+#chart :is(.chart-craft, .chart-rock, .chart-season) .plain { margin: 0 4px 6px 0; }
 @media (hover: hover) { #craft-list tr:not(.craft-row, .chosen):hover { background: rgba(127, 212, 255, 0.08); } }
+/* 季節(FR-83) */
+#season-all .ball { fill: #2d456f; stroke: #86a2d2; }
+#season-all :is(.belt, .axis) { fill: none; stroke: #cfe2ff; stroke-width: 1.2; }
+#season-all .belt { stroke: #86a2d2; stroke-width: 0.9; }
+#season-all .spin { fill: #cfe2ff; }
+#season-all .north { fill: #ffd27f; }
+#season-all :is(span, small) { display: block; }
+#season-all small { font-size: 10px; font-variant-numeric: tabular-nums; color: #a9bddd; }
+#season-orbit { max-width: 100%; }
+#season-orbit :is(.path, .arc) { fill: none; stroke-width: 2; }
+#season-orbit .path { stroke: rgba(127, 170, 230, 0.5); }
+#season-orbit .season { font-weight: 700; font-variant-numeric: tabular-nums; }
+#season-orbit .season tspan { font-weight: 400; }
+#season-orbit .sun { fill: #ffd76a; }
+#season-orbit .sun-name { font-size: 11px; fill: #ffe6a6; }
+#season-orbit .tick { stroke: #cfe2ff; stroke-width: 1.5; }
+#season-orbit .ball { fill: #8fb0e6; }
+#season-orbit .night { fill: #0a1226; fill-opacity: 0.82; }
+#season-orbit .belt { fill: none; stroke: rgba(4, 9, 20, 0.55); }
+#season-orbit .axis { stroke: #fff; stroke-width: 1.6; }
+#season-orbit .north { fill: #fff; stroke: #040914; stroke-width: 0.8; }
+#season-orbit .arrow { fill: none; stroke-width: 2; }
+#season-orbit .now { fill: #ffd27f; stroke: #040914; stroke-width: 2; }
+.season-note { margin: 0; font-size: 11px; line-height: 1.6; color: var(--dim); }
+#season-all + .season-note { margin: -8px 2px 12px; }
+#chart #season-head { margin-top: 14px; font-size: 15px; color: #eaf4ff; }
+.chart-season thead small { margin-left: 4px; font-size: 10px; }
+@media (max-width: 800px) { #chart .chart-season .chart-side :is(th, td) { padding: 4px 4px; } }
+#season-list button { padding: 0; font: inherit; color: #9fd0f5; background: none; border: none; cursor: pointer; }
+@media (hover: hover) { #season-list button:hover { color: #fff; text-decoration: underline; } }
+.season-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0 8px; }
+#chart .season-tools .plain { margin: 0; }
+.chart-season.slow #season-marks, .season-tools .hidden { display: none; }
+#season-map { position: relative; overflow: hidden; }
+#season-map canvas { position: absolute; }
+#season-map svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; cursor: crosshair; outline-offset: -2px; }
+#season-trend { display: block; touch-action: pan-y; cursor: ew-resize; outline-offset: -2px; }
+:is(#season-map, #season-trend) text { font-size: 11px; font-variant-numeric: tabular-nums; fill: #b9cdee; text-anchor: middle; }
+:is(#season-map, #season-trend) .end { text-anchor: end; }
+#season-map .small { font-size: 10px; fill: #a9bddd; }
+#season-map .grid { fill: none; stroke: rgba(255, 255, 255, 0.16); stroke-width: 0.8; }
+#season-map .level { fill: none; stroke: rgba(255, 240, 214, 0.5); stroke-width: 0.9; }
+#season-map .level.dark { stroke: rgba(40, 22, 0, 0.5); }
+#season-map :is(.noon, .white, .polar) { fill: none; stroke: #8fd6ff; stroke-width: 1.8; }
+#season-map .white { stroke: #fff; stroke-dasharray: 5 3; }
+#season-map .polar { stroke: #b9a4ff; stroke-dasharray: 2 3; }
+#season-map .back { stroke: #04121a; stroke-width: 3.4; stroke-dasharray: none; opacity: 0.55; }
+#season-map .name { font-weight: 700; fill: #fff; paint-order: stroke; stroke: #04101c; stroke-width: 3px; }
+#season-map .cross { fill: none; stroke: #fff; stroke-width: 1.2; filter: drop-shadow(0 0 1.5px #000) drop-shadow(0 0 1px #000); pointer-events: none; }
+#season-map .cross path:first-child { stroke-opacity: 0.55; }
+#season-map .pin { fill: #fff; stroke: none; }
+#season-legend { margin: 4px 42px 0 38px; }
+#season-keys { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 4px 2px 6px; font-size: 11px; color: #b9cdee; }
+#season-keys i { display: inline-block; width: 20px; margin-right: 5px; vertical-align: 3px; border-top: 2px solid #8fd6ff; }
+#season-keys .white { border-top: 2px dashed #fff; }
+#season-keys .polar { border-top: 2px dotted #b9a4ff; }
+#season-reading small { display: block; font-size: 11px; color: #a9bddd; }
+#season-trend .grid { stroke: rgba(127, 170, 230, 0.2); }
+#season-trend .apse { stroke: rgba(255, 255, 255, 0.35); stroke-dasharray: 2 3; }
+#season-trend .line { fill: none; stroke: var(--cyan); stroke-width: 2; stroke-linejoin: round; }
+#season-trend .twin.line { stroke: #93a6c9; }
+#season-trend .name { font-weight: 700; fill: #eaf4ff; paint-order: stroke; stroke: #040914; stroke-width: 3px; }
+#season-trend .twin.name { font-weight: 400; fill: #cfd9ec; }
+#season-trend .cross { stroke: rgba(255, 255, 255, 0.75); pointer-events: none; }
+#season-bars { display: block; width: 100%; margin: 4px 0 8px; }
+#season-bars g { cursor: pointer; }
+#season-bars text { font-size: 11.5px; font-variant-numeric: tabular-nums; fill: #b9cdee; }
+#season-bars .back { fill: transparent; }
+#season-bars .chosen .back { fill: rgba(255, 210, 127, 0.14); }
+#season-bars .chosen :is(.body, .end) { fill: #fff; }
+#season-bars .end { text-anchor: end; }
+#season-bars .span { font-size: 11px; text-anchor: middle; }
+#season-bars .now { fill: #fff; stroke: #040914; stroke-width: 1; }
+#season-table tr { cursor: pointer; }
+#season-table .chosen { background: rgba(255, 210, 127, 0.14); }
+#chart .chart-season .scroll :is(th, td):first-child { position: sticky; left: 0; background: #040914; }
 #inside-keys { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 11px; color: #b9cdee; }
 #chart-sizes { display: block; width: 100%; min-width: 600px; margin: 8px 0; }
 #chart-sizes text { font-size: 13px; fill: #cfe2ff; text-anchor: middle; }
@@ -1525,14 +1624,22 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
   #chart .panel { padding: 12px 12px 14px; }
   .chart-head { gap: min(8px, 1.8vw); }
   .chart-head h2 { font-size: min(15px, 4.1vw); letter-spacing: 0.02em; }
+  /* 8つの見出しと閉じるボタンを、1行に収める */
+  .chart-head .choice { gap: 0; }
   .chart-head .choice button { padding: 5px min(12px, 1.5vw); }
-  @media (max-width: 500px) { .chart-head h2 span { display: none; } }
-  @media (max-width: 430px) { .chart-head h2 { display: none; } }
-  @media (max-width: 358px) { .chart-head .choice button { padding: 5px 1.4vw; font-size: 11px; letter-spacing: 0; } }
+  @media (max-width: 540px) {
+    .chart-head h2 span { display: none; }
+    .chart-head .choice button { padding: 5px min(8px, (100vw - 362px) / 16); }
+  }
+  @media (max-width: 430px) {
+    .chart-head h2 { display: none; }
+    .chart-head .choice button { padding: 5px min(8px, (100vw - 300px) / 16); }
+  }
+  @media (max-width: 358px) { .chart-head .choice button { padding: 5px 1vw; font-size: 11px; letter-spacing: 0; } }
   :is(.chart-view, .chart-time) .choice button { padding: 5px min(13px, 2.1vw); }
   #moons-looks span { display: none; }
   /* 輪切りの図は2段にして、横へ送る */
-  :is(#inside-all, #rock-all) { grid-template: repeat(2, auto) / auto; grid-auto-flow: column; grid-auto-columns: 66px; overflow-x: auto; overscroll-behavior-x: contain; }
+  :is(#inside-all, #rock-all, #season-all) { grid-template: repeat(2, auto) / auto; grid-auto-flow: column; grid-auto-columns: 66px; overflow-x: auto; overscroll-behavior-x: contain; }
   .chart-top { gap: 10px; }
   .chart-top svg { width: 84px; height: 84px; }
   @media (max-width: 480px) { /* 値の長い行は、図の下に回して、横幅いっぱいに書く */
@@ -1540,7 +1647,7 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
     #field-head svg { float: left; margin-right: 10px; }
   }
   #chart :is(.chart-inside, .chart-field) :is(th, td) { padding: 4px 4px; }
-  :is(#inside-go, #field-go, #craft-go, #rock-go) { letter-spacing: 0.02em; }
+  :is(#inside-go, #field-go, #craft-go, #rock-go, #season-go) { letter-spacing: 0.02em; }
   /* 土地の一覧は、成り立ちの説明を、地図の下の読み取りにまかせる */
   #chart .chart-rock :is(#rock-list tr, .of-sheet thead tr) > :nth-child(2), #chart #rock-ages :nth-child(4), #chart .chart-rock table:has(#rock-ages) th:nth-child(4) { display: none; }
   #chart #rock-list :is(th, td:nth-child(3)) { min-width: 9em; }
@@ -2076,7 +2183,7 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
 @media (max-width: 640px) and (orientation: portrait) {
   /* 切り開いている間は、降りる場所の列と操作の案内をしまって、切り口を広く見せる */
   body:has([data-view="inside"][aria-pressed="true"]) #landings { display: none; }
-  body.touch #free-info:has(#readout:is(.inside, .field, .rock, .craft)) .fi-touch { position: absolute; visibility: hidden; }
+  body.touch #free-info:has(#readout:is(.inside, .field, .told, .craft)) .fi-touch { position: absolute; visibility: hidden; }
   /* 測る道具は、照準にかからないよう上に出す。断面図を広げている間は下へ移す */
   body.measuring .fi-target { display: none; }
   body.measuring #ruler { order: -1; margin-top: 0; }
@@ -2117,7 +2224,7 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   }
   .fi-target { margin-bottom: 13px; } /* 続きを、上のボタンの列より下へ */
   /* 地表では見どころの名前と、切り開いた天体では切り口と重ならないよう、読み取りを左上へ寄せる。行の多い、磁場や探査機の読み取りも */
-  body.touch :is(#free-info:not(:has(#landings:not(.hidden))) #readout, #readout:is(.inside, .field, .rock, .craft)) {
+  body.touch :is(#free-info:not(:has(#landings:not(.hidden))) #readout, #readout:is(.inside, .field, .told, .craft)) {
     position: fixed;
     top: calc(var(--arch) + 56px);
     left: calc(var(--left) + 12px);
@@ -2126,8 +2233,8 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   }
   body.touch #free-info:not(:has(#landings:not(.hidden))) #readout.off { width: 10.5em; white-space: normal; text-align: left; }
   /* 左上の読み取りをよけて、降りる場所の列は右の端へ寄せる。とくに長い地名は、列の手前で切る */
-  body.touch #free-info:has(#readout:is(.inside, .field, .rock, .craft)) #landings { align-self: flex-end; translate: calc(var(--thruster) * 2 + 24px); }
-  body.touch #free-info:has(#landings:not(.hidden)) #readout:is(.inside, .field, .rock, .craft) .ro-place { max-width: max(var(--stick) + var(--thruster) * 2 + 30px, 100vw - var(--left) - var(--right) - 478px); }
+  body.touch #free-info:has(#readout:is(.inside, .field, .told, .craft)) #landings { align-self: flex-end; translate: calc(var(--thruster) * 2 + 24px); }
+  body.touch #free-info:has(#landings:not(.hidden)) #readout:is(.inside, .field, .told, .craft) .ro-place { max-width: max(var(--stick) + var(--thruster) * 2 + 30px, 100vw - var(--left) - var(--right) - 478px); }
   @media (max-width: 900px) { body.touch .fi-touch { translate: 76px; } } /* 操作の案内も、読み取りをよける */
   body.profiling #readout, body.measuring .fi-actions { display: none; }
   #chart .chart-side :is(th, td) { padding: 4px 5px; }
@@ -2147,14 +2254,14 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   body.map-open :is(#full-btn, #quality-btn, #sound) { visibility: hidden; }
   body.map-open #map-tools { flex-flow: row wrap; gap: 4px 8px; width: 490px; padding-top: 4px; padding-bottom: 6px; }
   #map.bare #map-tools { width: auto; }
-  #map-tools :is(#layers, #legend, #rock-keys, #grain, #views) { flex: 1 0 auto; width: 100%; }
+  #map-tools :is(#layers, #legend, #rock-keys, #jumps, #grain, #views) { flex: 1 0 auto; width: 100%; }
   #map-close { margin-bottom: -40px; }
   #map-tools #find { flex: 1 1 100px; }
   #find input { padding: 0 8px; }
   #find input::placeholder { font-size: 11px; }
   body.touch.map-open #free-info:not(:has(#landings:not(.hidden))) #map-tools { align-self: flex-end; max-width: calc(100% - 172px); }
-  body.touch.map-open #free-info:has(#readout:is(.inside, .field, .rock, .craft)) #map-tools { align-self: flex-end; }
-  body.touch.map-open #free-info:has(#readout.rock) #map-tools { max-width: calc(100% - 256px); }
+  body.touch.map-open #free-info:has(#readout:is(.inside, .field, .told, .craft)) #map-tools { align-self: flex-end; }
+  body.touch.map-open #free-info:has(#readout.told) #map-tools { max-width: calc(100% - 256px); }
   #card dl { display: flex; flex-wrap: wrap; gap: 0 18px; }
   #card dl div { gap: 8px; }
 }

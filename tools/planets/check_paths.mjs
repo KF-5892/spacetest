@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const root = new URL('../../', import.meta.url).pathname;
-const out = await build({ root, logLevel: 'silent', build: { write: false, minify: false, lib: { entry: { geodesy: `${root}src/sky/geodesy.ts`, bodies: `${root}src/sky/bodies.ts` }, formats: ['es'] } } });
+const out = await build({ root, configFile: false, logLevel: 'silent', build: { write: false, minify: false, lib: { entry: { geodesy: `${root}src/sky/geodesy.ts`, bodies: `${root}src/sky/bodies.ts` }, formats: ['es'] } } });
 const folder = mkdtempSync(join(tmpdir(), 'geodesy-'));
 writeFileSync(join(folder, 'package.json'), '{"type":"module"}');
 for (const { fileName, code } of out[0].output) writeFileSync(join(folder, fileName), code);

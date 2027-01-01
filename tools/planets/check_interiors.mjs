@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 const root = new URL('../../', import.meta.url).pathname;
 const entry = join(mkdtempSync(join(tmpdir(), 'interiors-')), 'entry.ts');
 writeFileSync(entry, `export * from '${root}src/sky/interiors.ts'; export { BODIES, massOf } from '${root}src/sky/bodies.ts';`);
-const out = await build({ root, logLevel: 'silent', build: { write: false, minify: false, lib: { entry, formats: ['es'] } } });
+const out = await build({ root, configFile: false, logLevel: 'silent', build: { write: false, minify: false, lib: { entry, formats: ['es'] } } });
 const file = entry.replace('.ts', '.mjs');
 writeFileSync(file, out[0].output[0].code);
 const { BODIES, INSIDES, WITHIN, interiorOf, massOf, shellsCsv, depthsCsv } = await import(pathToFileURL(file));

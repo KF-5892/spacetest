@@ -197,7 +197,7 @@ function axis(kind: PlanetKind | 'moon', date: number): [ra: number, dec: number
 
 // 月のほかの衛星は、いつも同じ面を惑星へ向けて回るので、自転の軸は軌道面に垂直とみなす(IAU の式との差は0.9度以内)。
 // 北極は、太陽系の北側を向くほう。天王星の衛星とトリトンでは、回っていく向きと逆になる
-const turnsBack = (kind: SatelliteKind) => kind === 'triton' || homeOf(kind) === 'uranus';
+export const turnsBack = (kind: SatelliteKind) => kind === 'triton' || homeOf(kind) === 'uranus';
 
 // 自転の軸の、北極の向き
 export function poleAt(kind: BodyKind, date: number, out = new THREE.Vector3()): THREE.Vector3 {

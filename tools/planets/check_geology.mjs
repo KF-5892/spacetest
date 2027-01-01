@@ -14,7 +14,7 @@ import { inflateRawSync } from 'node:zlib';
 const root = new URL('../../', import.meta.url).pathname;
 const entry = join(mkdtempSync(join(tmpdir(), 'geology-')), 'entry.ts');
 writeFileSync(entry, `export * from '${root}src/sky/strata.ts'; export * from '${root}src/sky/rocks.ts'; export { BODIES } from '${root}src/sky/bodies.ts';`);
-const out = await build({ root, logLevel: 'silent', build: { write: false, minify: false, lib: { entry, formats: ['es'] }, rollupOptions: { output: { codeSplitting: false } } } });
+const out = await build({ root, configFile: false, logLevel: 'silent', build: { write: false, minify: false, lib: { entry, formats: ['es'] }, rollupOptions: { output: { codeSplitting: false } } } });
 const file = entry.replace('.ts', '.mjs');
 writeFileSync(file, out[0].output[0].code);
 const all = await import(pathToFileURL(file));

@@ -45,19 +45,19 @@ const shared = (a: Box, b: Box) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a
 // 図の中の名前。丸の上・右・下・左のうち、重なりの少ない側に置く
 export class Labels<K> {
   private readonly all = new Map<K, Label>();
-  private readonly fixed: { text: SVGElement; at: Box }[] = [];
+  private readonly fixed: { text: SVGElement; at: Box; keep: boolean }[] = [];
 
   clear(): void {
     this.all.clear();
     this.fixed.length = 0;
   }
 
-  // 名前がよける、目盛りの文字。描いた文字の位置を測る。名前か丸が重なった文字は、消す
-  avoid(texts: Iterable<SVGElement>): void {
+  // 名前がよける、目盛りの文字。描いた文字の位置を測る。keep でなければ、名前か丸が重なった文字は、消す
+  avoid(texts: Iterable<SVGElement>, keep = false): void {
     this.fixed.length = 0;
     for (const text of texts) {
       const { x, y, width, height } = (text as SVGGraphicsElement).getBBox();
-      this.fixed.push({ text, at: [x, y, x + width, y + height] });
+      this.fixed.push({ text, at: [x, y, x + width, y + height], keep });
     }
   }
 
@@ -121,7 +121,7 @@ export class Labels<K> {
     const tries = still ? sides.map((_, side) => settle(labels.map(() => side))) : [settle(labels.map(({ side }) => side))];
     const { spots, names } = tries.reduce((best, one) => (one.total < best.total ? one : best));
     for (const [i, label] of labels.entries()) label.side = spots[i];
-    for (const { text, at } of this.fixed) if ([...names, ...dots].some((one) => shared(one, at) > 10)) text.remove();
+    for (const { text, at, keep } of this.fixed) if (!keep && [...names, ...dots].some((one) => shared(one, at) > 10)) text.remove();
     for (const [i, label] of labels.entries()) {
       const { anchor } = SIDES[label.side](label.r);
       label.text.setAttribute('x', String(names[i][0] + label.wide * (anchor === 'middle' ? 0.5 : anchor === 'end' ? 1 : 0) - label.x));

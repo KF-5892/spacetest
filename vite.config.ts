@@ -6,5 +6,7 @@ export default defineConfig({
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 1320,
+    // 起動するときに要る物は、1つのファイルにまとめる。任せると、地質や季節の図など、あとから読み込む物と共通の部品が、細かいファイルに分かれる
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'main', tags: ['$initial'] }] } } },
   },
 });

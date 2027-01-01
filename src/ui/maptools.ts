@@ -6,7 +6,7 @@ import type { Mission } from '../sky/missions';
 import type { Named, Place } from '../sky/names';
 import { rocks } from '../sky/rocks';
 import type { Unit } from '../sky/strata';
-import type { Charted, Keyed, Layer, Legend, Readout, Views } from '../world/charted';
+import type { Charted, Jump, Keyed, Layer, Legend, Readout, Views } from '../world/charted';
 import { markKeys } from './craftkeys';
 import { rule } from './picture';
 import type { Find, Sight } from './skyguide';
@@ -21,6 +21,7 @@ interface Callbacks {
   onCraft(one: Mission): void; // 探査機の降りた所へ向かう
   onGaze(star: Find): void; // 星や星座のほうを向く
   onMiss(words: string): void; // さがした名前がなかった
+  onJump(to: Jump): void; // 日付を、季節の変わり目へ移す
   onRuler(): void; // 2点の間を測る
   onLink(): void;
   onPicture(): void;
@@ -67,7 +68,7 @@ export function unitParts(kind: BodyKind, unit: Unit | null): string[] {
 }
 
 export class MapTools {
-  readonly views: Views = { names: true, grid: false, plain: false, spin: false, figures: false, circles: false, inside: false, field: false, craft: false };
+  readonly views: Views = { names: true, grid: false, plain: false, spin: false, year: false, figures: false, circles: false, inside: false, field: false, craft: false };
   private readonly panel = document.getElementById('map')!;
   private readonly button = document.getElementById('map-btn') as HTMLButtonElement;
   private readonly layers = document.getElementById('layers')!;
@@ -92,6 +93,8 @@ export class MapTools {
   private key: Legend | null = null; // 書いてある凡例
   private readonly kinds = document.getElementById('rock-keys')!; // 名前と色を並べる凡例
   private keyedBy: Keyed | null = null; // 書いてある、名前と色の凡例
+  private readonly leaps = document.getElementById('jumps')!; // 日付を、季節の変わり目へ移すボタン
+  private jumps: readonly Jump[] | null = null;
 
   constructor(private readonly cb: Callbacks) {
     for (const button of this.toggles) button.addEventListener('click', () => { button.blur(); this.flip(button.dataset.view as keyof Views); });
@@ -127,11 +130,13 @@ export class MapTools {
     if (off || (!chart && !stars && this.chart)) this.open(false);
     this.explain(chart?.legend ?? null);
     this.sort(chart?.keyed ?? null);
+    this.turn(chart?.jumps ?? null);
     if (chart === this.chart && (chart?.layer ?? null) === this.layer && places === this.places && crafts === this.crafts && stars === this.stars) return;
     if (chart !== this.chart) {
       this.words.value = '';
       this.views.spin = false;
     }
+    if (chart !== this.chart || chart?.layer !== this.layer) this.views.year = false;
     this.chart = chart;
     this.layer = chart?.layer ?? null;
     if (chart) this.layers.replaceChildren(...chart.layers.map((layer) => {
@@ -208,6 +213,25 @@ export class MapTools {
     }), note);
   }
 
+  // 季節の変わり目の、名前と日付を書く。押すと、その日へ移る
+  private turn(jumps: readonly Jump[] | null): void {
+    if (jumps === this.jumps) return;
+    this.jumps = jumps;
+    this.leaps.classList.toggle('hidden', !jumps);
+    if (!jumps) return;
+    const title = document.createElement('em');
+    title.textContent = '北半球の季節の変わり目へ、日付を移す';
+    this.leaps.replaceChildren(title, ...jumps.map((jump) => {
+      const [button, day] = [document.createElement('button'), document.createElement('small')];
+      day.textContent = jump.more;
+      button.append(jump.name, day);
+      button.disabled = jump.at === null;
+      button.setAttribute('aria-pressed', String(jump.now));
+      button.addEventListener('click', () => { button.blur(); this.cb.onJump(jump); });
+      return button;
+    }));
+  }
+
   private along(value: number): string {
     const { low, high } = this.key!;
     return `${(100 * Math.min(1, Math.max(0, (value - low) / (high - low)))).toFixed(1)}%`;
@@ -215,6 +239,7 @@ export class MapTools {
 
   flip(view: keyof Views): void {
     this.views[view] = !this.views[view];
+    if (view === 'spin' || view === 'year') this.views[view === 'spin' ? 'year' : 'spin'] = false;
     this.paint();
   }
 
@@ -265,14 +290,14 @@ export class MapTools {
     this.readout.classList.toggle('off', !at);
     this.readout.classList.toggle('inside', !!at?.inside);
     this.readout.classList.toggle('field', !!at?.field);
-    this.readout.classList.toggle('rock', !!at?.rock && !at.craft);
+    this.readout.classList.toggle('told', !!(at?.rock ?? at?.sun) && !at?.craft);
     this.steady();
     if (!at) {
       this.now.style.display = 'none';
       put(this.grain, '');
       return put(this.line.at, this.chart ? AIM : AIM_SKY);
     }
-    const { height, slope, grain, layer, inside, field, craft, rock } = at;
+    const { height, slope, grain, layer, inside, field, craft, rock, sun } = at;
     const shell = inside && INSIDES[this.chart!.kind].shells[inside.shell];
     put(this.line.place, craft ? `${craft.name}${named ? `(${(named.around ?? named.place).title})` : ''}` : shell?.name ?? layer?.name ?? (named ? titleOf(named) : this.places.length ? NAMELESS : ''));
     this.line.place.classList.toggle('none', !named && !layer && !shell && !craft);
@@ -283,9 +308,10 @@ export class MapTools {
     const spot = craft ? craftSpot(craft) : spotText(at, digits);
     put(this.line.at, inside ? `深さ ${within(inside.depth, inside.depth + inside.r)} 中心から ${within(inside.r, inside.depth + inside.r)}` : landed || craft || !high ? spot : `${spot} ${high}`);
     const unit = rock && unitParts(this.chart!.kind, rock.unit);
-    if (unit && !craft) {
-      putParts(this.line.ground, unit);
-      this.line.ground.style.borderColor = rock.color ?? 'rgba(169, 189, 221, 0.35)';
+    const told = unit ?? sun?.lines; // 塗ってある色を添えて、何行かで書く物
+    if (told && !craft) {
+      putParts(this.line.ground, told);
+      this.line.ground.style.borderColor = (rock ?? sun)!.color ?? 'rgba(169, 189, 221, 0.35)';
     } else put(this.line.ground, inside ? `圧力 ${pressure(inside.pressure)}(${atmospheres(inside.pressure)})\n密度 ${three(inside.density)} g/cm³ 重力 ${three(inside.gravity)} m/s²` : craft ? `${crafts()!.markText(craft)}${unit ? `\n${unit[0]}` : high && `\n${high}`}` : layer?.bars
       ?? (field ? `磁場 ${strength(field.size, field.unit)}\n伏角 ${dipText(field.dip)} 偏角 ${turnText(field.turn)}` : landed ? `${high}${slope === undefined ? '' : ` 傾き ${number(slope)}°`}` : ''));
     put(this.grain, shell ? `${shell.what}${shell.heat ? `。温度 ${shell.heat}` : ''}` : grain ? `細かさ: ${this.chart!.nameOf('look')} ${about(grain[0])}、標高 ${about(grain[1])}` : rock && !craft ? rock.unit?.what ?? rocks()!.sheetOf(this.chart!.kind)!.gap ?? '' : at.note ?? '');
@@ -304,7 +330,7 @@ export class MapTools {
 
   // 照準の先の、空の様子。perDegree は、そこでの1度の長さ(px)
   readSky({ title, facts, spot, note }: Sight, perDegree: number, north: number): void {
-    this.readout.classList.remove('off', 'inside', 'field', 'rock');
+    this.readout.classList.remove('off', 'inside', 'field', 'told');
     this.steady();
     put(this.line.place, title);
     this.line.place.classList.remove('none');

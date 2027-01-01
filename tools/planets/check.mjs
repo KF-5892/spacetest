@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const root = new URL('../../', import.meta.url).pathname;
-const out = await build({ root, logLevel: 'silent', build: { write: false, minify: false, lib: { entry: `${root}src/sky/orbits.ts`, formats: ['es'] } } });
+const out = await build({ root, configFile: false, logLevel: 'silent', build: { write: false, minify: false, lib: { entry: `${root}src/sky/orbits.ts`, formats: ['es'] } } });
 const file = join(mkdtempSync(join(tmpdir(), 'orbits-')), 'orbits.mjs');
 writeFileSync(file, out[0].output[0].code);
 const { planetAt, satelliteAt, poleAt, primeAt } = await import(pathToFileURL(file));

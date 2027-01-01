@@ -59,6 +59,7 @@ import { AU_KM, BODIES, KM_PER_UNIT, LIGHT_SPEED, homeOf } from './sky/bodies';
 import type { BodyKind } from './sky/bodies';
 import { aboutField, hasField, isMagnet, magnetOf, yearOf } from './sky/magnetism';
 import { crafts, loadCrafts } from './sky/crafts';
+import { daylight, seasonTitle } from './sky/daylight';
 import { compass } from './sky/geodesy';
 import { BASES, INSIDES, STUFF } from './sky/interiors';
 import type { Mission } from './sky/missions';
@@ -95,7 +96,7 @@ const PREPARE_SITE = 1.2;  // 惑星の地形では、近くから眺めるだ�
 const HOVER_RANGE = 0.9;   // 惑星で降りる場所を選んだときに、見下ろす高さ(半径比)
 const HOME_REACH = 700;    // 降りた所からこの距離までは、街そのものの解説を出す
 const CARD_RANGE = 1.8;    // 宇宙で解説を出す距離。見渡すために止まる距離に対する倍率
-const SPIN_TIME = 24;      // 自転を早送りするとき、1日(昼と夜)が過ぎる秒数
+const SPIN_TIME = 24;      // 自転を早送りするとき、1日(昼と夜)が過ぎる秒数。1年を早送りするときも、同じ秒数で過ぎる
 const WARP_IN = 0.9;       // ワープの始まりと、着く時刻(秒)。着いた先の地図が届くまでは、最大で WARP_WAIT まで待つ
 const WARP_OUT = 3.2;
 const WARP_WAIT = 12;
@@ -273,6 +274,7 @@ class App {
   private places: readonly Place[] = []; // その地名
   private sited: readonly Mission[] = []; // その天体の、降りた所や落ちた所の分かっている探査機
   private marking = false;               // 探査機の印を出しているか
+  private lapse: { from: number; part: number } | null = null; // 1年を早送りしている間の、始めた日時と、進んだ割合
   private held: Mission | null = null;   // 照準を合わせて、解説を出している探査機
   private eyed: { one: Mission | null; time: number } = { one: null, time: 0 }; // いま照準の先にある印と、合わせている時間(秒)
 
@@ -392,6 +394,7 @@ class App {
     this.chart = new Chart(this.clock, {
       onVisit: (kind, open, one) => this.visit(kind, open, one && (() => this.goToCraft(one))),
       onRocks: (kind, ground) => this.visitRocks(kind, ground),
+      onSun: (kind, spot) => this.visitSun(kind, spot),
       onShow: () => this.letGo(),
     });
     this.tools = new MapTools({
@@ -400,6 +403,7 @@ class App {
       onCraft: (one) => this.goToCraft(one),
       onGaze: (star) => this.gaze(star),
       onMiss: (words) => this.tell(`「${words.slice(0, 24)}」は、ここでは見つかりません`),
+      onJump: ({ at, name, more }) => { this.clock.set(at!); this.tell(`日付を、${name}の${more}に移しました`); },
       onRuler: () => (this.ruler.active ? this.ruler.close() : this.measure()),
       onLink: () => this.copyLink(),
       onPicture: () => this.takePicture(),
@@ -575,11 +579,11 @@ class App {
   }
 
   // 天体へ向かう。同じ宇宙にあれば飛んで行き、ほかの惑星へはワープする。
-  // open が inside なら、切り開いて内部を、field なら、磁力線を、craft なら、探査機の印を、rock なら、地質図を見せる。もう見渡せる所にいれば、動かない。
+  // open が inside なら、切り開いて内部を、field なら、磁力線を、craft なら、探査機の印を、rock なら、地質図を、season なら、日当たりを見せる。もう見渡せる所にいれば、動かない。
   // run は、着いたらすること
   private visit(kind: BodyKind, open: Opening = null, run?: () => void): void {
     this.quest = run ? { at: kind, run } : null;
-    if (open && open !== 'rock' && !this.tools.views[open]) this.tools.flip(open);
+    if ((open === 'inside' || open === 'field' || open === 'craft') && !this.tools.views[open]) this.tools.flip(open);
     if (this.mode !== 'free') {
       this.hud.showStart(false);
       this.beginFree(kind);
@@ -614,9 +618,17 @@ class App {
     for (const one of [null, ...(item === null ? [] : [item])]) globe?.choose(one); // 前に選んだ物は、忘れさせる
   }
 
+  // 天体へ行って、日当たりの地図を見せる
+  private visitSun(kind: BodyKind, spot: Spot | null): void {
+    this.seal();
+    this.visit(kind, 'season', spot ? () => this.flyOver(kind, seasonTitle(kind), spot, 1.9 * this.body(kind)!.radius) : undefined);
+    (this.voyage?.region ?? this.region)?.globe(kind)?.setLayer('sun');
+  }
+
   // 同じ惑星のまわりにある天体へ、自動操縦で向かう。遠い惑星では、着いたときに昼の側が見える所へ回る
   private headTo(body: Body): void {
     const region = this.region!;
+    if (this.tools.views.year && body.kind !== this.near) this.tools.flip('year'); // 1年を早送りしている間は、ほかの天体が速く回っていて、追いつけない
     if (region.kind === 'earth') return this.free.requestApproach(body);
     this.free.hover(body.name, { pos: region.approach(body.kind).multiplyScalar(body.view).add(body.pos), look: body.pos.clone() }, body.kind);
   }
@@ -784,15 +796,21 @@ class App {
     const { views } = this.tools;
     // 自転の早送りでは、太陽を止めて見るので、1日(昼と夜)がちょうど SPIN_TIME 秒で過ぎる
     if (!this.chart.open) this.clock.rate = views.spin && body.kind !== 'earth' ? solarDay(body.kind) * 3600 / SPIN_TIME : 1;
-    region.move(this.clock.date, (kind, by) => {
-      this.free.carry(kind, by, kind === body.kind);
-    });
+    if (views.year) this.hurry(dt);
+    else this.lapse = null;
     const { camera } = this.rig;
+    region.move(this.clock.date, (kind, by) => {
+      const along = kind === body.kind;
+      this.free.carry(kind, by, along);
+      if (!along) return;
+      camera.position.add(by); // 早送りでは、1コマの間に軌道を大きく進む。カメラも、機体と一緒に運ぶ
+      camera.updateMatrixWorld();
+    });
     region.update(dt, this.free.pos, this.halfView, camera.aspect, Math.max(1, this.view.y), views);
     const { surface } = this.free;
     const close = !this.voyage && this.free.pos.distanceTo(body.pos) < TOOL_RANGE * body.view;
     // 近づいている間と、天体の向きが大きく変わる間は、切り口をこちらへ向け続ける
-    const turning = this.chart.open || views.spin || (!this.free.gazing && this.free.approaching === body.name);
+    const turning = this.chart.open || views.spin || views.year || (!this.free.gazing && this.free.approaching === body.name);
     region.slice(views.inside && close && !surface ? body.kind : null, turning);
     const dark = close && !surface && region.eclipsed(body.kind);
     if (dark && !this.dark) this.tell(`${body.name}は、${BODIES[region.kind].name}の影に入っています(食)`);
@@ -803,6 +821,19 @@ class App {
     if (this.seen?.views.includes('craft') && !this.sited.length && (crafts() || (views.craft && !this.marking))) this.listSites(this.seen);
     this.marking = views.craft;
     this.tools.use(this.seen, this.places, this.sited, this.heavens.group.visible ? this.guide.all : null, this.voyage !== null);
+  }
+
+  // 1年を早送りする。1年が過ぎたときと、暦の終わりに着いたときは、止める
+  private hurry(dt: number): void {
+    const lapse = (this.lapse ??= { from: this.clock.date, part: 0 });
+    const part = Math.min(1, lapse.part + dt / SPIN_TIME);
+    const date = this.below?.later?.(lapse.from, part) ?? null;
+    if (date === null) return; // 地図をまだ読み込んでいないか、ほかの天体へ移った
+    lapse.part = part;
+    this.clock.set(date);
+    if (this.clock.date < date) this.tell('暦の終わりの、2050年の末に着きました');
+    else if (lapse.part === 1) this.tell('1年が過ぎました');
+    if (this.chart.open || lapse.part === 1 || this.clock.date < date) this.tools.flip('year');
   }
 
   // 照準の先の読み取りと、景色に重ねる名前や線
@@ -824,7 +855,7 @@ class App {
     heavens.highlight(starry && views.figures && !at && !this.veiled(this.camFwd, discs) ? this.guide.constellation(this.camFwd) : null);
     heavens.draw(starry && views.figures, starry && views.circles);
     const shut = !this.chart.open;
-    this.labels.update(dt, camera, this.view, { names: views.names && shut, parts: (views.inside || views.field) && shut, craft: views.craft && shut }, starry && (views.figures || views.circles) && shut ? () => ({
+    this.labels.update(dt, camera, this.view, { names: views.names && shut, parts: (views.inside || views.field || this.seen?.layer === 'sun') && shut, craft: views.craft && shut }, starry && (views.figures || views.circles) && shut ? () => ({
       names: this.guide.names(views.figures, views.circles, this.free.surface !== null, discs, heavens.chosen),
       hides: (way) => this.veiled(way, discs),
     }) : null);
@@ -1108,7 +1139,7 @@ class App {
     } else if (at) {
       const name = this.nameAt(at);
       const height = at.height === null ? '' : ` 標高 ${surface ? `${number(at.height)} m` : `${number(at.height / 1000, 1)} km`}`;
-      lines.push(`画像の中央: ${at.craft ? `${at.craft.name}(${crafts()!.markText(at.craft)})、` : ''}${name ? `${titleOf(name)}、` : ''}${at.craft ? craftSpot(at.craft) : spotText(at, fine)}${height}${at.layer ? `、${at.layer.name} ${at.layer.bars}` : ''}${at.field ? `、磁場 ${strength(at.field.size, at.field.unit)}(伏角 ${dipText(at.field.dip)}、偏角 ${turnText(at.field.turn)})` : ''}${at.rock ? `、${unitParts(near, at.rock.unit).filter((part) => part.trim()).join('、')}${at.rock.unit ? `(元の図では ${at.rock.unit.latin})` : ''}` : ''}。縮尺と北の向きは、ここでの値`);
+      lines.push(`画像の中央: ${at.craft ? `${at.craft.name}(${crafts()!.markText(at.craft)})、` : ''}${name ? `${titleOf(name)}、` : ''}${at.craft ? craftSpot(at.craft) : spotText(at, fine)}${height}${at.layer ? `、${at.layer.name} ${at.layer.bars}` : ''}${at.field ? `、磁場 ${strength(at.field.size, at.field.unit)}(伏角 ${dipText(at.field.dip)}、偏角 ${turnText(at.field.turn)})` : ''}${at.rock ? `、${unitParts(near, at.rock.unit).filter((part) => part.trim()).join('、')}${at.rock.unit ? `(元の図では ${at.rock.unit.latin})` : ''}` : ''}${at.sun ? `、${at.sun.lines.join('、')}` : ''}。縮尺と北の向きは、ここでの値`);
     } else if (sight) lines.push(`画像の中央: ${[sight.title, sight.facts, sight.spot && `${sight.spot}(2000年の座標)`].filter(Boolean).join('、')}。角度の目盛りと北の向きは、ここでの値`);
     const tall = surface?.room ? `${this.levelText()}(${number(surface.sense(pos).hpa)} hPa)` : surface ? `${surface.sea ? '海面' : '地面'}からの高さ ${inKm(pos.y - (surface.sea ? 0 : surface.heightAt(pos.x, pos.z)))}` : `高さ ${distanceText(high)}`;
     const way = surface?.chart ? `、${compass(heading)}(${number(heading)}°)の向き` : '';
@@ -1119,6 +1150,7 @@ class App {
     }
     if (cut) lines.push(`内部: ${BASES[cut.basis]}。層の厚さは、実際と同じ比。色は、物の種類を表す印。圧力と重力は、密度からの計算`);
     if (keyed) lines.push(...this.rockText(keyed));
+    if (this.below?.about) lines.push(this.below.about);
     if (!surface) lines.push(...this.fieldText());
     if (marked) lines.push(`印: 探査機が降りた所や、落ちた所。丸は着陸、×は着陸の失敗、ひし形は衝突、下向きの三角は大気への突入。中が抜けた印は、位置が確かめられていない。${timeText(this.clock.date)}までに着いた物だけ`);
     if (this.skyTime) lines.push(`空: ${this.skyTime}`);
@@ -1590,7 +1622,7 @@ class App {
     this.soundFree(tele, surface, outside.hpa, charge, warp);
   }
 
-  // 解説を出す場所。宇宙では見渡せる距離にある天体、地表では、見渡せる所まで近づいた見どころ。星座を出している間は、星空。探査機の印に照準を合わせている間は、その探査機。切り開いている間は、その天体の内部。地質図を出している間は、その天体の地質。磁力線や磁場の地図を出している間は、その天体の磁場。印を出している間は、その天体の探査
+  // 解説を出す場所。宇宙では見渡せる距離にある天体、地表では、見渡せる所まで近づいた見どころ。星座を出している間は、星空。探査機の印に照準を合わせている間は、その探査機。切り開いている間は、その天体の内部。地質図を出している間は、その天体の地質。日当たりの地図を出している間は、その天体の季節。磁力線や磁場の地図を出している間は、その天体の磁場。印を出している間は、その天体の探査
   private placeNearby(surface: Surface | null): string | null {
     if (this.tools.views.figures && this.heavens.group.visible) return '星空';
     if (!surface) {
@@ -1600,6 +1632,7 @@ class App {
       if (globe.facing) return insideTitle(this.near);
       if (this.free.pos.distanceTo(pos) >= CARD_RANGE * view) return null;
       if (globe.keyed) return rockTitle(this.near, globe.keyed.by);
+      if (globe.layer === 'sun' && daylight()) return seasonTitle(this.near);
       if ((this.tools.views.field || globe.layer === 'field') && hasField(this.near)) return fieldTitle(this.near);
       return this.tools.views.craft && this.sited.length > 0 ? craftTitle(this.near) : name;
     }

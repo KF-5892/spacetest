@@ -7,7 +7,7 @@ import type { Unit } from '../sky/strata';
 
 // 緯度と経度で読める景色。宇宙から見た惑星(mapped.ts)と、実際の地形に降りた地表(site/site.ts)が、同じ道具(ui/maptools.ts)で使える
 
-export type Layer = 'look' | 'strong' | 'radar' | 'infra' | 'height' | 'slope' | 'deep' | 'rock' | 'era' | 'field'; // rock は地質図、era は、地質図を時代で塗った物
+export type Layer = 'look' | 'strong' | 'radar' | 'infra' | 'height' | 'slope' | 'deep' | 'rock' | 'era' | 'field' | 'sun'; // rock は地質図、era は、地質図を時代で塗った物、sun は日当たり
 
 // 景色に重ねるものと、その切り替え
 export interface Views {
@@ -15,6 +15,7 @@ export interface Views {
   grid: boolean;
   plain: boolean;
   spin: boolean;
+  year: boolean;    // 1年を早送りする。日当たりの地図で使う
   figures: boolean; // 星座
   circles: boolean; // 天球の線
   inside: boolean;  // 切り開いて、内部を見せる
@@ -37,6 +38,7 @@ export interface Readout extends Spot {
   inside?: Depth; // 切り口に当たったときの、内部の様子。緯度と経度は、中心から見た向き
   field?: Reading & { unit: 'nT' | 'µT' }; // 磁場の地図か磁力線を出しているときの、そこの磁場と、書くときの単位
   rock?: { unit: Unit | null; color: string | null }; // 地質図を出しているときの、そこの単元と、塗ってある色。地図のない所では null
+  sun?: { mean: number; color: string; lines: readonly string[] }; // 日当たりの地図を出しているときの、1日の平均の日光(W/m2)と、塗ってある色と、昼の長さなど
   craft?: Mission; // 探査機の印に当たったときの、その記録
   note?: string; // 値についての断り書き
 }
@@ -66,10 +68,19 @@ export interface Keyed {
   note: string;
 }
 
+// 日当たりの地図で、日付を季節の変わり目へ移すボタン
+export interface Jump {
+  name: string;
+  more: string;      // その日付。暦の範囲の外なら、年だけ
+  at: number | null; // 移る日時。暦の範囲の外なら null
+  now: boolean;      // いまが、その日か
+}
+
 // 切り口に見えている層や、磁場の軸の名前と、それを置ける所。見えている所を、先のものから選ぶ
 export interface Part {
   title: string;
   color: string;
+  aside?: boolean; // 指す所を隠さないように、必ず drop だけずらす
   spots: readonly ((out: THREE.Vector3) => void)[]; // 景色の中での位置を out に入れる
   drop?: number; // ほかの名前と重なるときに、上下へずらしてよい幅(px)
 }
@@ -83,6 +94,9 @@ export interface Charted {
   readonly legend: Legend | null;
   readonly keyed?: Keyed | null;
   choose?(item: number | null): void; // 名前と色の凡例の、1つを選ぶ。null なら、全部に戻す
+  readonly jumps?: readonly Jump[] | null;
+  readonly about?: string | null; // 保存する画像に添える、地図の説明
+  later?(from: number, part: number): number | null; // from から、1年の part 倍だけあとの日時。日当たりの地図を出していなければ null
   readonly credit: string; // 写真や標高の出典
   grid?: boolean; // 経緯線を引くか。宇宙から見た惑星では、別に受け取る
   readonly lit?: boolean; // 夜の側も照らして見せる地図か

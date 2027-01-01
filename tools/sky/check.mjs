@@ -13,7 +13,7 @@ const A = createRequire(import.meta.url)(process.argv[2] ?? 'astronomy-engine');
 const folder = mkdtempSync(join(tmpdir(), 'sky-'));
 const entry = join(folder, 'entry.ts');
 writeFileSync(entry, ['stars', 'magnitude', 'horizon', 'orbits', 'almanac', 'bodies'].map((name) => `export * from '${root}src/sky/${name}';`).join('\n'));
-const out = await build({ root, logLevel: 'silent', build: { write: false, minify: false, lib: { entry, formats: ['es'] } } });
+const out = await build({ root, configFile: false, logLevel: 'silent', build: { write: false, minify: false, lib: { entry, formats: ['es'] } } });
 writeFileSync(join(folder, 'sky.mjs'), out[0].output[0].code);
 const { Sky, magnitudeOf, skyOver, sunFrom, standing, equatorial, planetAt, moonAt, poleAt, starName, ALL, BODIES } = await import(pathToFileURL(join(folder, 'sky.mjs')));
 

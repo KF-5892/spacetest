@@ -15,7 +15,7 @@ const root = new URL('../../', import.meta.url).pathname;
 const entry = join(mkdtempSync(join(tmpdir(), 'missions-')), 'entry.ts');
 writeFileSync(entry, `export * from '${root}src/sky/missions.ts'; export { RECORDED, SITED, VISITS, loadCrafts } from '${root}src/sky/crafts.ts'; export { craftCard, craftTitle } from '${root}src/craftcards.ts'; export { CARDS } from '${root}src/cards.ts';
 export { SITE_PLACES } from '${root}src/world/site/places.ts'; export { GIANT_PLACES } from '${root}src/world/giant/places.ts'; export { BODIES } from '${root}src/sky/bodies.ts'; export { apart, placesOf } from '${root}src/sky/names.ts'; export { HIGH, fetchHeights } from '${root}src/world/mapped.ts';`);
-const out = await build({ root, logLevel: 'silent', build: { write: false, minify: false, lib: { entry, formats: ['es'] }, rollupOptions: { output: { codeSplitting: false } } } });
+const out = await build({ root, configFile: false, logLevel: 'silent', build: { write: false, minify: false, lib: { entry, formats: ['es'] }, rollupOptions: { output: { codeSplitting: false } } } });
 const file = entry.replace('.ts', '.mjs');
 writeFileSync(file, out[0].output[0].code);
 globalThis.fetch = async (url) => new Response(readFileSync(join(root, 'public', String(url).replace(/^\.?\//, ''))));

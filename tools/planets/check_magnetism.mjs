@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 const root = new URL('../../', import.meta.url).pathname;
 const entry = join(mkdtempSync(join(tmpdir(), 'magnetism-')), 'entry.ts');
 writeFileSync(entry, `export * from '${root}src/sky/magnetism.ts'; export * from '${root}src/sky/harmonics.ts'; export { BODIES } from '${root}src/sky/bodies.ts'; export { figureOf } from '${root}src/sky/geodesy.ts';`);
-const out = await build({ root, logLevel: 'silent', build: { write: false, minify: false, lib: { entry, formats: ['es'] } } });
+const out = await build({ root, configFile: false, logLevel: 'silent', build: { write: false, minify: false, lib: { entry, formats: ['es'] } } });
 const file = entry.replace('.ts', '.mjs');
 writeFileSync(file, out[0].output[0].code);
 globalThis.fetch = async (url) => new Response(readFileSync(join(root, 'public', String(url).replace(/^\.?\//, '')))); // 係数のファイルは public/ から読む

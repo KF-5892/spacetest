@@ -10,8 +10,10 @@ import { insideCard } from '../insidecards';
 import { rockCard } from '../rockcards';
 import { BODIES } from '../sky/bodies';
 import type { BodyKind } from '../sky/bodies';
+import { seasonCard } from '../sky/daylight';
 import { STUFF, WITHIN, interiorOf } from '../sky/interiors';
 import { isMagnet } from '../sky/magnetism';
+import type { Opening } from './chart';
 import { linked, make } from './figure';
 import { gasBar, gasName } from './gauges';
 import { ProfileChart } from './profile';
@@ -42,16 +44,16 @@ export class InfoCard {
   // 開くか閉じるかは、次の場所へ行っても引き継ぐ。スマホでは景色が隠れるので、ボタンを押すまで開かない
   private wanted = window.matchMedia('(min-width: 641px) and (min-height: 481px)').matches;
   private airing = false; // 大気の解説を開いているか。開いている間は、場所の解説に代えて出す
-  private readonly more = document.getElementById('card-more') as HTMLButtonElement; // 太陽系の地図の、内部・磁場・探査・地質の図へ進むボタン
+  private readonly more = document.getElementById('card-more') as HTMLButtonElement; // 太陽系の地図の、内部・磁場・探査・地質・季節の図へ進むボタン
   private readonly land = document.getElementById('card-land') as HTMLButtonElement; // 探査機が降りた所の、地形へ降りるボタン
   private about: BodyKind | undefined;
 
-  // onMore は、ボタンで先へ進むときに呼ぶ。graph が内部・磁場・探査・地質なら、太陽系の地図の、その図を、null なら、切り開いた姿を見せる。onLand は、その地表へ降りるとき
-  constructor(onMore: (kind: BodyKind, graph: 'inside' | 'field' | 'craft' | 'rock' | null) => void, onLand: (id: string) => void) {
+  // onMore は、ボタンで先へ進むときに呼ぶ。graph が null でなければ、太陽系の地図の、その図を、null なら、切り開いた姿を見せる。onLand は、その地表へ降りるとき
+  constructor(onMore: (kind: BodyKind, graph: Opening) => void, onLand: (id: string) => void) {
     this.more.addEventListener('click', () => {
       this.more.blur();
-      const { layers, field, craft, rock } = this.shown!;
-      onMore(this.about!, layers ? 'inside' : field ? 'field' : craft ? 'craft' : rock ? 'rock' : null);
+      const { layers, field, craft, rock, season } = this.shown!;
+      onMore(this.about!, layers ? 'inside' : field ? 'field' : craft ? 'craft' : rock ? 'rock' : season ? 'season' : null);
     });
     this.land.addEventListener('click', () => { this.land.blur(); onLand(this.shown!.ground!); });
     this.button.addEventListener('click', () => { this.button.blur(); this.toggle(); });
@@ -99,7 +101,7 @@ export class InfoCard {
   }
 
   private get card(): Card | undefined {
-    return this.place === null ? undefined : CARDS[this.place] ?? insideCard(this.place) ?? fieldCard(this.place) ?? craftCard(this.place) ?? rockCard(this.place);
+    return this.place === null ? undefined : CARDS[this.place] ?? insideCard(this.place) ?? fieldCard(this.place) ?? craftCard(this.place) ?? rockCard(this.place) ?? seasonCard(this.place);
   }
 
   private refresh(): void {
@@ -128,8 +130,8 @@ export class InfoCard {
       }));
       return row;
     }));
-    this.about = card.layers ?? card.field ?? card.craft ?? card.rock ?? WITHIN.find((kind) => BODIES[kind].name === name);
-    this.more.textContent = card.layers ? 'グラフを見る・ほかの天体と比べる' : card.field ? `${isMagnet(card.field) ? '地図を見る・' : ''}ほかの天体と比べる` : card.craft ? '年表と、ほかの探査機を見る' : card.rock ? '土地の一覧を見る・ほかの天体と比べる' : '切り開いて、内部を見る';
+    this.about = card.layers ?? card.field ?? card.craft ?? card.rock ?? card.season ?? WITHIN.find((kind) => BODIES[kind].name === name);
+    this.more.textContent = card.layers ? 'グラフを見る・ほかの天体と比べる' : card.field ? `${isMagnet(card.field) ? '地図を見る・' : ''}ほかの天体と比べる` : card.craft ? '年表と、ほかの探査機を見る' : card.rock ? '土地の一覧を見る・ほかの天体と比べる' : card.season ? '1年の図を見る・ほかの天体と比べる' : '切り開いて、内部を見る';
     this.land.classList.toggle('hidden', !card.ground);
     this.more.classList.toggle('hidden', !this.about);
     this.chart.draw(card.chart);

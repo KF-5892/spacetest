@@ -26,6 +26,7 @@ interface Label {
   title: string;
   look: Look;
   drop: number; // 指す所から下へずらす幅(px)
+  aside?: boolean; // 必ず drop だけずらすか
   color?: string; // 内部の層の色。暗い地の上に、印として添える
   find(out: THREE.Vector3): void; // 景色の中での位置
 }
@@ -85,9 +86,9 @@ export class PlaceLabels {
       const [size] = LOOKS[label.look];
       const half = 0.5 * label.title.length * size * (label.look === 'place' ? 0.67 : 1) + (label.color ? CHIP + 8 : 8);
       if (z > 1 || x < half || x > view.x - half) return false;
-      const { look, drop } = label;
+      const { look, drop, aside } = label;
       const free = (shift: number) => !taken.some(([a, b, w]) => Math.abs(a - x) < w + half && Math.abs(b - y - shift) < ROW);
-      const shift = (look === 'figure' || look === 'lit' ? [0, ROW, -ROW] : look === 'shell' ? [0, 8, -8, ...(drop ? [drop, -drop] : [])] : [drop, -drop]).find(free);
+      const shift = (look === 'figure' || look === 'lit' ? [0, ROW, -ROW] : look === 'shell' && !aside ? [0, 8, -8, ...(drop ? [drop, -drop] : [])] : [drop, -drop]).find(free);
       if (shift === undefined) return false;
       const row = y + shift;
       if (row < 40 || row > view.y - 90) return false;
@@ -101,7 +102,7 @@ export class PlaceLabels {
     const big = view.x * view.y > 600000;
     const eye = camera.position;
     const zoom = view.y / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-    for (const { title, color, spots, drop = 0 } of cut?.parts?.(eye) ?? []) spots.some((find) => put({ title, look: 'shell', color, drop, find }, () => false));
+    for (const { title, color, spots, aside, drop = 0 } of cut?.parts?.(eye) ?? []) spots.some((find) => put({ title, look: 'shell', color, drop, aside, find }, () => false));
     const marked = crafts && new Set([...document.querySelectorAll('.marker')].filter((node) => node.checkVisibility?.(SEEN) ?? true).map((node) => node.querySelector('.marker-label')!.textContent));
     for (const { one, spot } of crafts?.sites ?? []) { // 探査機の名前は、地名より先に置く。地名の分も、少し残す。同じ名前の目印があれば、省く
       if (out.length >= (big ? 13 : 6)) break;

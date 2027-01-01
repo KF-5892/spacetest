@@ -331,9 +331,16 @@ export class FreeFlight {
     this.thrust = goal > now ? 0.6 : 0.15;
     // 目標方向の成分だけを置き換え、横ずれは減衰させる
     this.vel.addScaledVector(dir, -now).multiplyScalar(Math.exp(-3 * dt)).addScaledVector(dir, next);
-    // 宇宙では、照準の先の座標がずれないよう、見ている物までの距離の1/250に近づくまで続ける
-    const near = surface ? Math.max(2, surface.wide && ap.look ? 0.002 * ap.look.distanceTo(ap.pos) : 0) : Math.min(0.4, 0.004 * (ap.look ?? ap.pos).distanceTo(ap.look ? ap.pos : this.pos));
-    if (left < near && off < (surface ? 0.02 : 0.004)) this.approach = null;
+    // 宇宙から見下ろすときは、照準の先が選んだ場所に合うよう、見ている物までの距離の1/1000に近づくまで続け、最後にぴったり合わせる
+    const fine = !surface && ap.look !== null;
+    const near = surface ? Math.max(2, surface.wide && ap.look ? 0.002 * ap.look.distanceTo(ap.pos) : 0) : Math.min(0.4, ap.look ? 0.001 * ap.look.distanceTo(ap.pos) : 0.004 * ap.pos.distanceTo(this.pos));
+    if (left >= near || off >= (surface ? 0.02 : fine ? 0.001 : 0.004)) return;
+    if (ap.look && fine) {
+      this.pos.copy(ap.pos);
+      this.vel.set(0, 0, 0);
+      this.aimAt(ap.look);
+    }
+    this.approach = null;
   }
 
   // 行く手を天体がふさいでいたら、その縁の外を回る向きに変える
