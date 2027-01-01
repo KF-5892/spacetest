@@ -245,7 +245,7 @@
               <div id="moons-planets" class="choice" role="group" aria-label="どの惑星の衛星か"></div>
               <svg id="moons-map" role="group"></svg>
               <div id="moons-looks" class="choice" role="group" aria-label="どこから見るか">
-                <button data-look="sky">地球から見る</button><button data-look="close">内側を拡大</button><button data-look="north">北から見る</button>
+                <button data-look="sky">地球から見る</button><button data-look="close">内側<span>を拡大</span></button><button data-look="disc">円盤<span>を拡大</span></button><button data-look="north">北から見る</button>
               </div>
             </div>
             <div class="chart-side">
@@ -266,7 +266,7 @@
               <button id="moons-csv" class="plain for-moons">位置の移り変わりを保存 (CSV)</button>
             </div>
           </div>
-          <p class="chart-foot for-moons">地球の中心から見た向きで、上が天の北、左が東です(望遠鏡では、逆さまや裏返しに見えることがあります)。経過 = 惑星の前を通る、影の経過 = 衛星の影が惑星の上を通る、掩蔽(えんぺい) = 惑星の裏に隠れる、食 = 惑星の影に入る。位置は、NASA/JPL の衛星暦に合わせた式から計算し(1950〜2050年)、現象は衛星の中心で判定しています。時刻の誤差は、イオで約20秒、カリストで約2分、土星のイアペトゥスで約10分までです(惑星の端をかすめるときは、もっと大きくなります)。衛星の丸は、実際より大きく描いています。「北から見る」は、中心に近い所ほど広げて描いています。</p>
+          <p class="chart-foot for-moons">地球の中心から見て、上が天の北、左が東です(望遠鏡では、逆さまや裏返しになることも)。経過 = 惑星の前を通る、影の経過 = 影が惑星の上を通る、掩蔽(えんぺい) = 惑星の裏に隠れる、食 = 惑星の影に入る。位置は、NASA/JPL の衛星暦に合わせた式から計算し(1950〜2050年)、現象は衛星の中心で判定しています。時刻の誤差は、イオで約20秒、カリストで約2分、イアペトゥスで約10分までです(惑星の端をかすめるときは、もっと大きい)。衛星の丸は、実際より大きく描いています(「円盤」では、小さすぎる物だけ)。「北から見る」は、中心に近い所ほど広げています。</p>
           <p class="chart-foot for-planets">北から見下ろした図で、右が春分点の方向です。位置は、NASA/JPL の天体暦 DE421 に合わせた軌道から計算しています(1950〜2050年)。惑星の丸は、実際より大きく描いています。</p>
         </div>
         <div class="chart-compare">

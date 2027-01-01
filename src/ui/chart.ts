@@ -68,7 +68,7 @@ export class Chart {
     press('chart-facts-csv', () => saveCsv('cosmoliner-facts.csv', factsCsv()));
     press('chart-moon-facts-csv', () => saveCsv('cosmoliner-moons.csv', moonFactsCsv()));
     press('moons-csv', () => saveCsv(`cosmoliner-${this.moons.planet}-moons-${this.stamp}.csv`, tracksCsv(this.moons.planet, this.clock.date)));
-    this.moons = new MoonChart(clock, (kind) => this.choose(kind), (date) => { this.clock.set(date); this.play(0); });
+    this.moons = new MoonChart(clock, (kind) => this.choose(kind), (date) => { this.clock.set(date); this.play(0); }, () => { this.listed = 0; this.drawn = NaN; });
     this.go.addEventListener('click', () => {
       // 衛星の図は、光が届くまでの時間だけ前の姿。訪ねたときに同じ姿を見られるよう、時刻をそろえる
       if (this.tab === 'moons') this.clock.set(this.moons.sighting.seen);

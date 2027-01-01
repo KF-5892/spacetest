@@ -13,14 +13,17 @@ import { Labels, draw, make } from './figure';
 // 衛星の位置の図(FR-78)。地球から望遠鏡で見た並びと、惑星の北から見下ろした並びを描き、その日の食・掩蔽・経過を一覧にする
 // ============================================================
 
-type Look = 'sky' | 'close' | 'north'; // 地球から / その内側を拡大 / 惑星の北から
+type Look = 'sky' | 'close' | 'disc' | 'north'; // 地球から / その内側を拡大 / 惑星の円盤を拡大 / 惑星の北から
 const COLORS: Record<Watched, string> = { mars: '#f08a5c', jupiter: '#e2c39a', saturn: '#efd98f', uranus: '#9fe3e0', neptune: '#7da2ff' };
+// 円盤を拡大したときの色。明るい衛星と黒い影の、どちらも見えるように暗くする
+const DIM: Record<Watched, string> = { mars: '#a0593a', jupiter: '#96805f', saturn: '#9c8b52', uranus: '#5f9492', neptune: '#4a66b3' };
 const RING = [74500, 136780] as const; // 土星の輪の、内と外の半径(km)
 const DAY = 86400000;
-const STEPS = 90; // 軌道を描く点の数
+const STEPS = 180; // 軌道を描く点の数
 const EDGE = 16;
 const DOT = 4; // 衛星の丸と、選んだ印の輪の半径(px)
 const RIM = 13;
+const LEAST = 2; // 円盤を拡大したときの、衛星の丸と影の最小の半径(px)。これより大きければ、実際の大きさで描く
 const ARC = 206264.806;
 
 export const arc = (seconds: number): string => `${seconds.toFixed(seconds < 99.95 ? 1 : 0)}″`;
@@ -34,7 +37,7 @@ export class MoonChart {
   private readonly planets: HTMLButtonElement[];
   private readonly looks = [...document.querySelectorAll<HTMLButtonElement>('#moons-looks button')];
   private readonly labels = new Labels<SatelliteKind>();
-  private readonly marks = new Map<SatelliteKind, { mark: SVGElement; shade: SVGElement }>();
+  private readonly marks = new Map<SatelliteKind, { mark: SVGElement; shade: SVGElement; round: number }>();
   private look: Look = 'sky';
   private half = 160;
   private range = 1;     // 図の端までの距離(km)
@@ -45,8 +48,8 @@ export class MoonChart {
   private front!: SVGElement;
   sighting = new Sighting('jupiter', 0);
 
-  // choose は、図や表の天体を選んだとき。jump は、現象の時刻を選んだとき
-  constructor(private readonly clock: Clock, private readonly choose: (kind: BodyKind) => void, private readonly jump: (date: number) => void) {
+  // choose は、図や表の天体を選んだとき。jump は、現象の時刻を選んだとき。redraw は、見方を変えて、描き直しがいるとき
+  constructor(private readonly clock: Clock, private readonly choose: (kind: BodyKind) => void, private readonly jump: (date: number) => void, redraw: () => void) {
     const into = document.getElementById('moons-planets')!;
     this.planets = WATCHED.map((planet) => {
       const button = make('button', BODIES[planet].name);
@@ -54,7 +57,7 @@ export class MoonChart {
       into.append(button);
       return button;
     });
-    for (const button of this.looks) button.addEventListener('click', () => { this.look = button.dataset.look as Look; this.build(this.half * 2); });
+    for (const button of this.looks) button.addEventListener('click', () => { this.look = button.dataset.look as Look; this.build(this.half * 2); redraw(); });
   }
 
   // kind のいる惑星に切り替える。衛星を持たない惑星なら、そのまま
@@ -76,27 +79,33 @@ export class MoonChart {
     }
     const shown = this.look === 'close' ? inner : moons;
     this.half = size / 2;
-    this.range = 1.05 * Math.max(...shown.map((kind) => orbitOf(kind) * (1 + SATELLITES[kind].shape[0])));
+    this.range = this.look === 'disc' ? (planet === 'saturn' ? 1.08 * RING[1] : 1.5 * BODIES[planet].equator)
+      : 1.05 * Math.max(...shown.map((kind) => orbitOf(kind) * (1 + SATELLITES[kind].shape[0])));
     map.setAttribute('viewBox', `${-this.half} ${-this.half} ${size} ${size}`);
     map.style.width = map.style.height = `${size}px`;
     map.setAttribute('aria-label', this.look === 'north' ? `北から見た、${BODIES[planet].name}の衛星の並び` : `地球から見た、${BODIES[planet].name}の衛星の並び`);
     map.replaceChildren();
     this.marks.clear();
     this.labels.clear();
+    draw('rect', { x: -this.half, y: -this.half, width: size, height: size }, draw('clipPath', { id: 'moons-edge' }, map));
     this.back = draw('g', {}, map);
     this.globe = draw('g', { class: 'planet', tabindex: 0, role: 'button', 'aria-label': BODIES[planet].name }, map);
     this.globe.addEventListener('click', () => this.choose(planet));
     this.globe.addEventListener('keydown', (e) => { if (e.key === 'Enter') this.choose(planet); });
     this.front = draw('g', {}, map);
-    for (const kind of shown) {
-      const shade = draw('circle', { r: 2.5, class: 'shade' }, map);
+    for (const kind of moons) { // 外側の衛星も、拡大した範囲に入ってくれば見せる
+      const real = (BODIES[kind].equator * (this.half - EDGE)) / this.range;
+      const round = Math.max(this.look === 'disc' ? LEAST : DOT, real);
+      const shade = draw('g', { class: 'shade' }, map);
+      draw('circle', { r: 9, class: 'touch' }, shade);
+      draw('circle', { r: Math.max(this.look === 'disc' ? LEAST : 2.5, real).toFixed(1), class: 'umbra-dot' }, shade);
       const mark = draw('g', { class: 'moon', tabindex: 0, role: 'button', 'aria-label': BODIES[kind].name }, map);
       draw('circle', { r: RIM, class: 'touch' }, mark);
-      draw('circle', { r: DOT, class: 'dot' }, mark);
-      if (orbitOf(kind) > 0.19 * this.range || this.look === 'north') this.labels.add(kind, BODIES[kind].name, DOT, mark);
+      draw('circle', { r: round.toFixed(1), class: 'dot' }, mark);
+      if (orbitOf(kind) > 0.19 * this.range || this.look === 'north') this.labels.add(kind, BODIES[kind].name, round, mark);
       mark.addEventListener('click', () => this.choose(kind));
       mark.addEventListener('keydown', (e) => { if (e.key === 'Enter') this.choose(kind); });
-      this.marks.set(kind, { mark, shade });
+      this.marks.set(kind, { mark, shade, round });
     }
     this.drawn = NaN;
   }
@@ -134,12 +143,15 @@ export class MoonChart {
       if (!it) continue;
       const [x, y] = this.locate(at);
       const hidden = events.includes('食') || (events.includes('掩蔽') && this.look !== 'north');
+      const inside = Math.max(Math.abs(x), Math.abs(y)) < this.half - DOT;
+      it.mark.style.visibility = inside ? '' : 'hidden';
       it.mark.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
       it.mark.setAttribute('class', `moon${hidden ? ' gone' : ''}${kind === chosen ? ' chosen' : ''}`);
-      this.labels.move(kind, x, y);
-      this.labels.widen(kind, kind === chosen ? RIM : DOT);
+      this.labels.move(kind, inside ? x : 1e6, y);
+      this.labels.widen(kind, kind === chosen ? RIM : it.round);
       const fallen = shade && this.look !== 'north' ? this.locate(shade) : null;
       it.shade.style.visibility = fallen ? '' : 'hidden';
+      it.shade.setAttribute('class', `shade${kind === chosen && this.look === 'disc' ? ' chosen' : ''}`);
       if (fallen) it.shade.setAttribute('transform', `translate(${fallen[0].toFixed(1)} ${fallen[1].toFixed(1)})`);
     }
     this.globe.setAttribute('class', `planet${chosen === planet ? ' chosen' : ''}`);
@@ -183,17 +195,20 @@ export class MoonChart {
     const { sighting, back, front, globe, look } = this;
     for (const group of [back, front, globe]) group.replaceChildren();
     for (const kind of this.marks.keys()) {
-      const paths = ['', ''];
-      let last: { spot: [number, number]; near: number } | null = null;
+      const paths = ['', '']; // 惑星の向こう側と、手前
+      let last: { spot: string; near: number; side: number } | null = null;
       for (let i = 0; i <= STEPS; i++) {
         const at = satelliteAt(kind, sighting.seen + (i / STEPS) * monthOf(kind) * DAY, new THREE.Vector3());
-        const next = { spot: this.locate(at), near: -at.dot(sighting.way) };
-        const at2 = (spot: [number, number]) => spot.map((n) => n.toFixed(1)).join(' ');
-        if (last) paths[look === 'north' || last.near + next.near > 0 ? 1 : 0] += `M${at2(last.spot)}L${at2(next.spot)}`;
-        last = next;
+        const [spot, near]: [string, number] = [this.locate(at).map((n) => n.toFixed(1)).join(' '), -at.dot(sighting.way)];
+        let side = -1;
+        if (last) {
+          side = look === 'north' || last.near + near > 0 ? 1 : 0;
+          paths[side] += `${side === last.side ? '' : `M${last.spot}`}L${spot}`;
+        }
+        last = { spot, near, side };
       }
-      draw('path', { d: paths[0], class: 'orbit far' }, back);
-      draw('path', { d: paths[1], class: 'orbit' }, look === 'north' ? back : front);
+      draw('path', { d: paths[0], class: 'orbit far', 'clip-path': 'url(#moons-edge)' }, back);
+      draw('path', { d: paths[1], class: 'orbit', 'clip-path': 'url(#moons-edge)' }, look === 'north' ? back : front);
     }
     if (look === 'north') this.fromNorth();
     else this.fromEarth();
@@ -201,14 +216,24 @@ export class MoonChart {
   }
 
   private fromEarth(): void {
-    const { planet, sighting, back, front, globe, half } = this;
+    const { planet, sighting, back, front, globe, half, look } = this;
     const { equator, polar } = BODIES[planet];
     const scale = (half - EDGE) / this.range; // km からの倍率
     const open = -sighting.pole.dot(sighting.way); // 地球の側を向いた緯度の正弦
     const turn = THREE.MathUtils.radToDeg(Math.atan2(-sighting.pole.dot(sighting.east), sighting.pole.dot(sighting.north)));
     const rotate = `rotate(${turn.toFixed(2)})`;
     draw('circle', { r: Math.max(RIM, equator * scale + 4), class: 'touch' }, globe);
-    draw('ellipse', { rx: Math.max(equator * scale, 1.5), ry: Math.max(Math.sqrt(polar ** 2 * (1 - open * open) + equator ** 2 * open * open) * scale, 1.5), transform: rotate, fill: COLORS[planet] }, globe);
+    draw('ellipse', { rx: Math.max(equator * scale, 1.5), ry: Math.max(Math.sqrt(polar ** 2 * (1 - open * open) + equator ** 2 * open * open) * scale, 1.5), transform: rotate, fill: look === 'disc' ? DIM[planet] : COLORS[planet] }, globe);
+    // 欠けた所。太陽の光の境目と、惑星の縁とのあいだ
+    const [toSun, toEarth] = [sighting.stretch(sighting.sun).normalize(), sighting.stretch(sighting.way).normalize().negate()];
+    const tip = new THREE.Vector3().crossVectors(toSun, toEarth).normalize();
+    const sides = [toSun, toEarth].map((v) => new THREE.Vector3().crossVectors(tip, v));
+    const night = Array.from({ length: 60 }, (_, i) => {
+      const angle = (i / 30) * Math.PI;
+      const at = tip.clone().multiplyScalar(equator * Math.cos(angle)).addScaledVector(sides[i < 30 ? 0 : 1], equator * Math.abs(Math.sin(angle)));
+      return this.locate(sighting.stretch(at, polar / equator)).map((n) => n.toFixed(1)).join(' ');
+    });
+    draw('path', { d: `M${night.join('L')}Z`, class: 'night' }, globe);
     if (planet === 'saturn') {
       const [r1, r2] = RING.map((r) => r * scale);
       const thin = Math.max(Math.abs(open), 0.004);
@@ -274,7 +299,7 @@ export class MoonChart {
     const size = arc(((2 * BODIES[planet].equator) / sighting.far) * ARC);
     if (homeOf(chosen) !== planet || chosen === planet) return `地球から${distanceText(sighting.far)}。見かけの直径は ${size} です。光が届くのに${light}かかるので、その分だけ前の姿を描いています。`;
     const { east, north, near, events } = sighting.moon(chosen as SatelliteKind);
-    const words: Record<string, string> = { 経過: `${home}の前を通っています`, 影の経過: `影が${home}に落ちています`, 掩蔽: `${home}の裏に隠れています`, 食: `${home}の影に入って、光を失っています` };
+    const words: Record<string, string> = { 経過: `${home}の前を通っています`, 影の経過: `影が${home}に落ちています${this.look === 'disc' ? '(点線の輪)' : ''}`, 掩蔽: `${home}の裏に隠れています`, 食: `${home}の影に入って、光を失っています` };
     const apart = Math.hypot(east, north);
     return `地球から見て、${home}の中心から ${arc(apart)} 離れています(${home}の直径は ${size})。${home}より${near > 0 ? '手前' : '向こう'}にいて、${events.length ? events.map((event) => words[event]).join('。') : '見えています'}。訪ねると、時刻はこの姿のとき(${light}前)になります。`;
   }

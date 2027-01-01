@@ -1172,7 +1172,8 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 #moons-map .dot { fill: #e6ecf6; stroke: #040914; }
 #moons-map .gone .dot { fill: #040914; stroke: #8ea4c8; } /* 影の中や惑星の裏で、見えない */
 #moons-map .gone text { fill: #8ea4c8; }
-#moons-map .shade { fill: #05070d; stroke: rgba(255, 255, 255, 0.35); stroke-width: 0.5; }
+#moons-map .umbra-dot { fill: #05070d; stroke: rgba(255, 255, 255, 0.35); stroke-width: 0.5; }
+#moons-map .shade .touch { stroke-dasharray: 3 2; }
 #moons-map :is(.ring, .shade, .mark, .night) { pointer-events: none; }
 #moons-map .mark { font-size: 11px; fill: #9fb4d8; }
 #moons-map .scale { fill: none; stroke: #9fb4d8; }
@@ -1243,9 +1244,11 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 }
 @media (max-width: 760px) {
   #chart .panel { padding: 12px 12px 14px; }
-  .chart-head { gap: 8px; }
-  .chart-head h2 { font-size: 15px; letter-spacing: 0.02em; }
-  .chart-head .choice button { padding: 5px min(12px, 2.6vw); }
+  .chart-head { gap: min(8px, 1.8vw); }
+  .chart-head h2 { font-size: min(15px, 4.1vw); letter-spacing: 0.02em; }
+  .chart-head .choice button { padding: 5px min(12px, 2.3vw); }
+  :is(.chart-view, .chart-time) .choice button { padding: 5px min(13px, 2.1vw); }
+  #moons-looks span { display: none; }
   .chart-time { gap: 6px; }
   .chart-time input, .chart-time > button { padding: 0 8px; }
 }
