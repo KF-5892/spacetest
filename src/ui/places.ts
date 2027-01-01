@@ -9,6 +9,7 @@ import type { SkyName } from './skyguide';
 
 const REFRESH = 0.25; // 選び直す間隔(秒)
 const LEAST = 26;     // これより小さく見える地形の名前は出さない(px)
+const ROW = 24;       // 名前どうしの、上下の間隔(px)。星の名前は星の下か上に、星座の名前は、決まった所かその上下に置く
 // 名前が重ならないようにする表示
 const PANELS = '#toolbar button, #sound summary, .fi-target, #landings, #map, #map-tools, #readout, #ruler, #ruler-layer g, .fi-actions button, .fi-keys, .fi-touch, #stick, #thrusters button, #card, #console, .marker';
 const SEEN: CheckVisibilityOptions = { opacityProperty: true, visibilityProperty: true };
@@ -23,7 +24,7 @@ const LOOKS: Record<Look, readonly [size: number, weight: number, color: string]
 interface Label {
   title: string;
   look: Look;
-  drop: number; // 指す物から下へずらす幅(px)
+  drop: number; // 指す所から下へずらす幅(px)
   find(out: THREE.Vector3): void; // 景色の中での位置
 }
 
@@ -75,17 +76,22 @@ export class PlaceLabels {
     const taken: [x: number, y: number, half: number][] = [[view.x / 2, view.y / 2, 14]]; // 照準
     const panels = [...document.querySelectorAll(PANELS)].filter((node) => node.checkVisibility?.(SEEN) ?? true).map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0);
     const out: Label[] = [];
-    // 名前を置けるなら、置く。手間のかかる、物の陰かどうかは、最後に調べる
+    // 名前を置ける所があれば、置く。手間のかかる、物の陰かどうかは、最後に調べる
     const put = (label: Label, hidden: () => boolean): void => {
       label.find(this.at);
       const [x, y, z] = this.project(camera, view);
       const [size] = LOOKS[label.look];
       const half = 0.5 * label.title.length * size * (label.look === 'place' ? 0.67 : 1) + 8;
-      const row = y + label.drop;
-      if (z > 1 || x < half || x > view.x - half || row < 40 || row > view.y - 90) return;
-      if (taken.some(([a, b, w]) => Math.abs(a - x) < w + half && Math.abs(b - row) < 24)) return;
+      if (z > 1 || x < half || x > view.x - half) return;
+      const { look, drop } = label;
+      const free = (shift: number) => !taken.some(([a, b, w]) => Math.abs(a - x) < w + half && Math.abs(b - y - shift) < ROW);
+      const shift = (look === 'figure' || look === 'lit' ? [0, ROW, -ROW] : [drop, -drop]).find(free);
+      if (shift === undefined) return;
+      const row = y + shift;
+      if (row < 40 || row > view.y - 90) return;
       if (panels.some((box) => x + half > box.left && x - half < box.right && row + 10 > box.top && row - 10 < box.bottom)) return;
       if (hidden()) return;
+      label.drop = shift;
       taken.push([x, row, half]);
       out.push(label);
     };

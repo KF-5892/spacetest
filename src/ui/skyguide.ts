@@ -5,7 +5,7 @@ import type { BodyKind } from '../sky/bodies';
 import { CALLED, GROUPS } from '../sky/called';
 import { equatorial } from '../sky/orbits';
 import { designation, equatorialText, farText, magnitudeText, starName } from '../sky/stars';
-import type { Constellation } from '../sky/stars';
+import type { Constellation, Star } from '../sky/stars';
 import { RING } from '../world/heavens';
 import type { Heavens, Wanderer } from '../world/heavens';
 import { number } from './words';
@@ -168,15 +168,16 @@ export class SkyGuide {
       }
     }
     if (figures && sky) {
+      const from = (least: number) => sky.stars.findIndex(({ magnitude }) => magnitude >= least); // 明るい順に並んでいる
+      const name = ({ home, kana, mark, fickle, magnitude, way }: Star) => {
+        if (fickle) return;
+        if (kana && (home === lit || magnitude < BRIGHT)) put(kana, 'star', way, 0);
+        else if (home === lit && mark && !/^\d/.test(mark)) put(mark[0], 'letter', way, 0);
+      };
       if (lit) for (const spot of lit.spots) put(lit.name, 'lit', spot);
+      sky.stars.slice(0, from(BRIGHT)).forEach(name);
       for (const one of sky.constellations) if (one !== lit) for (const spot of one.spots) put(one.name, 'figure', spot);
-      for (const star of sky.stars) {
-        const here = star.home === lit;
-        if (star.magnitude > LETTER) break; // 明るい順に並んでいる
-        if (star.fickle) continue;
-        if (star.kana && (here || star.magnitude < BRIGHT)) put(star.kana, 'star', star.way, 0);
-        else if (here && star.mark && !/^\d/.test(star.mark)) put(star.mark[0], 'letter', star.way, 0);
-      }
+      sky.stars.slice(from(BRIGHT), from(LETTER)).forEach(name);
     }
     return out;
   }
