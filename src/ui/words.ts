@@ -1,3 +1,4 @@
+import type { Named } from '../sky/names';
 import type { Spot } from '../world/charted';
 
 // 数・長さ・場所の書き方
@@ -33,3 +34,12 @@ export function span(km: number, fine: boolean): string {
 
 export const spotText = ({ lat, lon }: Spot, digits: number): string =>
   `${lat < 0 ? '南緯' : '北緯'} ${Math.abs(lat).toFixed(digits)}° ${lon < 0 ? '西経' : '東経'} ${Math.abs(lon).toFixed(digits)}°`;
+
+// 地名と、その大きさ
+export function titleOf({ place, around, near }: Named): string {
+  const { size } = place;
+  const long = size >= 1 ? `${number(size)} km` : size >= 0.01 ? `${Math.round(1000 * size)} m` : '';
+  if (around) return `${around.title} (${place.title}${near ? ' 付近' : long && ` ${long}`})`;
+  const name = `${place.title}${place.type && !place.title.includes(place.type) && !(place.famous && place.type.startsWith('(')) ? ` ${place.type}` : ''}`;
+  return near ? `${name}${long ? `(${long})` : ' '}付近` : `${name}${long && ` ${long}`}`;
+}

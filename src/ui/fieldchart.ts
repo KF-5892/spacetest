@@ -11,7 +11,7 @@ import type { Spot } from '../world/charted';
 import { chartField, epochOf } from '../world/magnetics';
 import type { FieldChart as Charted } from '../world/magnetics';
 import { HIGH, fetchHeights, rampData } from '../world/mapped';
-import { Labels, draw, make } from './figure';
+import { Labels, draw, linked, make } from './figure';
 import { saveCsv } from './save';
 import { dipText, number, spotText, strength, turnText } from './words';
 
@@ -263,10 +263,7 @@ export class FieldChart {
     this.go.textContent = kind === here ? (magnet ? `いまいる${name}の磁力線を見る` : `${name}にいます`) : magnet ? `${name}へ行って、磁力線を見る` : `${name}へ行く`;
     const { text, from, sources } = aboutField(kind);
     document.getElementById('field-note')!.textContent = text;
-    document.getElementById('field-sources')!.replaceChildren(`もとにしたのは、${from}。出典: `, ...sources.flatMap(([source, url], i) => {
-      const link = Object.assign(make('a', source), { href: url, target: '_blank', rel: 'noopener' });
-      return i ? ['、', link] : [link];
-    }));
+    document.getElementById('field-sources')!.replaceChildren(`もとにしたのは、${from}。出典: `, ...linked(sources));
     const panel = this.head.closest<HTMLElement>('.chart-field')!;
     panel.classList.toggle('blank', !magnet);
     panel.classList.toggle('dated', kind === 'earth');

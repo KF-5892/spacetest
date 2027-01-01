@@ -4,6 +4,7 @@ import type { Fact } from '../sky/almanac';
 import { AU_KM, BODIES, MOONS, PLANETS, SYSTEMS, homeOf, isSatellite } from '../sky/bodies';
 import type { BodyKind, PlanetKind, SatelliteKind } from '../sky/bodies';
 import { loadCrafts } from '../sky/crafts';
+import { loadRocks } from '../sky/rocks';
 import type { Mission } from '../sky/missions';
 import { FIRST_DATE, LAST_DATE, monthOf, orbitOf, orbitPath, planetAt } from '../sky/orbits';
 import { tracksCsv } from '../sky/phenomena';
@@ -14,11 +15,12 @@ import type { CraftChart } from './craftchart';
 import { Labels, draw, make } from './figure';
 import { InsideChart } from './insidechart';
 import { MoonChart } from './moonchart';
+import type { Ground, RockChart } from './rockchart';
 import { saveCsv } from './save';
 
 // ============================================================
 // 太陽系の地図(FR-71)。その日の惑星の並びを北から見下ろし、行き先を選ぶ。
-// 衛星の位置(FR-78、moonchart.ts)、内部のつくり(FR-79、insidechart.ts)、磁場(FR-80、fieldchart.ts)、探査の歴史(FR-81、craftchart.ts)、惑星や衛星を比べる表(FR-73)も、ここで見る
+// 衛星の位置(FR-78、moonchart.ts)、内部のつくり(FR-79、insidechart.ts)、磁場(FR-80、fieldchart.ts)、探査の歴史(FR-81、craftchart.ts)、地質(FR-82、rockchart.ts)、惑星や衛星を比べる表(FR-73)も、ここで見る
 // ============================================================
 
 type Scale = 'even' | 'true' | 'inner';
@@ -35,10 +37,11 @@ const NAKED = 6.5; // 暗い空で、肉眼で見える限りの明るさ(等級
 const DOTS: Record<PlanetKind, number> = { mercury: 4, venus: 5, earth: 5, mars: 4.5, jupiter: 8, saturn: 7.5, uranus: 6.5, neptune: 6.5 };
 const MOON_COLOR = '#cfd3da';
 
-export type Opening = 'inside' | 'field' | 'craft' | null; // 着いたら見せるもの。内部なら切り開き、磁場なら磁力線を描き、探査なら探査機の印を出す
+export type Opening = 'inside' | 'field' | 'craft' | 'rock' | null; // 着いたら見せるもの。内部なら切り開き、磁場なら磁力線を描き、探査なら探査機の印を、地質なら地質図を出す
 
 interface Callbacks {
   onVisit(kind: BodyKind, open: Opening, one?: Mission): void; // one は、降りた所を見下ろす探査機
+  onRocks(kind: BodyKind, ground: Ground): void; // 地質図を見せる
   onShow(open: boolean): void;
 }
 
@@ -60,10 +63,13 @@ export class Chart {
   private readonly inside: InsideChart;
   private readonly field: FieldChart;
   private craft: CraftChart | null = null; // 記録と一緒に、初めて使うときに読み込む
+  private rock: RockChart | null = null;
   private one: Mission | null = null;      // 開いたら選んでおく探査機
-  private tab = 'now'; // now: 惑星の位置、moons: 衛星の位置、inside: 内部、field: 磁場、craft: 探査、facts: くらべる
+  private tab = 'now'; // now: 惑星の位置、moons: 衛星の位置、inside: 内部、field: 磁場、craft: 探査、rock: 地質、facts: 比較
   private scale: Scale = 'even';
   private chosen: BodyKind = 'jupiter';
+  private aim: BodyKind = 'jupiter'; // 開いたときに選んでおく行き先
+  private picked = false;            // 開いてから、天体を選んだか
   private here: BodyKind | null = null;
   private drawn = NaN; // 図に描いてある日時
   private listed = 0;  // 表を書き直すまでの時間
@@ -79,9 +85,9 @@ export class Chart {
     press('chart-facts-csv', () => saveCsv('cosmoliner-facts.csv', factsCsv()));
     press('chart-moon-facts-csv', () => saveCsv('cosmoliner-moons.csv', moonFactsCsv()));
     press('moons-csv', () => saveCsv(`cosmoliner-${this.moons.planet}-moons-${this.stamp}.csv`, tracksCsv(this.moons.planet, this.clock.date)));
-    this.moons = new MoonChart(clock, (kind) => this.choose(kind), (date) => { this.clock.set(date); this.play(0); }, () => { this.listed = 0; this.drawn = NaN; });
-    this.inside = new InsideChart((kind) => this.choose(kind), (kind) => this.leave(kind, 'inside'));
-    this.field = new FieldChart(clock, (kind) => this.choose(kind), (kind, field) => this.leave(kind, field ? 'field' : null));
+    this.moons = new MoonChart(clock, this.pick, (date) => { this.clock.set(date); this.play(0); }, () => { this.listed = 0; this.drawn = NaN; });
+    this.inside = new InsideChart(this.pick, (kind) => this.leave(kind, 'inside'));
+    this.field = new FieldChart(clock, this.pick, (kind, field) => this.leave(kind, field ? 'field' : null));
     this.go.addEventListener('click', () => {
       // 衛星の図は、光が届くまでの時間だけ前の姿。訪ねたときに同じ姿を見られるよう、時刻をそろえる
       if (this.tab === 'moons') this.clock.set(this.moons.sighting.seen);
@@ -107,18 +113,28 @@ export class Chart {
     this.cb.onVisit(kind, open, one);
   }
 
-  // 探査の歴史の図と記録を読み込む
-  private async loadCraft(): Promise<void> {
-    const reading = document.getElementById('craft-reading')!;
-    if (!this.craft) reading.textContent = '読み込んでいます…';
+  // 探査か地質の、図と記録を読み込む
+  private async load(tab: 'craft' | 'rock'): Promise<void> {
+    const reading = document.getElementById(`${tab}-reading`)!;
+    reading.textContent = '読み込んでいます…';
     try {
-      const [{ CraftChart }] = await Promise.all([import('./craftchart'), loadCrafts()]);
-      this.craft ??= new CraftChart((kind) => this.choose(kind), (kind, sited, one) => this.leave(kind, sited ? 'craft' : null, one));
+      if (tab === 'craft') {
+        const [{ CraftChart }] = await Promise.all([import('./craftchart'), loadCrafts()]);
+        this.craft ??= new CraftChart(this.pick, (kind, sited, one) => this.leave(kind, sited ? 'craft' : null, one));
+      } else {
+        const [{ RockChart }] = await Promise.all([import('./rockchart'), loadRocks()]);
+        this.rock ??= new RockChart(this.pick, (kind, ground) => {
+          if (!ground) return this.leave(kind, null);
+          this.show(false);
+          this.cb.onRocks(kind, ground);
+        });
+      }
       reading.parentElement!.classList.add('ready');
-      if (this.open && this.tab === 'craft') this.choose(this.chosen);
+      if (this.open && this.tab === tab) this.choose(this.chosen);
     } catch (error) {
-      console.warn('探査機の記録を読み込めませんでした', error);
-      reading.textContent = '探査機の記録を読み込めませんでした。通信を確かめて、もう一度「探査」を選ぶか、ページを開き直してください';
+      const [what, name] = tab === 'craft' ? ['探査機の記録', '探査'] : ['地質の記録', '地質'];
+      console.warn(`${what}を読み込めませんでした`, error);
+      reading.textContent = `${what}を読み込めませんでした。通信を確かめて、もう一度「${name}」を選ぶか、ページを開き直してください`;
     }
   }
 
@@ -141,6 +157,8 @@ export class Chart {
       this.play(0);
       loadSky().then((sky) => { this.sky = sky; this.drawn = NaN; this.listed = 0; }, (error) => console.warn('星のデータを読み込めませんでした', error));
       if (this.chosen === here) this.chosen = here === 'jupiter' ? 'saturn' : 'jupiter';
+      this.aim = this.chosen;
+      this.picked = false;
       this.returnTo = document.activeElement as HTMLElement | null;
       this.build();
       this.choose(this.chosen);
@@ -152,10 +170,11 @@ export class Chart {
     this.cb.onShow(open);
   }
 
-  // kind の内部か、磁場か、探査の図を開く。one は、選んでおく探査機
-  showOn(tab: 'inside' | 'field' | 'craft', kind: BodyKind, here: BodyKind | null, one: Mission | null = null): void {
+  // kind の内部か、磁場か、探査か、地質の図を開く。one は、選んでおく探査機
+  showOn(tab: 'inside' | 'field' | 'craft' | 'rock', kind: BodyKind, here: BodyKind | null, one: Mission | null = null): void {
     this.show(true, here);
     this.chosen = kind;
+    this.picked = true;
     this.one = one;
     this.turnTo(tab);
   }
@@ -192,10 +211,18 @@ export class Chart {
     this.tab = this.panel.dataset.tab = tab;
     for (const button of this.tabs) button.setAttribute('aria-pressed', String(button.dataset.tab === tab));
     if (!this.open) return;
-    if (tab === 'craft' && !this.craft) this.loadCraft();
+    // 調べる図では、いまいる天体から見せる。行き先を選ぶ図では、ほかの天体を選んでおく
+    if (!this.picked && this.here) this.chosen = ['now', 'moons', 'facts'].includes(tab) ? this.aim : this.here;
+    if ((tab === 'craft' || tab === 'rock') && !this[tab]) this.load(tab);
     if (this.rates.some((button) => button.getAttribute('aria-pressed') === 'true' && !button.offsetWidth)) this.play(0); // この図にはない速さだった
     this.build();
   }
+
+  // 人が天体を選んだとき
+  private readonly pick = (kind: BodyKind): void => {
+    this.picked = true;
+    this.choose(kind);
+  };
 
   private choose(kind: BodyKind): void {
     const planet = homeOf(kind);
@@ -208,7 +235,7 @@ export class Chart {
     this.kin.replaceChildren(...SYSTEMS[planet].map((moon) => {
       const button = make('button', BODIES[moon].name);
       button.setAttribute('aria-pressed', String(moon === kind));
-      button.addEventListener('click', () => this.choose(moon));
+      button.addEventListener('click', () => this.pick(moon));
       return button;
     }));
     this.moons.face(kind);
@@ -221,6 +248,7 @@ export class Chart {
       this.craft.show(kind, this.here, this.one);
       this.one = null;
     }
+    if (this.tab === 'rock') this.rock?.show(kind, this.here);
     this.listed = 0;
     this.drawn = NaN;
   }
@@ -270,8 +298,8 @@ export class Chart {
       draw('circle', { r: RIM, class: 'touch' }, mark);
       draw('circle', { r: small ? 2.5 : DOTS[kind], fill: COLORS[kind] }, mark);
       if (!small) this.labels.add(kind, BODIES[kind].name, DOTS[kind], mark);
-      mark.addEventListener('click', () => this.choose(kind));
-      mark.addEventListener('keydown', (e) => { if (e.key === 'Enter') this.choose(kind); });
+      mark.addEventListener('click', () => this.pick(kind));
+      mark.addEventListener('keydown', (e) => { if (e.key === 'Enter') this.pick(kind); });
       this.marks.set(kind, mark);
     }
   }
@@ -297,7 +325,7 @@ export class Chart {
       button.style.setProperty('--dot', kind === 'moon' ? MOON_COLOR : COLORS[kind]);
       name.append(button);
       row.append(name, make('td', distanceText(sun * AU_KM)), make('td', earth === null ? '─' : distanceText(earth * AU_KM)), make('td', earth === null ? '─' : lightText(earth * LIGHT_AU)));
-      row.addEventListener('click', () => this.choose(kind));
+      row.addEventListener('click', () => this.pick(kind));
       return row;
     }));
     if (isSatellite(this.chosen)) {

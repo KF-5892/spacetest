@@ -119,6 +119,8 @@
           <button id="map-close" aria-label="地図の道具を閉じる">×</button>
           <div id="layers" class="choice" role="group" aria-label="地図の種類"></div>
           <div id="legend" class="legend hidden" aria-label="色の意味"></div>
+          <!-- 地質図の色の意味。押すと、そこだけを塗る(FR-82) -->
+          <div id="rock-keys" class="hidden" role="group" aria-label="色の意味"></div>
           <p id="grain"></p>
           <div id="views" class="choice" role="group" aria-label="地図に重ねるもの">
             <button data-view="names">地名<span class="for-keys"> K</span></button>
@@ -227,10 +229,11 @@
           <div id="chart-tabs" class="choice" role="group" aria-label="表示の切り替え">
             <button data-tab="now">惑星</button>
             <button data-tab="moons">衛星</button>
+            <button data-tab="rock">地質</button>
             <button data-tab="inside">内部</button>
             <button data-tab="field">磁場</button>
             <button data-tab="craft">探査</button>
-            <button data-tab="facts">くらべる</button>
+            <button data-tab="facts">比較</button>
           </div>
           <button id="chart-close" aria-label="太陽系の地図を閉じる">×</button>
         </div>
@@ -388,6 +391,64 @@
           <button id="craft-all-csv" class="plain">全部の天体の一覧を保存 (CSV)</button>
           <p class="chart-foot">2027年1月1日までの記録です。日時は世界時(UTC)で、日本では翌日のこともあります。天体に届いた探査機と、そばを通った探査機(月では、10万 kmより近く)を載せています。打ち上げに失敗した物、着く前に連絡が途絶えた物(ベネラ3号のほか)、使い終わったロケット、中継だけの衛星は、入れていません。一緒に行った周回機・着陸機・探査車は、1機と数えます。着陸の「成功」は、地面から値か写真を送った物で、一部だけの成功も含みます。月のアポロのうち、飛行士を乗せて月を回った8号と10号は、周回に数えます。場所は、写真で見つかった物はその位置、ほかは発表された位置です。</p>
         </div>
+        <!-- 地質(FR-82)。中身は src/ui/rockchart.ts -->
+        <div class="chart-rock">
+          <div id="rock-all" class="chart-all" role="group" aria-label="地質を見る天体"></div>
+          <p id="rock-reading" class="chart-text"></p>
+          <div class="chart-body">
+            <div class="chart-view">
+              <div id="rock-bys" class="choice" role="group" aria-label="地質図の塗り分け方">
+                <button data-by="rock">成り立ちで塗る</button><button data-by="era">時代で塗る</button>
+              </div>
+              <div id="rock-map"><canvas></canvas><svg role="img" tabindex="0"></svg></div>
+              <p id="rock-spot" class="chart-reading" aria-live="polite"></p>
+            </div>
+            <div class="chart-side">
+              <button id="rock-go" class="go"></button>
+              <h3 id="rock-head"></h3>
+              <div id="rock-shares" role="group" aria-label="土地の広さ。選ぶと、地図で、その土地だけを塗ります"></div>
+              <dl id="rock-facts"></dl>
+              <p id="rock-story" class="chart-text"></p>
+            </div>
+          </div>
+          <div id="rock-kin"></div>
+          <p id="rock-sources" class="chart-sources"></p>
+          <details class="of-sheet">
+            <summary id="rock-count"></summary>
+            <table>
+              <thead><tr><th>土地</th><th>成り立ち</th><th>時代</th><th>広さ</th></tr></thead>
+              <tbody id="rock-list"></tbody>
+            </table>
+          </details>
+          <button id="rock-csv" class="plain of-sheet">この天体の土地の一覧を保存 (CSV)</button>
+          <button id="rock-all-csv" class="plain">地質図のある6天体の土地の一覧を保存 (CSV)</button>
+          <h3>時代の区切りと、地面の年齢(目盛りは、何年前か)</h3>
+          <div id="rock-scales" class="choice" role="group" aria-label="年表の目盛り">
+            <button data-scale="even">同じ間隔</button><button data-scale="log">新しい時代を広げる</button>
+          </div>
+          <div>
+            <svg id="rock-time" role="img" tabindex="0" aria-label="天体ごとの、時代の区切りと、地面の年齢の見積もり。上下の矢印のキーで天体を、左右で時代や土地を選べます"></svg>
+            <div id="rock-time-keys"></div>
+            <p id="rock-told" class="chart-reading" aria-live="polite"></p>
+          </div>
+          <details>
+            <summary>時代の区切りの表</summary>
+            <table>
+              <thead><tr><th>天体</th><th>時代</th><th>始まり</th><th>決め方</th></tr></thead>
+              <tbody id="rock-periods"></tbody>
+            </table>
+          </details>
+          <details>
+            <summary>地面の年齢の見積もりの表</summary>
+            <table>
+              <thead><tr><th>天体</th><th>土地</th><th>年齢</th><th>求め方</th><th>出典</th></tr></thead>
+              <tbody id="rock-ages"></tbody>
+            </table>
+          </details>
+          <button id="rock-periods-csv" class="plain">時代の区切りを保存 (CSV)</button>
+          <button id="rock-ages-csv" class="plain">年齢の見積もりを保存 (CSV)</button>
+          <p class="chart-foot">時代は、土地の重なり方(あとからできた物が、前からある物をおおう)と、クレーターの多さ(古い土地ほど多い)から決めた、順番です。何億年前かは、クレーターの数から見積もります。小天体がどれだけ降ってきたかの考え方で、値が大きく変わるので、研究ごとの値を、混ぜずに並べています。採った場所の分かっている岩を、実験室で測れたのは、地球と月だけで、月の値は、ほかの天体の目盛りのもとになっています。土地の広さは、地質図を4096×2048の升目に直して数えた、天体の全表面に占める割合です。土地や時代の日本語の名前は、このアプリでの呼び方です。</p>
+        </div>
         <div class="chart-compare">
           <div class="scroll"><svg id="chart-sizes" role="img" aria-label="惑星と月の大きさくらべ"></svg></div>
           <div class="scroll"><table id="chart-facts"></table></div>
@@ -424,6 +485,9 @@
           <dd>地球: <a href="https://doi.org/10.5281/zenodo.14012303" target="_blank" rel="noopener">国際標準地球磁場 IGRF-14</a>。火星: <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8793354/" target="_blank" rel="noopener">Langlais ほか(2019)</a>。ほかの天体は、論文の表の値から計算しています。木星 = <a href="https://doi.org/10.1029/2021JE007055" target="_blank" rel="noopener">JRM33</a>、土星 = <a href="https://arxiv.org/abs/1911.06952" target="_blank" rel="noopener">カッシーニの測定(2020年)</a>、天王星 = <a href="https://doi.org/10.1029/2009JA014394" target="_blank" rel="noopener">AH5</a>、海王星 = <a href="https://doi.org/10.1029/91JA01165" target="_blank" rel="noopener">O8</a>。それぞれの出典は、太陽系の地図の「磁場」にあります</dd>
           <dt>探査の歴史</dt>
           <dd>2000年までの記録: <a href="https://science.nasa.gov/wp-content/uploads/2023/09/DSC_monograph24.pdf" target="_blank" rel="noopener">NASA の深宇宙探査の年代記</a>。それより後の記録: NASA と ESA の、探査機ごとのページ。月の着陸地点: 月を回る探査機 LRO の写真のページ(<a href="https://www.lroc.im-ldi.com/images/938" target="_blank" rel="noopener">LROC</a>)。火星の着陸地点: <a href="https://www.uahirise.org/" target="_blank" rel="noopener">HiRISE</a> の写真のページと、論文。記録ごとの出典は、太陽系の地図の「探査」にあります</dd>
+          <dt>地質</dt>
+          <dd>次の地質図のデータを加工して作成。月 = <a href="https://www.hou.usra.edu/meetings/lpsc2020/pdf/2760.pdf" target="_blank" rel="noopener">Fortezzo・Spudis・Harrel(2020)</a>、火星 = <a href="https://pubs.usgs.gov/sim/3292/" target="_blank" rel="noopener">Tanaka ほか(2014)</a>、イオ = <a href="https://pubs.usgs.gov/sim/3168/" target="_blank" rel="noopener">Williams ほか(2011)</a>、エウロパ = <a href="https://pubs.usgs.gov/sim/3513/" target="_blank" rel="noopener">Leonard・Patthoff・Senske(2024)</a>、ガニメデ = <a href="https://pubs.usgs.gov/sim/3237/" target="_blank" rel="noopener">Collins ほか(2013)</a>。水星 = USGS の9枚の図(1980〜1990年)。<a href="./planets/LICENSE.txt" target="_blank" rel="noopener">図ごとの出典の全文</a></dd>
+          <dd>土地の種類と時代の日本語の名前は、このアプリでの呼び方です。土地の年齢と歴史は、論文と、NASA・USGS のページをもとに書きました。それぞれの出典は、太陽系の地図の「地質」にあります</dd>
           <dt>星空</dt>
           <dd>星: <a href="https://heasarc.gsfc.nasa.gov/W3Browse/star-catalog/bsc5p.html" target="_blank" rel="noopener">輝星カタログ 第5版</a>(Hoffleit・Warren 1991、NASA HEASARC)。距離 = van Altena ほか(1995)の視差と、論文の値。名前 = <a href="https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt" target="_blank" rel="noopener">国際天文学連合 IAU の一覧</a>(CC BY)。惑星の明るさ = <a href="https://arxiv.org/abs/1808.01973" target="_blank" rel="noopener">Mallama・Hilton(2018)</a>の式</dd>
           <dd>星座: 線と、名前の位置 = <a href="https://github.com/ofrohn/d3-celestial" target="_blank" rel="noopener">d3-celestial</a>(© 2015 Olaf Frohn、BSD 3-Clause)、境界 = Delporte(1930)と Roman(1987)、日本語の名前 = 国立天文台。This app makes use of data from the <a href="https://doi.org/10.26093/cds/vizier" target="_blank" rel="noopener">VizieR</a> catalogue access tool, CDS, Strasbourg, France</dd>

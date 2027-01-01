@@ -9,7 +9,7 @@ import type { Deed, Luck, Mark, Mission, Target } from '../sky/missions';
 import type { Spot } from '../world/charted';
 import { mapUrl } from '../world/mapped';
 import { ORBIT, PASS, drawMark, markIcon, markKeys, wayIcon } from './craftkeys';
-import { draw, make } from './figure';
+import { draw, linked, make, wideOf } from './figure';
 import { rule } from './picture';
 import { saveCsv } from './save';
 import { number } from './words';
@@ -41,13 +41,7 @@ const FILTERS: Record<Kind, (one: Mission) => boolean> = {
   all: () => true, down: ({ deed, spot }) => deed === 'land' || deed === 'hit' || deed === 'air' || !!spot, orbit: ({ deed }) => deed === 'orbit', pass: ({ deed }) => deed === 'pass', now: ({ to }) => to === 'now',
 };
 
-// 文字のおよその幅(px)。かなや漢字は、大きさと同じ
-const wideOf = (words: string, size: number): number => [...words].reduce((sum, c) => sum + (c.charCodeAt(0) > 0x2000 ? size : 0.58 * size), 0);
 const iconOf = (one: Mission): SVGElement => (one.deed === 'pass' || one.deed === 'orbit' ? wayIcon(one.deed, one.luck === 'lost') : markIcon(markOf(one), !!one.spot && vague(one)));
-const linked = (src: readonly (readonly [name: string, url: string])[]): (string | HTMLElement)[] => src.flatMap(([name, url], i) => {
-  const link = Object.assign(make('a', name), { href: url, target: '_blank', rel: 'noopener' });
-  return i ? ['、', link] : [link];
-});
 
 // 年表に描いた、1つの探査機。位置は図の中での px
 interface Bar {

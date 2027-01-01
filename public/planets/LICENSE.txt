@@ -113,6 +113,43 @@ mars-field.bin
   https://pmc.ncbi.nlm.nih.gov/articles/PMC8793354/
 
 --------------------------------------------------------------------------------
+*-geology.bin  (地質図 / geologic maps)
+
+  次の地質図の面のデータを、4096×2048升に直して作りました。升より細い隙間は、となりの土地で埋めています。
+  水星は、図ごとに違う名前の書き方をそろえました。
+  Made from the map-unit polygons of the following maps, resampled to 4096 x 2048 cells.  Gaps
+  narrower than a cell are filled; the unit names of the Mercury sheets are harmonised.
+
+  moon      Fortezzo, C. M., Spudis, P. D., and Harrel, S. L. (2020), Release of the Digital Unified Global
+            Geologic Map of the Moon at 1:5,000,000-Scale, LPSC abstract 2760
+            https://www.hou.usra.edu/meetings/lpsc2020/pdf/2760.pdf
+  mars      Tanaka, K.L., Skinner, J.A., Jr., Dohm, J.M., Irwin, R.P., III, Kolb, E.J., Fortezzo, C.M., Platz, T.,
+            Michael, G.G., and Hare, T.M., 2014, Geologic map of Mars: U.S. Geological Survey Scientific
+            Investigations Map 3292, scale 1:20,000,000, pamphlet 43 p.  https://dx.doi.org/10.3133/sim3292
+  io        Williams, D.A., Keszthelyi, L.P., Crown, D.A., Yff, J.A., Jaeger, W.L., Schenk, P.M., Geissler, P.E.,
+            and Becker, T.L., 2011, Geologic map of Io: U.S. Geological Survey Scientific Investigations
+            Map 3168, scale 1:15,000,000, 25 p.  https://pubs.usgs.gov/sim/3168/
+  europa    Leonard, E., Patthoff, D. A., and Senske, D., 2024, Global geologic map of Europa: U.S. Geological
+            Survey Scientific Investigations Map 3513, scale 1:15,000,000, pamphlet 18 p.
+            https://doi.org/10.3133/sim3513
+  ganymede  Collins, G.C., Patterson, G.W., Head, J.W., Pappalardo, R.T., Prockter, L.M., Lucchitta, B.K.,
+            and Kay, J.P., 2013, Global geologic map of Ganymede: U.S. Geological Survey Scientific
+            Investigations Map 3237, pamphlet 4 p., 1 sheet, scale 1:15,000,000
+            https://dx.doi.org/10.3133/sim3237
+  mercury   1:5,000,000 の地質図9枚(Atlas of Mercury)。1999年に電子化され、2016年に USGS が、MESSENGER の
+            地図へ位置を合わせた物 / nine quadrangle maps, digitised in 1999 and aligned to the MESSENGER
+            basemap by the USGS in 2016
+              I-1199  Tolstoj        Schaber, G. G., and McCauley, J. F., 1980
+              I-1233  Kuiper         De Hon, R. A., et al., 1981
+              I-1408  Shakespeare    Guest, J. E., and Greeley, R., 1983
+              I-1409  Victoria       McGill, G. E., and King, E. A., 1983
+              I-1658  Discovery      Trask, N. J., and Dzurisin, D., 1984
+              I-1659  Michelangelo   Spudis, P. D., and Prosser, J. G., 1984
+              I-1660  Borealis       Grolier, M. J., and Boyce, J. M., 1984
+              I-2015  Bach           Strom, R. G., Malin, M. C., and Leake, M. A., 1990
+              I-2048  Beethoven      King, J. S., and Scott, D. H., 1990
+
+--------------------------------------------------------------------------------
 *-names.json
 
   Gazetteer of Planetary Nomenclature: International Astronomical Union (IAU) Working Group for

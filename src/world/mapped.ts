@@ -6,12 +6,14 @@ import { Figure } from '../sky/geodesy';
 import { FIELD_COLORS, isMagnet, magnetOf, magnetismOf, noteOf, unitOf } from '../sky/magnetism';
 import type { MagnetKind } from '../sky/magnetism';
 import type { Mission } from '../sky/missions';
-import type { Charted, Layer, Legend, Part, Readout, Sample, Spot, Views } from './charted';
+import { isRocky } from '../sky/rocks';
+import type { Charted, Keyed, Layer, Legend, Part, Readout, Sample, Spot, Views } from './charted';
 import { CraftMarks } from './craftmarks';
 import { Cutaway, SPREAD } from './cutaway';
 import { FieldLines } from './fieldlines';
 import { chartField, epochOf } from './magnetics';
 import { bandAt, createRings } from './rings';
+import { ROCK_GLSL, RockMap, isBy } from './rockmap';
 
 // ============================================================
 // 探査機と望遠鏡の観測から作った地図を貼った惑星と衛星。地図の作り方は tools/planets/
@@ -22,7 +24,7 @@ import { bandAt, createRings } from './rings';
 // ============================================================
 
 const LAYER_NAMES: Record<Layer, string> = {
-  look: '見た目の色', strong: '色を強調', radar: 'レーダー', infra: '地表(赤外線)', height: '標高', slope: '傾斜', deep: 'メタンの波長', field: '磁場',
+  look: '見た目の色', strong: '色を強調', radar: 'レーダー', infra: '地表(赤外線)', height: '標高', slope: '傾斜', deep: 'メタンの波長', rock: '地質', era: '地質年代', field: '磁場',
 };
 
 interface Spec {
@@ -111,7 +113,7 @@ export const MAPS: Record<BodyKind, Spec> = {
 
 export const HIGH = { wide: 1080, tall: 540 }; // height.bin の升目の数
 const SHADES = 7; // 影を落とす天体の数の上限。いちばん多い土星の衛星の数
-const SHINY: readonly Layer[] = ['height', 'radar', 'infra', 'field']; // 太陽の光で見た姿ではないので、いつも全面を照らす地図
+const SHINY: readonly Layer[] = ['height', 'radar', 'infra', 'rock', 'era', 'field']; // 太陽の光で見た姿ではないので、いつも全面を照らす地図
 
 // 磁場の凡例。地面に垂直な成分を、上向きを正として示す
 const fieldLegends = new Map<MagnetKind, Legend>();
@@ -304,6 +306,10 @@ float zero(float value) { // value が0になる所に引く線
   return 1.0 - smoothstep(0.5, 1.5, abs(value) / max(fwidth(value), 1e-6));
 }
 
+#ifdef ROCKS
+${ROCK_GLSL}
+#endif
+
 void main() {
   vec3 n = normalize(vNormalB);
   vec3 d = mix(normalize(vAt), n, uGraphic);
@@ -318,7 +324,7 @@ void main() {
   vec3 north = cross(n, east);
   vec2 tilt = vec2(0.0);
   if (uSteep > 0.0) tilt = vec2(slope(uEast, map), slope(uNorth, map)) * uShown;
-  else if (uLayer > 0.5) { // 傾きの画像がない天体では、標高の升目の差から求める
+  else if (uLayer > 0.5 && uLayer < 2.5) { // 傾きの画像がない天体では、標高の升目の差から求める
     vec2 cell = vec2(1.0 / 1080.0, 1.0 / 540.0);
     tilt.x = (texture2D(uHeight, map + vec2(cell.x, 0.0)).RISE - texture2D(uHeight, map - vec2(cell.x, 0.0)).RISE) / (uSpan * max(cos(lat * 3.14159265), 0.05));
     tilt.y = (texture2D(uHeight, map - vec2(0.0, cell.y)).RISE - texture2D(uHeight, map + vec2(0.0, cell.y)).RISE) / uSpan;
@@ -340,6 +346,16 @@ void main() {
   float edge = mix(0.6, 1.0, pow(facing, 0.4));
 
   vec3 color;
+#ifdef ROCKS
+  if (uLayer > 2.5) { // 地質図。塗らない所は、暗い写真のまま残す
+    float mark;
+    vec4 ink = rocks(map, mark);
+    float tone = mix(0.9, dot(texture2D(uMap, map).rgb, vec3(0.6)), uShown); // 写真の明るさ。平均が0.9ほど
+    float around = mix(0.9, dot(texture2D(uMap, map, 5.0).rgb, vec3(0.6)), uShown); // まわりを平均した明るさ。起伏だけを色に重ねるため
+    color = ink.rgb * 0.93 * mix(1.0, clamp(tone / max(around, 0.05), 0.5, 1.3), uTrace) + (1.0 - ink.a) * vec3(0.3, 0.32, 0.36) * tone;
+    color *= clamp(1.0 + 0.5 * uHill * hill, 0.55, 1.3) * edge * (1.0 - 0.6 * mark);
+  } else
+#endif
   if (uLayer > 1.5) {
     float up = texture2D(uField, map).r;
     color = texture2D(uPoles, vec2(0.5 + 0.5 * up, 0.5)).rgb;
@@ -393,6 +409,8 @@ export class MappedGlobe implements Charted {
   private charting = false; // 地図を計算しているところか
   private fielded: 'map' | 'lines' | null = null; // 磁場の地図か、磁力線を出しているか
   private marks: CraftMarks | null = null; // 初めて探査機の印を出すときに作る
+  private rock: RockMap | null = null; // 初めて地質図を出すときに読み込む
+  private only: number | null = null;  // 読み込むまで覚えておく、凡例で選んだ物
   date = 0; // 地球の磁場と、出す印を決める日時
   private readonly turn = new THREE.Matrix4();
   private readonly up = new THREE.Vector3();
@@ -407,12 +425,12 @@ export class MappedGlobe implements Charted {
     const { legend = HEIGHT_LEGEND, sphere, hill = 5, bright, dusty, graphic } = this.spec;
     this.rings = kind === 'saturn' || kind === 'uranus' || kind === 'neptune' ? createRings(kind, bright) : null;
     this.magnet = isMagnet(kind) ? kind : null;
-    this.layers = this.magnet ? [...this.spec.layers, 'field'] : this.spec.layers;
+    this.layers = [...this.spec.layers, ...(isRocky(kind) ? ['rock', 'era'] as const : []), ...(this.magnet ? ['field'] as const : [])];
     const blank = textureOf(null, THREE.RGBAFormat);
     const shape = new THREE.Vector3(1, this.figure.flat, this.figure.wide);
     this.cutaway = new Cutaway(kind, shape);
     this.material = new THREE.ShaderMaterial({
-      defines: { RISE: sphere ? 'g' : 'r', ...(kind === 'saturn' ? { RINGS: '' } : {}) },
+      defines: { RISE: sphere ? 'g' : 'r', ...(kind === 'saturn' ? { RINGS: '' } : {}), ...(isRocky(kind) ? { ROCKS: '' } : {}) },
       uniforms: {
         uMap: { value: blank }, uEast: { value: blank }, uNorth: { value: blank }, uHeight: { value: blank }, uRamp: { value: rampOf(legend.colors) },
         ...this.cutaway.uniforms, uShape: { value: shape }, uRange: { value: new THREE.Vector2(legend.low, legend.high) },
@@ -421,6 +439,7 @@ export class MappedGlobe implements Charted {
         uShown: { value: 0 }, uLayer: { value: 0 }, uSteep: { value: 0 }, uBright: { value: bright },
         uDusty: { value: dusty }, uGraphic: { value: graphic ? 1 : 0 }, uPlain: { value: 0 }, uGrid: { value: 0 },
         uField: { value: blank }, uPoles: { value: rampOf(FIELD_COLORS) }, uCoast: { value: kind === 'earth' ? 1 : 0 }, uTrace: { value: 0 }, uLevel: { value: this.magnet && !magnetOf(this.magnet).crust ? 0.7 : 0 },
+        ...(isRocky(kind) ? { uRock: { value: blank }, uInks: { value: blank }, uTint: { value: blank } } : {}),
         ...(this.rings?.veil ? { uVeil: { value: this.rings.veil }, uReach: { value: this.rings.reach } } : {}),
       },
       vertexShader: VERT,
@@ -445,8 +464,18 @@ export class MappedGlobe implements Charted {
     return this.layer === 'height' ? this.spec.legend ?? HEIGHT_LEGEND : this.layer === 'field' ? fieldLegend(this.magnet!) : null;
   }
 
+  get keyed(): Keyed | null {
+    return this.rock && isBy(this.layer) ? this.rock.keyed : null;
+  }
+
+  choose(item: number | null): void {
+    if (this.rock) this.rock.choose(item);
+    else this.only = item;
+  }
+
   get credit(): string {
-    return this.spec.credit;
+    const { spec: { credit }, rock } = this;
+    return rock && isBy(this.layer) ? `地質図: USGS、${rock.sheet.by}「${rock.sheet.title}」${rock.sheet.url}。${credit}` : credit;
   }
 
   // 夜の側も照らして見せる地図か
@@ -491,18 +520,25 @@ export class MappedGlobe implements Charted {
   }
 
   get ready(): boolean {
-    return this.maps.has(this.layer) || this.layer === 'height' || this.layer === 'field';
+    return this.maps.has(this.layer) || this.layer === 'height' || this.layer === 'field' || isBy(this.layer);
+  }
+
+  // いまの地図の下に敷く、写真や画像。磁場の地図と地質図では、見た目の色の模様を薄く残す
+  private get base(): Layer {
+    return this.layer === 'field' || isBy(this.layer) ? 'look' : this.layer;
   }
 
   setLayer(layer: Layer): void {
+    if (layer !== this.layer) this.only = null;
     this.layer = layer;
+    if (isBy(layer)) this.rock?.show(layer);
     this.request(false);
   }
 
   // 地図を取り寄せる。near なら、大きな画像も
   request(near: boolean): void {
     if (this.closed) return;
-    const { kind, spec, layer } = this;
+    const { kind, spec, layer, base } = this;
     if (spec.layers.includes('height')) {
       this.once('height', () => fetchHeights(kind, this.spec.step ?? 20).then((metres) => {
         if (this.closed) return;
@@ -514,11 +550,17 @@ export class MappedGlobe implements Charted {
       }));
     }
     if (spec.steep) this.once('slope', () => this.loadSlopes('-slope-small'));
-    const sheet = layer === 'field' ? 'look' : layer; // 磁場の地図にも、見た目の色の模様を薄く残す
-    if (sheet !== 'height' && kind !== 'earth') this.once(sheet, () => this.loadMap(sheet, false));
+    if (isBy(layer) && isRocky(kind)) this.once('rock', () => RockMap.load(kind, this.small).then((rock) => {
+      if (this.closed) return rock.close();
+      this.rock = rock;
+      if (isBy(this.layer)) rock.show(this.layer);
+      rock.choose(this.only);
+      for (const [name, { value }] of Object.entries(rock.uniforms)) this.material.uniforms[name].value = value;
+    }));
+    if (base !== 'height' && kind !== 'earth') this.once(base, () => this.loadMap(base, false));
     if (!near || this.small) return;
     if (spec.steep) this.once('slope-large', () => this.loadSlopes('-slope'));
-    if (spec.large.includes(layer)) this.once(`${layer}-large`, () => this.loadMap(layer, true));
+    if (spec.large.includes(base) && layer !== 'field') this.once(`${base}-large`, () => this.loadMap(base, true));
   }
 
   // 磁場の地図を、裏で計算させる。地球では、日時が大きく動いたら作り直す
@@ -591,7 +633,7 @@ export class MappedGlobe implements Charted {
     const u = this.material.uniforms;
     const { magnet } = this;
     const charted = this.layer === 'field';
-    const map = this.maps.get(charted ? 'look' : this.layer);
+    const map = this.maps.get(this.base);
     const flat = this.plainly(this.layer);
     if (map) u.uMap.value = map.texture;
     if (this.slopes) [u.uEast.value, u.uNorth.value, u.uSteep.value] = [this.slopes[0], this.slopes[1], flat ? 0 : this.spec.steep];
@@ -603,8 +645,9 @@ export class MappedGlobe implements Charted {
     this.shown = Math.min(1, this.shown + (this.ready ? dt * 1.6 : 0));
     u.uShown.value = flat ? 0 : this.shown;
     if (charted) this.chartField();
-    u.uLayer.value = charted && this.epoch ? 2 : this.layer === 'height' && this.heights ? 1 : 0;
-    u.uTrace.value = charted && map && !this.plainly('look') && !this.slopes ? 0.35 * this.shown : 0; // 起伏の陰影がある天体では、模様は残さない
+    const rocky = this.rock !== null && isBy(this.layer);
+    u.uLayer.value = rocky ? 3 : charted && this.epoch ? 2 : this.layer === 'height' && this.heights ? 1 : 0;
+    u.uTrace.value = (charted || rocky) && map && !this.plainly('look') && !this.slopes ? (rocky ? 0.8 : 0.35) * this.shown : 0; // 起伏の陰影がある天体では、模様は残さない
     const ease = 1 - Math.exp(-6 * dt);
     u.uPlain.value += ((plain || this.lit ? 1 : 0) - u.uPlain.value) * ease;
     u.uGrid.value += ((grid ? 1 : 0) - u.uGrid.value) * ease;
@@ -637,10 +680,13 @@ export class MappedGlobe implements Charted {
     return lost ? -1 : (this.up.dot(eye) - this.up.dot(out)) / eye.distanceTo(out);
   }
 
-  // そこの標高と、磁場の地図か磁力線を出しているときの磁場
-  private reading(spot: Spot): Pick<Readout, 'lat' | 'lon' | 'height' | 'field'> {
+  // そこの標高と、磁場の地図か磁力線を出しているときの磁場と、地質図を出しているときの単元
+  private reading(spot: Spot): Pick<Readout, 'lat' | 'lon' | 'height' | 'field' | 'rock'> {
     const field = this.fielded && this.magnet ? magnetismOf(this.magnet, this.date) : null;
-    return { ...spot, height: this.heightAt(spot.lat, spot.lon), ...(field ? { field: { ...field.at(spot), unit: unitOf(field.kind) } } : {}) };
+    return {
+      ...spot, height: this.heightAt(spot.lat, spot.lon), ...(field ? { field: { ...field.at(spot), unit: unitOf(field.kind) } } : {}),
+      ...(this.rock && isBy(this.layer) ? { rock: this.rock.at(spot) } : {}),
+    };
   }
 
   aim(eye: THREE.Vector3, way: THREE.Vector3, reach = 0): Readout | null {
@@ -748,6 +794,7 @@ export class MappedGlobe implements Charted {
     this.material.dispose();
     this.fieldLines?.close();
     this.marks?.close();
+    this.rock?.close();
     this.cutaway.close();
     this.rings?.close();
     this.group.removeFromParent();

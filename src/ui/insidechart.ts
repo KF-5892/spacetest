@@ -3,7 +3,7 @@ import { BODIES } from '../sky/bodies';
 import type { BodyKind } from '../sky/bodies';
 import { STUFF, WITHIN, depthsCsv, interiorOf, shellsCsv } from '../sky/interiors';
 import type { Depth, Interior } from '../sky/interiors';
-import { draw, make } from './figure';
+import { draw, linked, make } from './figure';
 import { saveCsv } from './save';
 import { atmospheres, number, pressure, three, within } from './words';
 
@@ -127,10 +127,7 @@ export class InsideChart {
       return row;
     }).reverse());
     document.getElementById('inside-note')!.textContent = text;
-    document.getElementById('inside-sources')!.replaceChildren('出典: ', ...sources.flatMap(([source, url], i) => {
-      const link = Object.assign(make('a', source), { href: url, target: '_blank', rel: 'noopener' });
-      return i ? ['、', link] : [link];
-    }));
+    document.getElementById('inside-sources')!.replaceChildren('出典: ', ...linked(sources));
     this.chart();
   }
 

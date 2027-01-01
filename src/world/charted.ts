@@ -3,10 +3,11 @@ import type { BodyKind } from '../sky/bodies';
 import type { Depth } from '../sky/interiors';
 import type { Reading } from '../sky/magnetism';
 import type { Mission } from '../sky/missions';
+import type { Unit } from '../sky/strata';
 
 // 緯度と経度で読める景色。宇宙から見た惑星(mapped.ts)と、実際の地形に降りた地表(site/site.ts)が、同じ道具(ui/maptools.ts)で使える
 
-export type Layer = 'look' | 'strong' | 'radar' | 'infra' | 'height' | 'slope' | 'deep' | 'field';
+export type Layer = 'look' | 'strong' | 'radar' | 'infra' | 'height' | 'slope' | 'deep' | 'rock' | 'era' | 'field'; // rock は地質図、era は、地質図を時代で塗った物
 
 // 景色に重ねるものと、その切り替え
 export interface Views {
@@ -35,6 +36,7 @@ export interface Readout extends Spot {
   layer?: { name: string; bars: string }; // 地面がなく、雲の層に当たったときの、層の名前と気圧
   inside?: Depth; // 切り口に当たったときの、内部の様子。緯度と経度は、中心から見た向き
   field?: Reading & { unit: 'nT' | 'µT' }; // 磁場の地図か磁力線を出しているときの、そこの磁場と、書くときの単位
+  rock?: { unit: Unit | null; color: string | null }; // 地質図を出しているときの、そこの単元と、塗ってある色。地図のない所では null
   craft?: Mission; // 探査機の印に当たったときの、その記録
   note?: string; // 値についての断り書き
 }
@@ -56,6 +58,14 @@ export interface Legend {
   note?: string;
 }
 
+// 名前と色を並べる凡例(地質図)。1つを選ぶと、そこだけを塗る
+export interface Keyed {
+  by: 'rock' | 'era'; // 成り立ちの仲間か、時代か
+  items: readonly { name: string; color: string; more: string; area: readonly [only: number, also: number] }[]; // area は、全表面に占める割合(%)。also は、ほかの時代にもまたがる土地
+  chosen: number | null;
+  note: string;
+}
+
 // 切り口に見えている層や、磁場の軸の名前と、それを置ける所。見えている所を、先のものから選ぶ
 export interface Part {
   title: string;
@@ -71,6 +81,8 @@ export interface Charted {
   readonly layer: Layer;
   readonly views: readonly (keyof Views)[]; // 使える切り替え
   readonly legend: Legend | null;
+  readonly keyed?: Keyed | null;
+  choose?(item: number | null): void; // 名前と色の凡例の、1つを選ぶ。null なら、全部に戻す
   readonly credit: string; // 写真や標高の出典
   grid?: boolean; // 経緯線を引くか。宇宙から見た惑星では、別に受け取る
   readonly lit?: boolean; // 夜の側も照らして見せる地図か

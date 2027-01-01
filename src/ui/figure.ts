@@ -9,6 +9,14 @@ export function make<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', n
   return node;
 }
 
+// 出典へのリンクを、「、」でつなぐ
+export const linked = (sources: readonly (readonly [name: string, url: string])[]): (string | HTMLElement)[] => sources.flatMap(([name, url], i) => {
+  const link = Object.assign(make('a', name), { href: url, target: '_blank', rel: 'noopener' });
+  return i ? ['、', link] : [link];
+});
+// 文字のおよその幅(px)。かなや漢字は、大きさと同じ
+export const wideOf = (words: string, size: number): number => [...words].reduce((sum, c) => sum + (c.charCodeAt(0) > 0x2000 ? size : 0.58 * size), 0);
+
 export function draw(tag: string, set: Record<string, string | number>, into: Element): SVGElement {
   const node = document.createElementNS(SVG, tag);
   for (const [key, value] of Object.entries(set)) node.setAttribute(key, String(value));

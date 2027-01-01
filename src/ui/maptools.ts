@@ -1,13 +1,16 @@
 import { craftSpot } from '../craftcards';
+import type { BodyKind } from '../sky/bodies';
 import { crafts } from '../sky/crafts';
 import { INSIDES, STUFF } from '../sky/interiors';
 import type { Mission } from '../sky/missions';
 import type { Named, Place } from '../sky/names';
-import type { Charted, Layer, Legend, Readout, Views } from '../world/charted';
+import { rocks } from '../sky/rocks';
+import type { Unit } from '../sky/strata';
+import type { Charted, Keyed, Layer, Legend, Readout, Views } from '../world/charted';
 import { markKeys } from './craftkeys';
 import { rule } from './picture';
 import type { Find, Sight } from './skyguide';
-import { about, atmospheres, dipText, length, number, pressure, spotText, strength, three, turnText, within } from './words';
+import { about, atmospheres, dipText, length, number, pressure, spotText, strength, three, titleOf, turnText, within } from './words';
 
 // 惑星と地表の地図の欄(FR-72): 照準の先の読み取り、地図の種類と重ねるものの切り替え、地名の検索、色の凡例。
 // 照準が空に向いているときは、星を読む(FR-77)
@@ -37,14 +40,6 @@ interface Entry {
   run(): void;
 }
 
-export function titleOf({ place, around, near }: Named): string {
-  const { size } = place;
-  const long = size >= 1 ? `${number(size)} km` : size >= 0.01 ? `${Math.round(1000 * size)} m` : '';
-  if (around) return `${around.title} (${place.title}${near ? ' 付近' : long && ` ${long}`})`;
-  const name = `${place.title}${place.type && !place.title.includes(place.type) && !(place.famous && place.type.startsWith('(')) ? ` ${place.type}` : ''}`;
-  return near ? `${name}${long ? `(${long})` : ' '}付近` : `${name}${long && ` ${long}`}`;
-}
-
 // 全角と半角、大文字と小文字、平仮名と片仮名、ラテン文字の上下の記号、空白と中点の違いを除く
 function plain(text: string): string {
   return text.normalize('NFKD').toLowerCase().replace(/[\s・\u0300-\u036f]/g, '').replace(/[ァ-ヶ]/g, (letter) => String.fromCharCode(letter.charCodeAt(0) - 0x60));
@@ -52,6 +47,23 @@ function plain(text: string): string {
 
 function put(node: Element, text: string): void {
   if (node.textContent !== text) node.textContent = text;
+}
+// 行が変わってよい所で分けて書く
+function putParts(node: Element, parts: readonly string[]): void {
+  if (node.textContent === parts.join('') && node.childElementCount === parts.length) return;
+  node.replaceChildren(...parts.map((part) => {
+    const words = document.createElement('span');
+    words.textContent = part;
+    return words;
+  }));
+}
+
+// 読み取りに書く、地質図の単元。名前・時代・年代
+export function unitParts(kind: BodyKind, unit: Unit | null): string[] {
+  const { ageText, eraText, sheetOf } = rocks()!;
+  const sheet = sheetOf(kind)!;
+  const words = unit ? [`${unit.name} ${unit.code}`, eraText(sheet, unit)] : ['地質図のない所', '\u00a0'];
+  return sheet.models.length ? [...words, (unit && ageText(sheet, unit)) ?? '\u00a0'] : words; // 行の数は、そろえておく
 }
 
 export class MapTools {
@@ -78,6 +90,8 @@ export class MapTools {
   private entries: Entry[] = [];
   private layer: Layer | null = null;
   private key: Legend | null = null; // 書いてある凡例
+  private readonly kinds = document.getElementById('rock-keys')!; // 名前と色を並べる凡例
+  private keyedBy: Keyed | null = null; // 書いてある、名前と色の凡例
 
   constructor(private readonly cb: Callbacks) {
     for (const button of this.toggles) button.addEventListener('click', () => { button.blur(); this.flip(button.dataset.view as keyof Views); });
@@ -112,6 +126,7 @@ export class MapTools {
     put(this.button, chart ? '地図' : stars ? '星空' : '記録');
     if (off || (!chart && !stars && this.chart)) this.open(false);
     this.explain(chart?.legend ?? null);
+    this.sort(chart?.keyed ?? null);
     if (chart === this.chart && (chart?.layer ?? null) === this.layer && places === this.places && crafts === this.crafts && stars === this.stars) return;
     if (chart !== this.chart) {
       this.words.value = '';
@@ -173,6 +188,26 @@ export class MapTools {
     }
   }
 
+  // 名前と色を並べる凡例を書く。押すと、そこだけを塗る
+  private sort(keyed: Keyed | null): void {
+    if (keyed === this.keyedBy) return;
+    this.keyedBy = keyed;
+    this.kinds.classList.toggle('hidden', !keyed);
+    if (!keyed) return;
+    this.kinds.dataset.by = keyed.by;
+    const note = document.createElement('em');
+    note.textContent = keyed.note;
+    this.kinds.replaceChildren(...keyed.items.map(({ name, color, more }, i) => {
+      const [button, chip] = [document.createElement('button'), document.createElement('i')];
+      chip.style.background = color;
+      button.append(chip, name);
+      button.title = more;
+      button.setAttribute('aria-pressed', String(i === keyed.chosen));
+      button.addEventListener('click', () => { button.blur(); this.chart?.choose?.(i); });
+      return button;
+    }), note);
+  }
+
   private along(value: number): string {
     const { low, high } = this.key!;
     return `${(100 * Math.min(1, Math.max(0, (value - low) / (high - low)))).toFixed(1)}%`;
@@ -230,13 +265,14 @@ export class MapTools {
     this.readout.classList.toggle('off', !at);
     this.readout.classList.toggle('inside', !!at?.inside);
     this.readout.classList.toggle('field', !!at?.field);
+    this.readout.classList.toggle('rock', !!at?.rock && !at.craft);
     this.steady();
     if (!at) {
       this.now.style.display = 'none';
       put(this.grain, '');
       return put(this.line.at, this.chart ? AIM : AIM_SKY);
     }
-    const { height, slope, grain, layer, inside, field, craft } = at;
+    const { height, slope, grain, layer, inside, field, craft, rock } = at;
     const shell = inside && INSIDES[this.chart!.kind].shells[inside.shell];
     put(this.line.place, craft ? `${craft.name}${named ? `(${(named.around ?? named.place).title})` : ''}` : shell?.name ?? layer?.name ?? (named ? titleOf(named) : this.places.length ? NAMELESS : ''));
     this.line.place.classList.toggle('none', !named && !layer && !shell && !craft);
@@ -246,9 +282,13 @@ export class MapTools {
     const high = height === null ? '' : `標高 ${landed ? `${number(height)} m` : `${number(height / 1000, 1)} km`}`;
     const spot = craft ? craftSpot(craft) : spotText(at, digits);
     put(this.line.at, inside ? `深さ ${within(inside.depth, inside.depth + inside.r)} 中心から ${within(inside.r, inside.depth + inside.r)}` : landed || craft || !high ? spot : `${spot} ${high}`);
-    put(this.line.ground, inside ? `圧力 ${pressure(inside.pressure)}(${atmospheres(inside.pressure)})\n密度 ${three(inside.density)} g/cm³ 重力 ${three(inside.gravity)} m/s²` : craft ? `${crafts()!.markText(craft)}${high && `\n${high}`}` : layer?.bars
+    const unit = rock && unitParts(this.chart!.kind, rock.unit);
+    if (unit && !craft) {
+      putParts(this.line.ground, unit);
+      this.line.ground.style.borderColor = rock.color ?? 'rgba(169, 189, 221, 0.35)';
+    } else put(this.line.ground, inside ? `圧力 ${pressure(inside.pressure)}(${atmospheres(inside.pressure)})\n密度 ${three(inside.density)} g/cm³ 重力 ${three(inside.gravity)} m/s²` : craft ? `${crafts()!.markText(craft)}${unit ? `\n${unit[0]}` : high && `\n${high}`}` : layer?.bars
       ?? (field ? `磁場 ${strength(field.size, field.unit)}\n伏角 ${dipText(field.dip)} 偏角 ${turnText(field.turn)}` : landed ? `${high}${slope === undefined ? '' : ` 傾き ${number(slope)}°`}` : ''));
-    put(this.grain, shell ? `${shell.what}${shell.heat ? `。温度 ${shell.heat}` : ''}` : grain ? `細かさ: ${this.chart!.nameOf('look')} ${about(grain[0])}、標高 ${about(grain[1])}` : at.note ?? '');
+    put(this.grain, shell ? `${shell.what}${shell.heat ? `。温度 ${shell.heat}` : ''}` : grain ? `細かさ: ${this.chart!.nameOf('look')} ${about(grain[0])}、標高 ${about(grain[1])}` : rock && !craft ? rock.unit?.what ?? rocks()!.sheetOf(this.chart!.kind)!.gap ?? '' : at.note ?? '');
     const { long, px } = rule(perKm, 110);
     this.measure(length(long), px, north);
     this.line.scale.classList.remove('none');
@@ -264,7 +304,7 @@ export class MapTools {
 
   // 照準の先の、空の様子。perDegree は、そこでの1度の長さ(px)
   readSky({ title, facts, spot, note }: Sight, perDegree: number, north: number): void {
-    this.readout.classList.remove('off', 'inside', 'field');
+    this.readout.classList.remove('off', 'inside', 'field', 'rock');
     this.steady();
     put(this.line.place, title);
     this.line.place.classList.remove('none');
