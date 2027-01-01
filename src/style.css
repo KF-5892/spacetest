@@ -1110,7 +1110,7 @@ body.free-mode #route { display: none; }
 body.touch #planets button { pointer-events: none; } /* 指には小さすぎるので、地図の画面で選ぶ */
 body:not(.free-mode) #chart-btn { display: none; }
 
-/* ---- 太陽系の地図(FR-71) ---- */
+/* ---- 太陽系の地図(FR-71)と、衛星の位置(FR-78) ---- */
 #chart { z-index: 22; }
 body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: hidden; }
 #chart .panel {
@@ -1142,6 +1142,7 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
   cursor: pointer;
 }
 .chart-time { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.chart-time span { margin: 0 4px 0 -2px; font-size: 11px; color: var(--dim); }
 .chart-time input, .chart-time > button, #chart .plain {
   height: 32px;
   padding: 0 12px;
@@ -1157,15 +1158,29 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 .chart-body { display: flex; gap: 22px; }
 .chart-view { flex: 1.15; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .chart-side { flex: 1; min-width: 0; }
-#chart-map { display: block; overflow: visible; }
-#chart-map .orbit { fill: none; stroke: rgba(127, 170, 230, 0.34); stroke-width: 1; }
+.chart-view svg { display: block; overflow: visible; }
+.chart-view .orbit { fill: none; stroke: rgba(127, 170, 230, 0.34); stroke-width: 1; }
+.chart-view text { font-size: 12px; fill: #dfeaff; text-anchor: middle; paint-order: stroke; stroke: #040914; stroke-width: 3px; }
+.chart-view :is(.planet, .moon) { cursor: pointer; outline: none; }
+.chart-view .touch { fill: transparent; stroke: transparent; }
+.chart-view :is(.planet, .moon):is(:hover, :focus-visible) .touch { stroke: rgba(207, 231, 255, 0.5); }
+.chart-view .chosen .touch { stroke: #ffd27f; stroke-width: 1.5; }
 #chart-map .sun { fill: #ffd76a; }
-#chart-map text { font-size: 12px; fill: #dfeaff; text-anchor: middle; paint-order: stroke; stroke: #040914; stroke-width: 3px; }
 #chart-map .sun-name { fill: #ffe6a6; }
-#chart-map .planet { cursor: pointer; outline: none; }
-#chart-map .touch { fill: transparent; stroke: transparent; }
-#chart-map .planet:is(:hover, :focus-visible) .touch { stroke: rgba(207, 231, 255, 0.5); }
-#chart-map .chosen .touch { stroke: #ffd27f; stroke-width: 1.5; }
+#moons-map .far { stroke-dasharray: 2 3; } /* 惑星の向こう側 */
+#moons-map .ring { fill: rgba(239, 217, 143, 0.4); }
+#moons-map .dot { fill: #e6ecf6; stroke: #040914; }
+#moons-map .gone .dot { fill: #040914; stroke: #8ea4c8; } /* 影の中や惑星の裏で、見えない */
+#moons-map .gone text { fill: #8ea4c8; }
+#moons-map .shade { fill: #05070d; stroke: rgba(255, 255, 255, 0.35); stroke-width: 0.5; }
+#moons-map :is(.ring, .shade, .mark, .night) { pointer-events: none; }
+#moons-map .mark { font-size: 11px; fill: #9fb4d8; }
+#moons-map .scale { fill: none; stroke: #9fb4d8; }
+#moons-map .umbra { fill: rgba(0, 0, 0, 0.6); stroke: rgba(127, 170, 230, 0.3); stroke-dasharray: 3 3; }
+#moons-map .night { fill: rgba(4, 9, 20, 0.72); }
+#moons-map .ray { stroke: rgba(127, 196, 255, 0.5); stroke-dasharray: 4 4; }
+#moons-map .ray.sun { stroke: rgba(255, 215, 106, 0.6); }
+#moons-map .mark.sun { fill: #ffe6a6; }
 #chart-go {
   width: 100%;
   height: 44px;
@@ -1180,27 +1195,49 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
   cursor: pointer;
 }
 #chart-go:disabled { color: #9fb4d8; background: rgba(127, 212, 255, 0.12); cursor: default; }
+#chart-kin { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+#chart-kin:empty { display: none; }
+#chart-kin::before { content: "衛星"; margin: 0 2px; font-size: 11px; color: var(--dim); }
+#chart-kin button {
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: #cfe2ff;
+  background: rgba(127, 212, 255, 0.1);
+  border: 1px solid rgba(127, 212, 255, 0.28);
+  border-radius: 999px;
+  cursor: pointer;
+}
+#chart-kin button[aria-pressed="true"] { color: #1d1400; background: #ffd27f; border-color: #ffd27f; }
 #chart-note { min-height: 3.4em; margin: 8px 2px; font-size: 12px; line-height: 1.7; color: #b9cdee; }
 #chart table { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 .chart-side table { width: 100%; margin-bottom: 10px; }
 #chart :is(th, td) { padding: 4px 8px; text-align: right; font-weight: 400; white-space: nowrap; border-bottom: 1px solid rgba(127, 212, 255, 0.14); }
 #chart :is(th:first-child, thead th:first-child) { text-align: left; }
 #chart thead th { color: var(--dim); font-size: 11px; }
-#chart-list tr { cursor: pointer; }
-#chart-list tr.chosen { background: rgba(255, 210, 127, 0.14); }
-#chart-list button { padding: 3px 0; font: inherit; color: #e6f2ff; background: none; border: none; cursor: pointer; }
+#chart tbody:is(#chart-list, #moons-list) tr { cursor: pointer; }
+#chart tbody:is(#chart-list, #moons-list) tr.chosen { background: rgba(255, 210, 127, 0.14); }
+:is(#chart-list, #moons-list) button { padding: 3px 0; font: inherit; color: #e6f2ff; background: none; border: none; cursor: pointer; }
 #chart-list button::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; background: var(--dot); border-radius: 50%; }
 .chart-foot { margin: 10px 0 0; font-size: 11px; line-height: 1.7; color: var(--dim); }
-#chart[data-tab="now"] .chart-compare, #chart[data-tab="facts"] .chart-now { display: none; }
+#chart h3 { margin: 12px 0 4px; font-size: 12px; font-weight: 700; color: #cfe2ff; }
+#moons-list .words { white-space: normal; }
+#moons-events { margin: 0 0 10px; padding: 0; columns: 2; list-style: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+#moons-events li { color: var(--dim); }
+#moons-events button { padding: 3px 0; font: inherit; text-align: left; color: #cfe2ff; background: none; border: none; cursor: pointer; }
+#moons-events .now button { font-weight: 700; color: #ffd27f; }
+@media (hover: hover) { #moons-events button:hover { color: #fff; text-decoration: underline; } }
+#chart[data-tab="facts"] .chart-now, #chart:not([data-tab="facts"]) .chart-compare,
+#chart:not([data-tab="now"]) .for-planets, #chart:not([data-tab="moons"]) .for-moons { display: none; }
 #chart-sizes { display: block; width: 100%; min-width: 600px; margin: 8px 0; }
 #chart-sizes text { font-size: 13px; fill: #cfe2ff; text-anchor: middle; }
 #chart-sizes .ring { fill: none; stroke: rgba(239, 217, 143, 0.45); }
 #chart .scroll { margin-bottom: 10px; overflow-x: auto; }
-#chart-facts th { color: var(--dim); }
-#chart-facts tr:first-child th { color: var(--cyan); font-weight: 700; }
-#chart-facts th:first-child { position: sticky; left: 0; background: #040914; }
-#chart-facts .words { min-width: 88px; white-space: normal; }
-#chart-facts small { margin-left: 6px; font-size: 10px; color: var(--dimmer); }
+.chart-compare table th { color: var(--dim); }
+.chart-compare table tr:first-child th { color: var(--cyan); font-weight: 700; }
+#chart .chart-compare table th:first-child { position: sticky; left: 0; background: #040914; }
+.chart-compare table .words { min-width: 88px; white-space: normal; }
+.chart-compare table small { margin-left: 6px; font-size: 10px; color: var(--dimmer); }
 @media (max-width: 760px) and (orientation: portrait) {
   .chart-body { flex-direction: column; gap: 12px; }
 }
@@ -1209,6 +1246,8 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
   .chart-head { gap: 8px; }
   .chart-head h2 { font-size: 15px; letter-spacing: 0.02em; }
   .chart-head .choice button { padding: 5px min(12px, 2.6vw); }
+  .chart-time { gap: 6px; }
+  .chart-time input, .chart-time > button { padding: 0 8px; }
 }
 
 /* 今いる場所の解説。景色の中央を隠さないよう、左の端に出す */

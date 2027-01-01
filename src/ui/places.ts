@@ -103,7 +103,7 @@ export class PlaceLabels {
       for (const place of this.places) {
         const facing = chart.find(place, eye, this.at);
         if (facing < 0.25) continue; // 裏側と、縁の近く
-        const wide = (Math.max(place.size, chart.unit < 1 ? 0 : 1) / chart.unit / eye.distanceTo(this.at)) * zoom;
+        const wide = (Math.max(place.reach, chart.unit < 1 ? 0 : 1) / chart.unit / eye.distanceTo(this.at)) * zoom;
         const seen = wide * (place.famous ? 2.6 : 1);
         if (seen < LEAST || wide > view.y * 1.6) continue;
         ranked.push({ place, score: Math.min(seen, 260) * (0.5 + 0.5 * facing) });

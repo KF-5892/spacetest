@@ -6,61 +6,104 @@ import type { Charted, Layer, Legend, Readout, Sample, Spot, Views } from './cha
 import { bandAt, createRings } from './rings';
 
 // ============================================================
-// 探査機と望遠鏡の観測から作った地図を貼った惑星。地図の作り方は tools/planets/
-//  - 緯度と経度は、岩石の惑星と月では中心から測った角度、巨大惑星では表面の傾きから測った角度
+// 探査機と望遠鏡の観測から作った地図を貼った惑星と衛星。地図の作り方は tools/planets/
+//  - 緯度と経度は、岩石の惑星と衛星では中心から測った角度、巨大惑星では表面の傾きから測った角度
 //  - 北極が +Y、経度0度が +X、東経90度が -Z を向く
-//  - 起伏の陰影は、標高から求めた地面の傾きで付ける(強調しない)
+//  - 起伏の陰影は、標高から求めた地面の傾きで付ける(強調しない)。月のほかの衛星の地図には、写真の陰影が入っている
+//  - 惑星の影に入った衛星は暗くなり、衛星の影は惑星に落ちる。影のふちは、太陽の大きさの分だけぼける
 // ============================================================
 
 const LAYER_NAMES: Record<Layer, string> = {
-  look: '見た目の色', strong: '色を強調', radar: 'レーダー', height: '標高', slope: '傾斜', deep: 'メタンの波長',
+  look: '見た目の色', strong: '色を強調', radar: 'レーダー', infra: '地表(赤外線)', height: '標高', slope: '傾斜', deep: 'メタンの波長',
 };
 
 interface Spec {
   layers: Layer[];
   steep: number;     // 傾きの画像に入っている、いちばん急な勾配。0なら画像がない
   large: Layer[];    // 大きな画像のある地図
-  bright: number;    // 画面での明るさの倍率。惑星ごとに、見やすい明るさにそろえる
-  dusty: boolean;    // 塵や大気がなく、縁まで明るく見えるか
+  bright: number;    // 画面での明るさの倍率。惑星ごとに、見やすい明るさにそろえる。衛星どうしと、その惑星の明るさの比は、実際に合わせる
+  dusty: number;     // 縁まで明るく見える度合い(0〜1)。塵に覆われた暗い天体は1、空気や雲のある天体は0
   graphic: boolean;  // 緯度を、表面の傾きから測るか
+  blank?: string;    // 見た目の色に模様がなく、一様な色で描くときの、その呼び名
+  legend?: Legend;   // 標高の凡例。省くと、惑星と月のもの
+  sphere?: number;   // 標高が、決まった半径(km)の球からの高さのときの、その半径。形そのものの傾きを、起伏の陰影に入れない
+  hill?: number;     // 標高の地図で、起伏の陰影を付ける強さ。省くと5
+  step?: number;     // 標高のデータの刻み(m)。省くと20
   credit: string;
 }
 
+// 標高の色。基準の高さ0をはさんで、低いほど青く、高いほど赤茶色から白へ
+export const HEIGHT_COLORS: Legend['colors'] = [
+  [-10, '#10234f'], [-7, '#1c4a86'], [-4, '#3b82b4'], [-1.5, '#93c3cf'], [0, '#e4e3d3'],
+  [2, '#d9b77d'], [4.5, '#b87a45'], [8, '#8a4030'], [12, '#7d4a52'], [22, '#ffffff'],
+];
+const height = (colors: Legend['colors'], ticks: readonly number[], note?: string): Legend => ({
+  low: colors[0][0], high: colors[colors.length - 1][0], unit: 'km', colors, ticks, value: (at) => at.height && at.height / 1000, note,
+});
+const HEIGHT_LEGEND = height(HEIGHT_COLORS, [-8, -4, 0, 4, 8, 12, 20]);
+// 小さな衛星の標高。色の順は同じで、目盛りだけを細かくする
+const lowLegend = (note: string) => height([
+  [-3, '#10234f'], [-2.1, '#1c4a86'], [-1.2, '#3b82b4'], [-0.45, '#93c3cf'], [0, '#e4e3d3'],
+  [0.45, '#d9b77d'], [1.2, '#b87a45'], [2.1, '#8a4030'], [2.6, '#7d4a52'], [3, '#ffffff'],
+], [-3, -2, -1, 0, 1, 2, 3], note);
+
 const ROCK = { bright: 0.85, graphic: false };
 const GIANT = {
-  layers: ['look', 'deep'] as Layer[], steep: 0, large: [] as Layer[], bright: 1, dusty: false, graphic: true,
+  layers: ['look', 'deep'] as Layer[], steep: 0, large: [] as Layer[], bright: 1, dusty: 0, graphic: true,
   credit: '地図: NASA/ESA/STScI(ハッブル宇宙望遠鏡 OPAL)',
 };
+const PHOTO = { layers: ['look'] as Layer[], steep: 0, large: ['look'] as Layer[], graphic: false }; // 写真をつないだ地図だけがある衛星
+const UNMAPPED = { ...PHOTO, large: [] as Layer[], blank: 'およその色(地図なし)', dusty: 1 };
+const JOVIAN = '地図: NASA/JPL(ガリレオ、ボイジャー)、USGS';
+const SATURNIAN = '地図: NASA/JPL/宇宙科学研究所(カッシーニ、ボイジャー)、USGS';
+const URANIAN = '地図は使っていない。色と明るさは、円盤全体の反射の割合から';
 export const MAPS: Record<BodyKind, Spec> = {
   mercury: {
-    ...ROCK, layers: ['look', 'strong', 'height'], steep: 0.5, large: ['look', 'strong'], dusty: true,
+    ...ROCK, layers: ['look', 'strong', 'height'], steep: 0.5, large: ['look', 'strong'], dusty: 1,
     credit: '地図と標高: NASA/ジョンズ・ホプキンズ大学応用物理研究所/ワシントン・カーネギー協会(メッセンジャー)、USGS',
   },
-  venus: { ...ROCK, layers: ['look', 'radar', 'height'], steep: 0.25, large: ['radar'], bright: 1.05, dusty: false, credit: 'レーダーの地図と標高: NASA/JPL/MIT(マゼラン)、USGS' },
-  earth: { ...ROCK, layers: ['look', 'height'], steep: 0, large: [], dusty: false, credit: '地図: NASA Earth Observatory、NOAA。標高: Terrain Tiles(USGS の SRTM と GMTED2010、NOAA の ETOPO1)' },
-  moon: { ...ROCK, layers: ['look', 'height'], steep: 0.7, large: ['look'], dusty: true, credit: '地図と標高: NASA/GSFC/MIT(クレメンタイン、LRO)、USGS' },
+  venus: { ...ROCK, layers: ['look', 'radar', 'height'], steep: 0.25, large: ['radar'], bright: 1.05, dusty: 0, blank: '雲', credit: 'レーダーの地図と標高: NASA/JPL/MIT(マゼラン)、USGS' },
+  earth: { ...ROCK, layers: ['look', 'height'], steep: 0, large: [], dusty: 0, credit: '地図: NASA Earth Observatory、NOAA。標高: Terrain Tiles(USGS の SRTM と GMTED2010、NOAA の ETOPO1)' },
+  moon: { ...ROCK, layers: ['look', 'height'], steep: 0.7, large: ['look'], dusty: 1, credit: '地図と標高: NASA/GSFC/MIT(クレメンタイン、LRO)、USGS' },
   mars: {
-    ...ROCK, layers: ['look', 'height'], steep: 0.4, large: ['look'], bright: 1, dusty: false,
+    ...ROCK, layers: ['look', 'height'], steep: 0.4, large: ['look'], bright: 1, dusty: 0,
     credit: '地図と標高: NASA/JPL/GSFC/MIT/アリゾナ州立大学(バイキング、マーズ・グローバル・サーベイヤー)、NASA/ESA/STScI、USGS',
   },
   jupiter: { ...GIANT, large: ['look'] },
   saturn: GIANT,
   uranus: GIANT,
   neptune: GIANT,
+  phobos: {
+    ...PHOTO, layers: ['look', 'height'], bright: 0.342, dusty: 1,
+    credit: '地図: NASA(バイキング)、P. Stooke(西オンタリオ大学)、USGS。標高: ESA/DLR/ベルリン自由大学(マーズ・エクスプレス)、USGS',
+    legend: lowLegend('半径11.1 kmの球からの高さ'), sphere: 11.1, hill: 1.2, step: 5,
+  },
+  deimos: { ...UNMAPPED, bright: 0.342, credit: URANIAN },
+  io: { ...PHOTO, layers: ['look', 'strong'], large: ['look', 'strong'], bright: 1.333, dusty: 0.5, credit: JOVIAN },
+  europa: { ...PHOTO, bright: 1.316, dusty: 0.5, credit: JOVIAN },
+  ganymede: { ...PHOTO, bright: 0.846, dusty: 0.75, credit: JOVIAN },
+  callisto: { ...PHOTO, bright: 0.361, dusty: 1, credit: JOVIAN },
+  mimas: { ...PHOTO, bright: 1.034, dusty: 0.5, credit: '地図: NASA/JPL/宇宙科学研究所(カッシーニ)、DLR、USGS' },
+  enceladus: {
+    ...PHOTO, layers: ['look', 'height'], bright: 1.412, dusty: 0.5, credit: `${SATURNIAN}。標高: USGS(Bland ほか 2020)`,
+    legend: lowLegend('形に合わせた楕円体からの高さ'), step: 10,
+  },
+  tethys: { ...PHOTO, bright: 1.208, dusty: 0.5, credit: SATURNIAN },
+  dione: { ...PHOTO, bright: 1.024, dusty: 0.5, credit: SATURNIAN },
+  rhea: { ...PHOTO, bright: 0.963, dusty: 0.5, credit: SATURNIAN },
+  titan: { ...PHOTO, layers: ['look', 'infra'], large: ['infra'], bright: 0.34, dusty: 0, blank: 'もや', credit: '地図: NASA/JPL/宇宙科学研究所(カッシーニ、波長938 nm)、USGS' },
+  iapetus: { ...PHOTO, bright: 0.517, dusty: 0.75, credit: SATURNIAN },
+  miranda: { ...UNMAPPED, bright: 0.491, credit: URANIAN },
+  ariel: { ...UNMAPPED, bright: 0.619, credit: URANIAN },
+  umbriel: { ...UNMAPPED, bright: 0.328, credit: URANIAN },
+  titania: { ...UNMAPPED, bright: 0.491, credit: URANIAN },
+  oberon: { ...UNMAPPED, bright: 0.437, credit: URANIAN },
+  triton: { ...PHOTO, layers: ['look', 'strong'], large: ['look', 'strong'], bright: 1.459, dusty: 0.5, credit: '地図: NASA/JPL(ボイジャー2号)、USGS' },
 };
 
-// 標高の色。基準の高さ0をはさんで、低いほど青く、高いほど赤茶色から白へ
-const HEIGHT_RANGE = [-10, 22] as const; // km
-export const HEIGHT_COLORS: readonly (readonly [km: number, color: string])[] = [
-  [-10, '#10234f'], [-7, '#1c4a86'], [-4, '#3b82b4'], [-1.5, '#93c3cf'], [0, '#e4e3d3'],
-  [2, '#d9b77d'], [4.5, '#b87a45'], [8, '#8a4030'], [12, '#7d4a52'], [22, '#ffffff'],
-];
-const HEIGHT_LEGEND: Legend = {
-  low: HEIGHT_RANGE[0], high: HEIGHT_RANGE[1], unit: 'km', colors: HEIGHT_COLORS, ticks: [-8, -4, 0, 4, 8, 12, 20],
-  value: ({ height }) => height && height / 1000,
-};
-
-const HIGH = { wide: 1080, tall: 540, step: 20 }; // height.bin の升目の数と、値の刻み(m)
+const HIGH = { wide: 1080, tall: 540 }; // height.bin の升目の数
+const SHADES = 7; // 影を落とす天体の数の上限。いちばん多い土星の衛星の数
+const SHINY: readonly Layer[] = ['height', 'radar', 'infra']; // 太陽の光で見た姿ではないので、いつも全面を照らす地図
 
 export function mapUrl(name: string): string {
   return `${import.meta.env.BASE_URL}planets/${name}`;
@@ -83,11 +126,11 @@ function textureOf(image: ImageBitmap | null, format: THREE.PixelFormat): THREE.
 }
 
 // 標高の升目を読む(tools/planets/rocks.py の heights() が作る)。値は基準面からの高さ(m)
-async function fetchHeights(kind: BodyKind): Promise<Int16Array> {
+async function fetchHeights(kind: BodyKind, step: number): Promise<Int16Array> {
   const reply = await fetch(mapUrl(`${kind}-height.bin`));
   if (!reply.ok || !reply.body) throw new Error(`${kind}-height: ${reply.status}`);
   const bytes = new Uint8Array(await new Response(reply.body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
-  const { wide, tall, step } = HIGH;
+  const { wide, tall } = HIGH;
   const count = wide * tall;
   const out = new Int16Array(count);
   for (let i = 0; i < count; i++) {
@@ -98,11 +141,18 @@ async function fetchHeights(kind: BodyKind): Promise<Int16Array> {
   return out;
 }
 
-// 半精度の浮動小数。標高(km)をそのまま画像に入れ、間をなめらかに読めるようにする
-function heightTexture(metres: Int16Array): THREE.DataTexture {
+// 半精度の浮動小数。標高(km)をそのまま画像に入れ、間をなめらかに読めるようにする。
+// base を渡すと、2つ目の値に、そこからの高さ(km)を入れる
+function heightTexture(metres: Int16Array, base?: (lat: number, lon: number) => number): THREE.DataTexture {
   const { wide, tall } = HIGH;
-  const data = Uint16Array.from(metres, (m) => THREE.DataUtils.toHalfFloat(m / 1000));
-  const texture = new THREE.DataTexture(data, wide, tall, THREE.RedFormat, THREE.HalfFloatType);
+  const half = (m: number) => THREE.DataUtils.toHalfFloat(m / 1000);
+  const data = base
+    ? Uint16Array.from({ length: 2 * metres.length }, (_, i) => {
+      const [at, row] = [i >> 1, Math.floor(i / 2 / wide)];
+      return half(metres[at] - (i % 2 ? 1000 * base(90 - ((row + 0.5) * 180) / tall, (((at % wide) + 0.5) * 360) / wide - 180) : 0));
+    })
+    : Uint16Array.from(metres, half);
+  const texture = new THREE.DataTexture(data, wide, tall, base ? THREE.RGFormat : THREE.RedFormat, THREE.HalfFloatType);
   texture.wrapS = THREE.RepeatWrapping;
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearFilter;
@@ -110,44 +160,57 @@ function heightTexture(metres: Int16Array): THREE.DataTexture {
   return texture;
 }
 
-let ramp: THREE.DataTexture | null = null;
-export function heightRamp(): THREE.DataTexture {
-  if (ramp) return ramp;
-  const [low, high] = HEIGHT_RANGE;
+const ramps = new Map<Legend['colors'], THREE.DataTexture>();
+function rampOf(colors: Legend['colors']): THREE.DataTexture {
+  const made = ramps.get(colors);
+  if (made) return made;
+  const [low, high] = [colors[0][0], colors[colors.length - 1][0]];
   const data = new Uint8Array(256 * 4);
   const channel = (color: string, at: number) => parseInt(color.slice(1 + 2 * at, 3 + 2 * at), 16);
   for (let i = 0; i < 256; i++) {
     const km = low + ((high - low) * i) / 255;
-    const n = Math.max(1, HEIGHT_COLORS.findIndex(([at]) => at >= km));
-    const [[k0, c0], [k1, c1]] = [HEIGHT_COLORS[n - 1], HEIGHT_COLORS[n]];
+    const n = Math.max(1, colors.findIndex(([at]) => at >= km));
+    const [[k0, c0], [k1, c1]] = [colors[n - 1], colors[n]];
     data.set([0, 1, 2].map((at) => THREE.MathUtils.lerp(channel(c0, at), channel(c1, at), (km - k0) / (k1 - k0))), i * 4);
   }
-  ramp = new THREE.DataTexture(data, 256, 1);
+  const ramp = new THREE.DataTexture(data, 256, 1);
   ramp.magFilter = THREE.LinearFilter;
   ramp.needsUpdate = true;
+  ramps.set(colors, ramp);
   return ramp;
 }
+export const heightRamp = (): THREE.DataTexture => rampOf(HEIGHT_COLORS);
+
+// 球の形は、どの天体も同じ物を使い、頂点の計算で、それぞれの楕円体に縮める
+const balls = new Map<number, THREE.SphereGeometry>();
+function ball(rows: number): THREE.SphereGeometry {
+  let made = balls.get(rows);
+  if (!made) balls.set(rows, (made = new THREE.SphereGeometry(1, 2 * rows, rows)));
+  return made;
+}
+const COARSE = 0.02; // 見かけの半径(ラジアン)がこれより小さければ、粗い球で描く
 
 const VERT = /* glsl */ `
+uniform vec3 uShape;   // 楕円体の、3つの軸の長さ(赤道半径を1とする)
 varying vec3 vAt;      // 惑星に固定した座標での位置(赤道半径を1とする)
 varying vec3 vNormalB; // 同じ座標での、表面に垂直な向き
-varying vec3 vPosW;
 void main() {
-  vAt = position;
-  vNormalB = normal;
-  vec4 at = modelMatrix * vec4(position, 1.0);
-  vPosW = at.xyz;
-  gl_Position = projectionMatrix * viewMatrix * at;
+  vAt = position * uShape;
+  vNormalB = position / uShape;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(vAt, 1.0);
 }
 `;
 
 const FRAG = /* glsl */ `
-#define LOW float(${HEIGHT_RANGE[0]})
-#define HIGH float(${HEIGHT_RANGE[1]})
+#define SHADES ${SHADES}
 uniform sampler2D uMap, uEast, uNorth, uHeight, uRamp;
 uniform vec3 uSun, uEye;       // 惑星に固定した座標での、太陽の向きとカメラの位置
 uniform vec3 uFlat;            // 地図を読み込むまでの色
+uniform vec2 uRange;           // 標高の色の、両端の高さ(km)
 uniform float uShown, uLayer, uSteep, uBright, uDusty, uGraphic, uPlain, uGrid;
+uniform float uSpan, uHill;    // 赤道での、標高の升目2つ分の長さ(km)と、起伏の陰影の強さ
+uniform vec4 uShades[SHADES];  // 太陽の光をさえぎるかもしれない天体の、位置と半径。使わない分は半径が0
+uniform float uSunSize;        // 太陽の見かけの半径(ラジアン)
 varying vec3 vAt;
 varying vec3 vNormalB;
 #ifdef RINGS
@@ -163,6 +226,23 @@ float veil(vec3 from, vec3 way) {
   return exp(-depth / max(abs(way.y), 0.02));
 }
 #endif
+
+// 太陽の円盤のうち、ほかの天体に隠されていない割合
+float open(vec3 at) {
+  float left = 1.0;
+  for (int i = 0; i < SHADES; i++) {
+    vec4 shade = uShades[i];
+    if (shade.w <= 0.0) break;
+    vec3 to = shade.xyz - at;
+    if (dot(to, uSun) <= 0.0) continue;
+    float far = length(to);
+    float off = length(cross(to, uSun)) / far; // 太陽の中心と天体の中心の、見かけの間隔
+    float size = shade.w / far;
+    float most = min(1.0, size * size / (uSunSize * uSunSize));
+    left *= 1.0 - most * (1.0 - smoothstep(abs(size - uSunSize), size + uSunSize, off));
+  }
+  return left;
+}
 
 // 傾きの画像の値を、勾配に直す
 float slope(sampler2D map, vec2 at) {
@@ -189,10 +269,10 @@ void main() {
   vec3 north = cross(n, east);
   vec2 tilt = vec2(0.0);
   if (uSteep > 0.0) tilt = vec2(slope(uEast, map), slope(uNorth, map)) * uShown;
-  else if (uLayer > 0.5) { // 傾きの画像がない地球では、標高の升目の差から求める
+  else if (uLayer > 0.5) { // 傾きの画像がない天体では、標高の升目の差から求める
     vec2 cell = vec2(1.0 / 1080.0, 1.0 / 540.0);
-    tilt.x = (texture2D(uHeight, map + vec2(cell.x, 0.0)).r - texture2D(uHeight, map - vec2(cell.x, 0.0)).r) / (74.1 * max(cos(lat * 3.14159265), 0.05));
-    tilt.y = (texture2D(uHeight, map - vec2(0.0, cell.y)).r - texture2D(uHeight, map + vec2(0.0, cell.y)).r) / 74.1;
+    tilt.x = (texture2D(uHeight, map + vec2(cell.x, 0.0)).RISE - texture2D(uHeight, map - vec2(cell.x, 0.0)).RISE) / (uSpan * max(cos(lat * 3.14159265), 0.05));
+    tilt.y = (texture2D(uHeight, map - vec2(0.0, cell.y)).RISE - texture2D(uHeight, map + vec2(0.0, cell.y)).RISE) / uSpan;
   }
   vec3 view = normalize(uEye - vAt);
 
@@ -202,6 +282,7 @@ void main() {
   float lit = max(dot(face, uSun), 0.0) * smoothstep(-0.02, 0.06, dot(n, uSun));
   // 塵に覆われた天体は縁まで明るく、空気や雲のある天体は縁ほど暗い
   float sunny = mix(pow(lit, 0.85) * pow(facing, -0.05), 1.7 * lit / (lit + facing), uDusty);
+  sunny *= open(vAt);
 #ifdef RINGS
   sunny *= veil(vAt, uSun);
 #endif
@@ -212,7 +293,7 @@ void main() {
   vec3 color;
   if (uLayer > 0.5) {
     float height = texture2D(uHeight, map).r;
-    color = texture2D(uRamp, vec2((height - LOW) / (HIGH - LOW), 0.5)).rgb * clamp(0.94 + 5.0 * hill, 0.45, 1.25) * edge;
+    color = texture2D(uRamp, vec2((height - uRange.x) / (uRange.y - uRange.x), 0.5)).rgb * clamp(0.94 + uHill * hill, 0.45, 1.25) * edge;
   } else {
     vec3 tone = pow(mix(uFlat, texture2D(uMap, map).rgb, uShown), vec3(2.2)) * 2.0;
     float light = mix(sunny + 0.012, clamp(0.9 + 2.5 * hill, 0.35, 1.6) * edge, uPlain);
@@ -239,6 +320,8 @@ export class MappedGlobe implements Charted {
   readonly radius: number;
   layer: Layer = 'look';
   readonly figure: Figure; // 描く形。地球は、雲や夜の光を描く球に合わせる
+  // 影を落とすかもしれない天体。この天体に固定した座標での位置と半径で、赤道半径を1とする
+  readonly shades = Array.from({ length: SHADES }, () => new THREE.Vector4());
   private readonly spec: Spec;
   private readonly material: THREE.ShaderMaterial;
   private readonly globe: THREE.Mesh;
@@ -254,27 +337,27 @@ export class MappedGlobe implements Charted {
 
   constructor(readonly kind: BodyKind, private readonly small: boolean) {
     this.spec = MAPS[kind];
-    const { equator, polar } = BODIES[kind];
+    const { equator, across = equator, polar, mean } = BODIES[kind];
     this.radius = radiusOf(kind);
-    this.figure = new Figure(kind === 'earth' ? 1 : polar / equator, this.spec.graphic);
-    this.rings = kind === 'saturn' || kind === 'uranus' || kind === 'neptune' ? createRings(kind, this.spec.bright) : null;
+    this.figure = new Figure(kind === 'earth' ? 1 : polar / equator, this.spec.graphic, across / equator);
+    const { legend = HEIGHT_LEGEND, sphere, hill = 5, bright, dusty, graphic } = this.spec;
+    this.rings = kind === 'saturn' || kind === 'uranus' || kind === 'neptune' ? createRings(kind, bright) : null;
     const blank = textureOf(null, THREE.RGBAFormat);
     this.material = new THREE.ShaderMaterial({
-      defines: kind === 'saturn' ? { RINGS: '' } : {},
+      defines: { RISE: sphere ? 'g' : 'r', ...(kind === 'saturn' ? { RINGS: '' } : {}) },
       uniforms: {
-        uMap: { value: blank }, uEast: { value: blank }, uNorth: { value: blank }, uHeight: { value: blank }, uRamp: { value: heightRamp() },
+        uMap: { value: blank }, uEast: { value: blank }, uNorth: { value: blank }, uHeight: { value: blank }, uRamp: { value: rampOf(legend.colors) },
+        uShape: { value: new THREE.Vector3(1, this.figure.flat, this.figure.wide) }, uRange: { value: new THREE.Vector2(legend.low, legend.high) },
+        uSpan: { value: (4 * Math.PI * mean) / HIGH.wide }, uHill: { value: hill }, uShades: { value: this.shades }, uSunSize: { value: 0.005 },
         uSun: { value: new THREE.Vector3(1, 0, 0) }, uEye: { value: new THREE.Vector3() }, uFlat: { value: new THREE.Color().setStyle(FLAT[kind], THREE.LinearSRGBColorSpace) },
-        uShown: { value: 0 }, uLayer: { value: 0 }, uSteep: { value: 0 }, uBright: { value: this.spec.bright },
-        uDusty: { value: this.spec.dusty ? 1 : 0 }, uGraphic: { value: this.spec.graphic ? 1 : 0 }, uPlain: { value: 0 }, uGrid: { value: 0 },
+        uShown: { value: 0 }, uLayer: { value: 0 }, uSteep: { value: 0 }, uBright: { value: bright },
+        uDusty: { value: dusty }, uGraphic: { value: graphic ? 1 : 0 }, uPlain: { value: 0 }, uGrid: { value: 0 },
         ...(this.rings?.veil ? { uVeil: { value: this.rings.veil }, uReach: { value: this.rings.reach } } : {}),
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
     });
-    // 形は赤道半径1の回転楕円体。極の方へ縮めると、法線も正しく変わる
-    const shape = new THREE.SphereGeometry(1, small ? 96 : 160, small ? 48 : 80);
-    shape.scale(1, this.figure.flat, 1);
-    this.globe = new THREE.Mesh(shape, this.material);
+    this.globe = new THREE.Mesh(ball(16), this.material);
     this.group.add(this.globe);
     if (this.rings) this.group.add(this.rings.group);
     this.group.scale.setScalar(this.radius);
@@ -285,7 +368,7 @@ export class MappedGlobe implements Charted {
   }
 
   nameOf(layer: Layer): string {
-    return layer === 'look' && this.kind === 'venus' ? '雲' : LAYER_NAMES[layer];
+    return (layer === 'look' && this.spec.blank) || LAYER_NAMES[layer];
   }
 
   // 地球は降りる場所に合わせて回るので、自転を早送りできない
@@ -294,11 +377,16 @@ export class MappedGlobe implements Charted {
   }
 
   get legend(): Legend | null {
-    return this.layer === 'height' ? HEIGHT_LEGEND : null;
+    return this.layer === 'height' ? this.spec.legend ?? HEIGHT_LEGEND : null;
   }
 
   get credit(): string {
     return this.spec.credit;
+  }
+
+  // 夜の側も照らして見せる地図か
+  get lit(): boolean {
+    return SHINY.includes(this.layer);
   }
 
   // 画面いっぱいに広がるときの、中心から外側の端までの長さ。輪のある惑星では輪の端
@@ -320,10 +408,13 @@ export class MappedGlobe implements Charted {
     if (this.closed) return;
     const { kind, spec, layer } = this;
     if (spec.layers.includes('height')) {
-      this.once('height', () => fetchHeights(kind).then((metres) => {
+      this.once('height', () => fetchHeights(kind, this.spec.step ?? 20).then((metres) => {
         if (this.closed) return;
         this.heights = metres;
-        this.material.uniforms.uHeight.value = heightTexture(metres);
+        const { sphere } = spec;
+        const { equator } = BODIES[kind];
+        const at = new THREE.Vector3();
+        this.material.uniforms.uHeight.value = heightTexture(metres, sphere ? (lat, lon) => this.figure.place({ lat, lon }, at).length() * equator - sphere : undefined);
       }));
     }
     if (spec.steep) this.once('slope', () => this.loadSlopes('-slope-small'));
@@ -350,9 +441,14 @@ export class MappedGlobe implements Charted {
     });
   }
 
+  // 模様のない、一様な色で描くか。金星の雲とタイタンのもやは、目で見える光ではほとんど一様で、地図のない衛星もある
+  private plainly(layer: Layer): boolean {
+    return layer === 'look' && this.spec.blank !== undefined;
+  }
+
   private async loadMap(layer: Layer, large: boolean): Promise<void> {
     const { kind } = this;
-    if (kind === 'venus' && layer === 'look') { // 雲は、目で見える光ではほとんど一様
+    if (this.plainly(layer)) {
       this.maps.set(layer, { texture: this.material.uniforms.uMap.value, large: true });
       return;
     }
@@ -375,18 +471,21 @@ export class MappedGlobe implements Charted {
     this.slopes = [textureOf(parts[0], THREE.RedFormat), textureOf(parts[1], THREE.RedFormat)];
   }
 
-  // eye は宇宙の座標でのカメラの位置。plain: 夜の側も照らす。grid: 経緯線を引く
-  update(dt: number, sun: THREE.Vector3, eye: THREE.Vector3, plain: boolean, grid: boolean): void {
+  // eye は宇宙の座標でのカメラの位置。size は太陽の見かけの半径(ラジアン)。plain: 夜の側も照らす。grid: 経緯線を引く
+  update(dt: number, sun: THREE.Vector3, eye: THREE.Vector3, size: number, plain: boolean, grid: boolean): void {
     const u = this.material.uniforms;
     const map = this.maps.get(this.layer);
+    const flat = this.plainly(this.layer);
     if (map) u.uMap.value = map.texture;
-    if (this.slopes) [u.uEast.value, u.uNorth.value, u.uSteep.value] = [this.slopes[0], this.slopes[1], this.layer === 'look' && this.kind === 'venus' ? 0 : this.spec.steep];
-    const flat = this.kind === 'venus' && this.layer === 'look';
+    if (this.slopes) [u.uEast.value, u.uNorth.value, u.uSteep.value] = [this.slopes[0], this.slopes[1], flat ? 0 : this.spec.steep];
+    const far = this.radius < COARSE * eye.distanceTo(this.group.position);
+    this.globe.geometry = ball(far ? 16 : this.small ? 48 : 80);
+    u.uSunSize.value = size;
     this.shown = Math.min(1, this.shown + (this.ready ? dt * 1.6 : 0));
     u.uShown.value = flat ? 0 : this.shown;
     u.uLayer.value = this.layer === 'height' && this.heights ? 1 : 0;
     const ease = 1 - Math.exp(-6 * dt);
-    u.uPlain.value += ((plain || this.layer === 'height' || this.layer === 'radar' ? 1 : 0) - u.uPlain.value) * ease;
+    u.uPlain.value += ((plain || this.lit ? 1 : 0) - u.uPlain.value) * ease;
     u.uGrid.value += ((grid ? 1 : 0) - u.uGrid.value) * ease;
     this.group.updateMatrixWorld();
     this.turn.copy(this.group.matrixWorld).invert();
@@ -405,8 +504,8 @@ export class MappedGlobe implements Charted {
   aim(eye: THREE.Vector3, way: THREE.Vector3): Readout | null {
     const from = eye.clone().applyMatrix4(this.turn);
     const dir = way.clone().transformDirection(this.turn);
-    const f = this.figure.flat;
-    const [o, d] = [from.clone().setY(from.y / f), dir.clone().setY(dir.y / f)];
+    const shape = this.material.uniforms.uShape.value as THREE.Vector3;
+    const [o, d] = [from.clone().divide(shape), dir.clone().divide(shape)];
     const [a, b, c] = [d.dot(d), o.dot(d), o.dot(o) - 1];
     const root = b * b - a * c;
     if (root < 0) return null;
@@ -458,14 +557,16 @@ export class MappedGlobe implements Charted {
     this.slopes?.forEach((texture) => texture.dispose());
     (this.material.uniforms.uHeight.value as THREE.Texture).dispose();
     this.material.dispose();
-    this.globe.geometry.dispose();
     this.rings?.close();
     this.group.removeFromParent();
   }
 }
 
-// 地図を読み込むまでの、惑星のおよその色。金星の雲は、この色のまま見せる
+// 地図を読み込むまでの、およその色。一様な色で描く天体は、この色のまま見せる。作り方は tools/planets/moonmaps.py
 const FLAT: Record<BodyKind, string> = {
   mercury: '#6b6560', venus: '#b9ab8d', earth: '#3f5f86', moon: '#6a6865', mars: '#96694a',
   jupiter: '#b3aa95', saturn: '#b5a481', uranus: '#86b4bd', neptune: '#7aa9c6',
+  phobos: '#bab8ae', deimos: '#bab8ae', io: '#baab8e', europa: '#bab5ab', ganymede: '#bab6ae', callisto: '#bab6aa',
+  mimas: '#b8b9ba', enceladus: '#b8baba', tethys: '#bab7b6', dione: '#b9bab8', rhea: '#bab8b7', titan: '#dcb372', iapetus: '#bababa',
+  miranda: '#bababa', ariel: '#bababa', umbriel: '#bababa', titania: '#bababa', oberon: '#bababa', triton: '#babab0',
 };

@@ -66,6 +66,31 @@ jupiter*.webp, saturn*.webp, saturn-rings.png, uranus*.webp, neptune*.webp
   and program 17879 (Mars), by way of https://registry.opendata.aws/hst/
 
 --------------------------------------------------------------------------------
+衛星の地図と標高 / maps and heights of the satellites of the other planets
+phobos*, io*, europa*, ganymede*, callisto*, mimas*, enceladus*, tethys*, dione*, rhea*, titan*,
+iapetus*, triton*  (.webp, -height.bin)
+
+  USGS Astrogeology Science Center / NASA     https://astrogeology.usgs.gov/search
+    Phobos_Viking_Mosaic_40ppd_DLRcontrol                         NASA; Phil Stooke, University of Western Ontario
+      Stooke, P., Stooke Small Bodies Maps V1.0, MULTI-SA-MULTI-6-STOOKEMAPS-V1.0, NASA Planetary Data System, 2011
+    Phobos_ME_HRSC_DEM_Global_2ppd                                ESA / DLR / FU Berlin (Mars Express HRSC)
+      Willner, K., et al. (2010), Phobos control point network, rotation, and shape
+    Io_GalileoSSI-Voyager_Global_Mosaic_ClrMerge_1km              NASA / JPL / USGS
+    Europa_Voyager_GalileoSSI_global_mosaic_500m                  NASA / JPL / USGS
+    Ganymede_Voyager_GalileoSSI_global_mosaic_1km                 NASA / JPL / USGS
+    Callisto_Voyager_GalileoSSI_global_mosaic_1km                 NASA / JPL / USGS
+    Mimas: MI_170630_DLR_basemap                                  NASA / JPL / SSI, DLR
+    Enceladus_Cassini_mosaic_global_110m                          NASA / JPL / SSI, DLR, USGS
+    enceladus_2019pm_topography                                   USGS
+      Bland, M. T., Weller, L. A., Mayer, D. P., & Archinal, B. A. (2020), https://doi.org/10.5194/isprs-annals-V-3-2020-579-2020
+    Tethys_Cassini_mosaic_global_293m                             NASA / JPL / SSI, DLR, USGS
+    Dione_Cassini_Voyager_mosaic_global_154m                      NASA / JPL / SSI, DLR, USGS
+    Rhea_Cassini_Voyager_mosaic_global_417m                       NASA / JPL / SSI, DLR, USGS
+    Titan_ISS_P19658_Mosaic_Global_4km                            NASA / JPL / SSI
+    Iapetus_Cassini_Voyager_mosaic_global_783m                    NASA / JPL / SSI, DLR, USGS
+    Triton_Voyager2_ClrMosaic_GlobalFill_600m                     NASA / JPL / USGS
+
+--------------------------------------------------------------------------------
 earth-height.bin
 
   Terrain Tiles: https://github.com/tilezen/joerd/blob/master/docs/attribution.md

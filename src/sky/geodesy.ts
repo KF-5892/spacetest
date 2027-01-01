@@ -5,16 +5,18 @@ import type { BodyKind } from './bodies';
 
 // ============================================================
 // 天体の形と、その上の2点を結ぶ道
-//  - 形は、赤道半径と極半径の違う回転楕円体。北極が +Y、経度0度が +X、東経90度が -Z を向く
-//  - 道は、2点と天体の中心を通る平面で切った楕円の弧。いちばん短い道との差は、中心から見て90度までの所なら0.12%以内(docs/06 の5.5)
+//  - 形は楕円体。北極が +Y、経度0度が +X、東経90度が -Z を向く。惑星に引かれて伸びた衛星では、赤道も楕円になる
+//  - 道は、2点と天体の中心を通る平面で切った楕円の弧。いちばん短い道との差は、惑星と月では、中心から見て90度までの所なら0.12%以内(docs/06 の5.5)
 // ============================================================
 
 const { degToRad, radToDeg } = THREE.MathUtils;
 const STEPS = 512; // 道のりを足し合わせるときの、区切りの数
+const GRAPHIC: readonly BodyKind[] = ['earth', 'jupiter', 'saturn', 'uranus', 'neptune']; // 緯度を、表面に垂直な向きから測る天体
 
 export class Figure {
-  // flat は、極半径 ÷ 赤道半径。graphic なら、緯度を表面に垂直な向きから測り、そうでなければ中心から測る
-  constructor(readonly flat: number, readonly graphic: boolean) {}
+  // flat は、極半径 ÷ 赤道半径。graphic なら、緯度を表面に垂直な向きから測り、そうでなければ中心から測る。
+  // wide は、東経90度へ向いた赤道の半径の、経度0度へ向いた半径に対する割合
+  constructor(readonly flat: number, readonly graphic: boolean, readonly wide = 1) {}
 
   // その地点の、中心から見た位置。赤道半径を1とする
   place({ lat, lon }: Spot, out: THREE.Vector3): THREE.Vector3 {
@@ -26,7 +28,7 @@ export class Figure {
       const size = 1 / Math.hypot(Math.cos(p), flat * Math.sin(p));
       [r, y] = [size * Math.cos(p), size * flat * flat * Math.sin(p)];
     } else {
-      const size = 1 / Math.hypot(Math.cos(p), Math.sin(p) / flat);
+      const size = 1 / Math.hypot(Math.cos(p) * Math.cos(l), Math.sin(p) / flat, (Math.cos(p) * Math.sin(l)) / this.wide);
       [r, y] = [size * Math.cos(p), size * Math.sin(p)];
     }
     return out.set(r * Math.cos(l), y, -r * Math.sin(l));
@@ -41,17 +43,17 @@ export class Figure {
   // その地点での、真上と真北の向き。極では、経度のとおりの向きを北とする
   axes(spot: Spot, up: THREE.Vector3, north: THREE.Vector3): void {
     this.place(spot, up);
-    up.set(up.x, up.y / this.flat ** 2, up.z).normalize();
+    up.set(up.x, up.y / this.flat ** 2, up.z / this.wide ** 2).normalize();
     const l = degToRad(spot.lon);
     north.set(-Math.sin(l), 0, -Math.cos(l)); // 東
-    north.crossVectors(up, north);
+    north.crossVectors(up, north).normalize();
   }
 }
 
 // 測るときの形。地球の緯度は、地図と同じく、表面に垂直な向きから測った値
 export function figureOf(kind: BodyKind): Figure {
-  const { equator, polar } = BODIES[kind];
-  return new Figure(polar / equator, !['mercury', 'venus', 'moon', 'mars'].includes(kind));
+  const { equator, across = equator, polar } = BODIES[kind];
+  return new Figure(polar / equator, GRAPHIC.includes(kind), across / equator);
 }
 
 const COMPASS = ['北', '北東', '東', '南東', '南', '南西', '西', '北西'];
@@ -94,7 +96,7 @@ export class Path {
   // 始点から、角度 a だけ進んだ所の位置
   private turn(a: number, out: THREE.Vector3): THREE.Vector3 {
     out.copy(this.start).multiplyScalar(Math.cos(a)).addScaledVector(this.side, Math.sin(a));
-    return out.divideScalar(Math.hypot(out.x, out.y / this.figure.flat, out.z));
+    return out.divideScalar(Math.hypot(out.x, out.y / this.figure.flat, out.z / this.figure.wide));
   }
 
   // 始点からの道のりが、全体の share(0..1)になる地点

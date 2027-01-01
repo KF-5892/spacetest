@@ -25,7 +25,7 @@ export interface HudCallbacks {
   onPlanet(kind: PlanetKind): void; // 計器盤で惑星を選んだ
 }
 
-const MARKERS = 14; // 同時に出せる目印の数
+const MARKERS = 24; // 同時に出せる目印の数。土星では、衛星が7つある
 
 export interface Marker {
   x: number; // 画面での位置(CSSピクセル)

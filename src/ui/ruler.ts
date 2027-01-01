@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { toCsv } from '../sky/almanac';
-import { BODIES } from '../sky/bodies';
+import { BODIES, isSatellite } from '../sky/bodies';
 import type { BodyKind } from '../sky/bodies';
 import { compass, figureOf, Path } from '../sky/geodesy';
 import type { Charted, Spot } from '../world/charted';
@@ -20,6 +20,7 @@ const REFRESH = 0.25;  // 線のどこが地形に隠れるかを調べ直す間
 const SVG = 'http://www.w3.org/2000/svg';
 const ZERO: Partial<Record<BodyKind, string>> = { // 標高の0とする面
   mercury: '半径2439.4 kmの球', venus: '半径6051.8 kmの球', earth: '海面', moon: '半径1737.4 kmの球', mars: '重力から決めた基準の面',
+  phobos: '半径11.1 kmの球', enceladus: '形に合わせた楕円体(3つの半径が256.3・251.2・248.3 km)',
 };
 
 type Point = readonly [x: number, y: number];
@@ -302,7 +303,9 @@ export class Ruler {
 
   // 断面図がまだない、またはない訳
   get lack(): string {
-    return this.chart?.layers.includes('height') ? '標高のデータを待っています' : '固い地面がないので、断面は出ません';
+    const { chart } = this;
+    if (chart?.layers.includes('height')) return '標高のデータを待っています';
+    return chart && isSatellite(chart.kind) ? 'この衛星の標高のデータはないので、断面は出ません' : '固い地面がないので、断面は出ません';
   }
 
   get profile(): Section | null {
@@ -357,7 +360,8 @@ export class Ruler {
   private keep(): void {
     const { profile, path, chart, kind } = this;
     if (!profile || !path || !chart || !kind) return;
-    const { name, equator, polar } = BODIES[kind];
+    const { name, equator, across = equator, polar } = BODIES[kind];
+    const shape = across === equator ? `赤道半径 ${equator} km・極半径 ${polar} km の回転楕円体` : `半径 ${equator}・${across}・${polar} km の楕円体(惑星の向き・進む向き・北極の向き)`;
     const [a, b] = [profile.stops[0], profile.stops[profile.stops.length - 1]];
     const note = (words: string) => [`# ${words}`];
     const day = new Date();
@@ -365,7 +369,7 @@ export class Ruler {
       note(`${name}の断面(コスモライナー)`),
       note(`A: ${spotText(a, 5)} 標高 ${number(a.height)} m`),
       note(`B: ${spotText(b, 5)} 標高 ${number(b.height)} m`),
-      note(`距離 ${path.km.toFixed(3)} km、Aを出る向きは北から東へ ${path.bearing.toFixed(1)}度。赤道半径 ${equator} km・極半径 ${polar} km の回転楕円体の上で計算`),
+      note(`距離 ${path.km.toFixed(3)} km、Aを出る向きは北から東へ ${path.bearing.toFixed(1)}度。${shape}の上で計算`),
       note(`緯度は${figureOf(kind).graphic ? '表面に垂直な向き' : '天体の中心'}から測った角度。標高の0は${ZERO[kind]}`),
       note(chart.credit),
       note(`この線を開くリンク: ${this.link()}`),

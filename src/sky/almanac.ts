@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import { AU_KM, BODIES, LIGHT_SPEED, PLANETS, density, escape, gravity, rotation } from './bodies';
-import type { BodyKind, PlanetKind } from './bodies';
-import { MASS } from './elements';
+import { AU_KM, BODIES, LIGHT_SPEED, MOONS, PLANETS, density, escape, gravity, homeOf, isMoon, isSatellite, massOf, rotation } from './bodies';
+import type { BodyKind, MoonKind, PlanetKind } from './bodies';
 import { magnitudeOf } from './magnitude';
-import { FIRST_DATE, LAST_DATE, eccentricity, inclination, meanDistance, moonAt, obliquity, planetAt, yearOf } from './orbits';
+import {
+  FIRST_DATE, LAST_DATE, eccentricity, inclination, meanDistance, monthOf, obliquity, orbitOf, planetAt, satelliteAt, yearOf,
+} from './orbits';
+import { SATELLITES } from './satellites';
 import type { Sky } from './stars';
 
 // 画面と天体の位置に使う日時。rate は、実際の1秒の間に進める秒数
@@ -21,16 +23,16 @@ export class Clock {
 }
 
 export const LIGHT_AU = AU_KM / LIGHT_SPEED; // 光が1天文単位を進む時間(秒)
-export const ALL: readonly BodyKind[] = [...PLANETS.slice(0, 3), 'moon', ...PLANETS.slice(3)];
+type Compared = PlanetKind | 'moon'; // 惑星の表では、月も惑星とならべる
+export const ALL: readonly Compared[] = [...PLANETS.slice(0, 3), 'moon', ...PLANETS.slice(3)];
 
-// 太陽から見た位置(天文単位)。月は、地球と月の重心のまわりを回る地球の揺れを無視する(最大で約4700km)
+// 太陽から見た位置(天文単位)。惑星が、衛星と共通の重心のまわりを回る揺れは無視する(地球で、最大約4700km)
 export function whereIs(kind: BodyKind, date: number, out = new THREE.Vector3()): THREE.Vector3 {
-  if (kind !== 'moon') return planetAt(kind, date, out);
-  return moonAt(date, out).divideScalar(AU_KM).add(planetAt('earth', date));
+  return isMoon(kind) ? satelliteAt(kind, date, out).divideScalar(AU_KM).add(planetAt(homeOf(kind), date)) : planetAt(kind, date, out);
 }
 
 export interface Sight {
-  kind: BodyKind;
+  kind: Compared;
   sun: number;            // 太陽からの距離(天文単位)
   earth: number | null;   // 地球からの距離
   size: number;           // 地球から見た直径(秒角)
@@ -64,23 +66,22 @@ export function sightsAt(date: number): Sight[] {
 const comma = (x: number, digits = 0) => x.toLocaleString('ja-JP', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const plain = (x: number, digits: number) => x.toFixed(digits);
 
-// 惑星どうしを比べる表。値は、表と CSV の両方に使う
-export interface Fact {
+// 惑星どうしや衛星どうしを比べる表。値は、表と CSV の両方に使う
+export interface Fact<K extends BodyKind = Compared> {
   title: string;
   unit: string;
-  value(kind: BodyKind): number | string | null;
+  value(kind: K): number | string | null;
   show?(value: number): string;
 }
 
-const asPlanet = (kind: BodyKind): PlanetKind | null => (kind === 'moon' ? null : kind);
+const asPlanet = (kind: Compared): PlanetKind | null => (kind === 'moon' ? null : kind);
 // 1日の長さ(時間)。太陽が真上に来てから、次に来るまで
 export function solarDay(kind: BodyKind): number {
-  const year = kind === 'moon' ? yearOf('earth') : yearOf(kind);
-  return Math.abs(24 / (24 / rotation(kind) - 1 / year));
+  return Math.abs(24 / (isSatellite(kind) ? 1 / monthOf(kind) - 1 / yearOf(homeOf(kind)) : 24 / rotation(kind) - 1 / yearOf(homeOf(kind))));
 }
 
 // 自転軸の傾き(度)。逆向きの自転は、90度を超える角度で表す。月は、地球を回る軌道からの傾き
-function tilt(kind: BodyKind): number {
+function tilt(kind: Compared): number {
   if (kind === 'moon') return 6.7;
   const angle = obliquity(kind, Date.UTC(2000, 0, 1));
   return rotation(kind) < 0 ? 180 - angle : angle;
@@ -88,7 +89,7 @@ function tilt(kind: BodyKind): number {
 
 export const FACTS: readonly Fact[] = [
   { title: '赤道半径', unit: 'km', value: (k) => BODIES[k].equator, show: (x) => comma(x) },
-  { title: '質量', unit: '10²⁴ kg', value: (k) => MASS[k], show: (x) => (x >= 100 ? comma(x) : plain(x, x < 0.1 ? 4 : 3)) },
+  { title: '質量', unit: '10²⁴ kg', value: massOf, show: (x) => (x >= 100 ? comma(x) : plain(x, x < 0.1 ? 4 : 3)) },
   { title: '密度', unit: 'g/cm³', value: density, show: (x) => plain(x, 2) },
   { title: '重力', unit: 'm/s²', value: gravity, show: (x) => plain(x, 2) },
   { title: '脱出速度', unit: 'km/s', value: escape, show: (x) => plain(x, x < 10 ? 2 : 1) },
@@ -107,7 +108,25 @@ export const FACTS: readonly Fact[] = [
   { title: '地面の気圧', unit: '', value: (k) => BODIES[k].press },
 ];
 
-export function factText(fact: Fact, kind: BodyKind): string {
+// 衛星どうしを比べる表
+export const MOON_FACTS: readonly Fact<MoonKind>[] = [
+  { title: '惑星', unit: '', value: (k) => BODIES[homeOf(k)].name },
+  { title: '平均の半径', unit: 'km', value: (k) => BODIES[k].mean, show: (x) => comma(x, x < 1000 ? 1 : 0) },
+  { title: '惑星の中心から(平均)', unit: '万 km', value: (k) => orbitOf(k) / 1e4, show: (x) => comma(x, x < 10 ? 2 : 1) },
+  { title: '惑星を回る周期', unit: '日', value: monthOf, show: (x) => plain(x, x < 10 ? 3 : 2) },
+  { title: '軌道のつぶれ方(離心率)', unit: '', value: (k) => (k === 'moon' ? 0.055 : SATELLITES[k].shape[0]), show: (x) => plain(x, 4) },
+  { title: '軌道の傾き', unit: '度。惑星の赤道から', value: (k) => (k === 'moon' ? '18.3〜28.6' : SATELLITES[k].shape[1]), show: (x) => plain(x, 1) },
+  { title: '質量', unit: '10²⁰ kg', value: (k) => 1e4 * massOf(k), show: (x) => (x >= 1 ? plain(x, x >= 100 ? 0 : 2) : x >= 0.01 ? plain(x, 3) : plain(x, 6)) },
+  { title: '密度', unit: 'g/cm³', value: density, show: (x) => plain(x, 2) },
+  { title: '重力', unit: 'm/s²', value: gravity, show: (x) => plain(x, x < 0.1 ? 4 : 2) },
+  { title: '脱出速度', unit: 'km/s', value: escape, show: (x) => plain(x, x < 0.1 ? 4 : 2) },
+  { title: '反射する光の割合', unit: '', value: (k) => (k === 'moon' ? null : BODIES[k].shine), show: (x) => plain(x, 2) },
+  { title: '気温', unit: '', value: (k) => BODIES[k].heat || null },
+  { title: '空気', unit: '', value: (k) => BODIES[k].air || null },
+  { title: '見つけた人', unit: '', value: (k) => (k === 'moon' ? null : BODIES[k].found) },
+];
+
+export function factText<K extends BodyKind>(fact: Fact<K>, kind: K): string {
   const value = fact.value(kind);
   return value === null ? '─' : typeof value === 'number' ? (fact.show ? fact.show(value) : String(value)) : value;
 }
@@ -117,15 +136,17 @@ export function toCsv(rows: readonly (readonly (string | number)[])[]): string {
   return '\ufeff' + rows.map((row) => row.map((cell) => (/[",\n]/.test(String(cell)) ? `"${String(cell).replaceAll('"', '""')}"` : cell)).join(',')).join('\r\n') + '\r\n';
 }
 
-export function factsCsv(): string {
+function listCsv<K extends BodyKind>(kinds: readonly K[], facts: readonly Fact<K>[]): string {
   return toCsv([
-    ['天体', ...FACTS.map(({ title, unit }) => (unit ? `${title}(${unit})` : title))],
-    ...ALL.map((kind) => [BODIES[kind].name, ...FACTS.map((fact) => {
+    ['天体', ...facts.map(({ title, unit }) => (unit ? `${title}(${unit})` : title))],
+    ...kinds.map((kind) => [BODIES[kind].name, ...facts.map((fact) => {
       const value = fact.value(kind);
       return value === null ? '' : typeof value === 'number' ? Number(value.toPrecision(6)) : value;
     })]),
   ]);
 }
+export const factsCsv = (): string => listCsv(ALL, FACTS);
+export const moonFactsCsv = (): string => listCsv(MOONS, MOON_FACTS);
 
 // sky は、星座を調べるための星のデータ。まだ届いていなければ null で、その欄は空になる
 export function sightsCsv(date: number, sky: Sky | null): string {
@@ -144,7 +165,7 @@ export function sightsCsv(date: number, sky: Sky | null): string {
 export function distanceText(km: number): string {
   if (km >= 1e8) return `${(km / 1e8).toFixed(km >= 1e9 ? 1 : 2)}億 km`;
   if (km >= 1e4) return `${(km / 1e4).toFixed(km >= 1e6 ? 0 : 1)}万 km`;
-  return `${Math.round(km).toLocaleString('ja-JP')} km`;
+  return `${comma(km, km < 99.95 ? 1 : 0)} km`;
 }
 
 export function lightText(seconds: number): string {

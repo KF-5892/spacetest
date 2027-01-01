@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { distanceText } from '../sky/almanac';
-import { AU_KM, BODIES } from '../sky/bodies';
+import { AU_KM, BODIES, SYSTEMS, homeOf } from '../sky/bodies';
 import type { BodyKind } from '../sky/bodies';
 import { CALLED, GROUPS } from '../sky/called';
 import { equatorial } from '../sky/orbits';
@@ -76,7 +76,7 @@ export class SkyGuide {
   private readonly tmp = new THREE.Vector3();
   private readonly back = new THREE.Quaternion();
   private finds: Find[] = [];
-  private found: BodyKind | null = null; // finds を作ったときにいた天体
+  private found: BodyKind | null = null; // finds を作ったときにいた惑星
 
   constructor(private readonly heavens: Heavens) {}
 
@@ -101,7 +101,7 @@ export class SkyGuide {
   read(way: THREE.Vector3, reach: number, discs: readonly Disc[]): Sight | null {
     const { sky, wanderers } = this.heavens;
     const at = this.inward(way, this.tmp);
-    const disc = discs.find((one) => way.angleTo(one.way) < Math.max(one.half, 0.5 * reach));
+    const disc = discs.filter((one) => way.angleTo(one.way) < Math.max(one.half, 0.5 * reach)).sort((a, b) => a.km - b.km)[0] as Disc | undefined; // 手前のもの
     const spot = `赤経 ${equatorialText(at).replace(' ', ' 赤緯 ')}`;
     if (disc) {
       const lit = disc.lit === null ? '' : ` ${Math.round(100 * disc.lit)}%が光る`;
@@ -187,11 +187,12 @@ export class SkyGuide {
   // 読み込みが済むまでは、空
   get all(): readonly Find[] {
     const { heavens, heavens: { sky, home, wanderers } } = this;
-    if (sky && home !== this.found) {
-      this.found = home;
+    const base = homeOf(home);
+    if (sky && base !== this.found) {
+      this.found = base;
       const called = (key: string | number) => CALLED[key]?.split(' ') ?? [];
       const body = (name: string, latin: string, way: () => THREE.Vector3, also: string[] = []): Find => ({ words: name, also: [latin, ...also], name, listed: true, way });
-      const near: BodyKind[] = home === 'earth' || home === 'moon' ? ['earth', 'moon'] : [home];
+      const near: BodyKind[] = [base, ...SYSTEMS[base]];
       const numbers = new Map(sky.stars.map((star) => [star.id, star.way]));
       this.finds = [
         body('太陽', 'Sun', () => this.turned(heavens.sunward)),

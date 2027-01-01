@@ -3,7 +3,7 @@ import type { BodyKind } from '../sky/bodies';
 
 // 緯度と経度で読める景色。宇宙から見た惑星(mapped.ts)と、実際の地形に降りた地表(site/site.ts)が、同じ道具(ui/maptools.ts)で使える
 
-export type Layer = 'look' | 'strong' | 'radar' | 'height' | 'slope' | 'deep';
+export type Layer = 'look' | 'strong' | 'radar' | 'infra' | 'height' | 'slope' | 'deep';
 
 // 景色に重ねるものと、その切り替え
 export interface Views {
@@ -55,6 +55,7 @@ export interface Charted {
   readonly legend: Legend | null;
   readonly credit: string; // 写真や標高の出典
   grid?: boolean; // 経緯線を引くか。宇宙から見た惑星では、別に受け取る
+  readonly lit?: boolean; // 夜の側も照らして見せる地図か
   nameOf(layer: Layer): string;
   setLayer(layer: Layer): void;
   request(near: boolean): void;

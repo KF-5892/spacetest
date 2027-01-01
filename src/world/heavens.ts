@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { BodyKind, PlanetKind } from '../sky/bodies';
-import { PLANETS } from '../sky/bodies';
+import { PLANETS, homeOf } from '../sky/bodies';
 import { whereIs } from '../sky/almanac';
 import { magnitudeOf } from '../sky/magnitude';
 import { equatorial, planetAt, poleAt } from '../sky/orbits';
@@ -253,7 +253,7 @@ export class Heavens {
     [this.home, this.date] = [kind, date];
     const eye = whereIs(kind, date);
     this.sunward.copy(eye).negate().normalize();
-    this.wanderers = PLANETS.filter((other) => other !== kind && !(kind === 'moon' && other === 'earth')).map((other) => {
+    this.wanderers = PLANETS.filter((other) => other !== homeOf(kind)).map((other) => {
       const at = planetAt(other, date);
       const magnitude = magnitudeOf(other, eye, at, date);
       const au = at.sub(eye).length();

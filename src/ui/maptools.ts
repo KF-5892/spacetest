@@ -36,7 +36,7 @@ export function titleOf({ place, around, near }: Named): string {
   const long = size >= 1 ? `${number(size)} km` : size >= 0.01 ? `${Math.round(1000 * size)} m` : '';
   if (around) return `${around.title} (${place.title}${near ? ' 付近' : long && ` ${long}`})`;
   const name = `${place.title}${place.type && !place.title.includes(place.type) && !(place.famous && place.type.startsWith('(')) ? ` ${place.type}` : ''}`;
-  return near ? `${name}(${long})付近` : `${name}${long && ` ${long}`}`;
+  return near ? `${name}${long ? `(${long})` : ' '}付近` : `${name}${long && ` ${long}`}`;
 }
 
 // 全角と半角、大文字と小文字、平仮名と片仮名、ラテン文字の上下の記号、空白と中点の違いを除く

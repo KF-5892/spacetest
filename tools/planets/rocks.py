@@ -185,7 +185,7 @@ def relief(folder, name, height, east, north):
 
 
 def heights(folder, name, height, wide=1080, tall=540, step=20):
-    """標高の升目(20m刻みの整数)。左の升との差を、下の桁と上の桁に分けて並べ、deflate で縮める"""
+    """標高の升目(step m 刻みの整数)。左の升との差を、下の桁と上の桁に分けて並べ、deflate で縮める"""
     grid = np.round(np.array(Image.fromarray(height).resize((wide, tall), Image.BOX)) / step).astype(np.int32)
     change = np.diff(grid, axis=1, prepend=0)
     change[1:, 0] = np.diff(grid[:, 0])

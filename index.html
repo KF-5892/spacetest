@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#01030a" />
-    <meta name="description" content="コスモライナー — 太陽系の8惑星を、実際の観測から作った地図で探検できる宇宙遊覧アプリ" />
+    <meta name="description" content="コスモライナー — 太陽系の8惑星と主な衛星を、実際の観測から作った地図で探検できる宇宙遊覧アプリ" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='34' fill='%237fd4ff'/%3E%3Ccircle cx='38' cy='42' r='12' fill='%23dff2ff'/%3E%3C/svg%3E" />
     <title>コスモライナー — 宇宙遊覧ツアー (PoC)</title>
   </head>
@@ -204,7 +204,7 @@
           <button id="planets-btn" class="secondary">惑星を選ぶ</button>
         </div>
         <div class="menu-sub">「自由に飛ぶ」は手動操縦。東京の街、月や火星の実際の地形、木星などの雲の中へ降りられます</div>
-        <div class="menu-sub">「惑星を選ぶ」では、8惑星を、実際の観測から作った地図で調べられます</div>
+        <div class="menu-sub">「惑星を選ぶ」では、8惑星と月など20の衛星を、実際の観測から作った地図で調べられます</div>
         <div class="menu-sub turn-note">横向きにすると、窓が広く見えます</div>
         <label class="comfort"><input type="checkbox" id="comfort-check" /> 快適モード(揺れ・視野演出を抑える)</label>
         <div class="footnote">Phase 0 技術検証ビルド ┆ 音が出ます。音量は右上のボタンで変えられます</div>
@@ -218,42 +218,64 @@
         <div class="chart-head">
           <h2>太陽系の地図</h2>
           <div id="chart-tabs" class="choice" role="group" aria-label="表示の切り替え">
-            <button data-tab="now">惑星の位置</button>
+            <button data-tab="now">惑星</button>
+            <button data-tab="moons">衛星</button>
             <button data-tab="facts">くらべる</button>
           </div>
           <button id="chart-close" aria-label="太陽系の地図を閉じる">×</button>
         </div>
         <div class="chart-now">
           <div class="chart-time">
-            <input type="date" id="chart-date" aria-label="日付" />
-            <button id="chart-today">今日</button>
+            <input type="date" id="chart-date" aria-label="日付(世界時)" />
+            <input type="time" id="chart-hour" class="for-moons" aria-label="時刻(世界時)" />
+            <span class="for-moons">世界時</span>
+            <button id="chart-today">いま</button>
             <div id="chart-rates" class="choice" role="group" aria-label="時間の進め方">
-              <button data-days="0">実際の速さ</button><button data-days="1">1日/秒</button><button data-days="10">10日/秒</button><button data-days="100">100日/秒</button>
+              <button data-days="0">実際の速さ</button><button data-days="0.0416667" class="for-moons">1時間/秒</button><button data-days="1">1日/秒</button><button data-days="10">10日/秒</button><button data-days="100" class="for-planets">100日/秒</button>
             </div>
           </div>
           <div class="chart-body">
-            <div class="chart-view">
+            <div class="chart-view for-planets">
               <svg id="chart-map" role="group" aria-label="北から見た惑星の並び"></svg>
               <div id="chart-scales" class="choice" role="group" aria-label="間隔の表し方">
                 <button data-scale="even">見やすい間隔</button><button data-scale="true">本当の間隔</button><button data-scale="inner">内側の4つ</button>
               </div>
             </div>
+            <div class="chart-view for-moons">
+              <div id="moons-planets" class="choice" role="group" aria-label="どの惑星の衛星か"></div>
+              <svg id="moons-map" role="group"></svg>
+              <div id="moons-looks" class="choice" role="group" aria-label="どこから見るか">
+                <button data-look="sky">地球から見る</button><button data-look="close">内側を拡大</button><button data-look="north">北から見る</button>
+              </div>
+            </div>
             <div class="chart-side">
               <button id="chart-go"></button>
+              <div id="chart-kin" class="for-planets" role="group" aria-label="衛星"></div>
               <p id="chart-note"></p>
-              <table>
+              <table class="for-planets">
                 <thead><tr><th>天体</th><th>太陽から</th><th>地球から</th><th>光で</th></tr></thead>
                 <tbody id="chart-list"></tbody>
               </table>
-              <button id="chart-sights-csv" class="plain">この日の値を保存 (CSV)</button>
+              <button id="chart-sights-csv" class="plain for-planets">この日の値を保存 (CSV)</button>
+              <table class="for-moons">
+                <thead><tr><th>衛星</th><th>東西</th><th>南北</th><th>現象</th></tr></thead>
+                <tbody id="moons-list"></tbody>
+              </table>
+              <h3 class="for-moons">この日の現象(世界時。地球で見える時刻)</h3>
+              <ol id="moons-events" class="for-moons"></ol>
+              <button id="moons-csv" class="plain for-moons">位置の移り変わりを保存 (CSV)</button>
             </div>
           </div>
-          <p class="chart-foot">北から見下ろした図で、右が春分点の方向です。位置は、NASA/JPL の天体暦 DE421 に合わせた軌道から計算しています(1950〜2050年)。惑星の丸は、実際より大きく描いています。</p>
+          <p class="chart-foot for-moons">地球の中心から見た向きで、上が天の北、左が東です(望遠鏡では、逆さまや裏返しに見えることがあります)。経過 = 惑星の前を通る、影の経過 = 衛星の影が惑星の上を通る、掩蔽(えんぺい) = 惑星の裏に隠れる、食 = 惑星の影に入る。位置は、NASA/JPL の衛星暦に合わせた式から計算し(1950〜2050年)、現象は衛星の中心で判定しています。時刻の誤差は、イオで約20秒、カリストで約2分、土星のイアペトゥスで約10分までです(惑星の端をかすめるときは、もっと大きくなります)。衛星の丸は、実際より大きく描いています。「北から見る」は、中心に近い所ほど広げて描いています。</p>
+          <p class="chart-foot for-planets">北から見下ろした図で、右が春分点の方向です。位置は、NASA/JPL の天体暦 DE421 に合わせた軌道から計算しています(1950〜2050年)。惑星の丸は、実際より大きく描いています。</p>
         </div>
         <div class="chart-compare">
           <div class="scroll"><svg id="chart-sizes" role="img" aria-label="惑星と月の大きさくらべ"></svg></div>
           <div class="scroll"><table id="chart-facts"></table></div>
-          <button id="chart-facts-csv" class="plain">表を保存 (CSV)</button>
+          <button id="chart-facts-csv" class="plain">惑星の表を保存 (CSV)</button>
+          <h3>主な衛星</h3>
+          <div class="scroll"><table id="chart-moon-facts"></table></div>
+          <button id="chart-moon-facts-csv" class="plain">衛星の表を保存 (CSV)</button>
           <p class="chart-foot">大きさくらべの図は、どれも同じ縮尺です。重力は赤道での値で、自転で軽くなる分は含みません。木星より外側の質量は、衛星を含みます(違いは0.03%以下)。月の「太陽から」は地球と同じとみなし、公転・離心率・軌道の傾きは、地球のまわりの値です。自転の周期の「−」と、90度を超える軸の傾きは、逆向きの自転を表します。衛星の数は、2026年の時点です。</p>
         </div>
       </div>
@@ -273,6 +295,10 @@
           <dd>木星・土星・天王星・海王星の地図と土星の輪、火星の色: <a href="https://archive.stsci.edu/hlsp/opal" target="_blank" rel="noopener">NASA/ESA ハッブル宇宙望遠鏡</a>(2018〜2026年の観測)の画像を加工して作成</dd>
           <dd>地形の名前: <a href="https://planetarynames.wr.usgs.gov/" target="_blank" rel="noopener">Gazetteer of Planetary Nomenclature</a>(国際天文学連合 IAU、USGS、NASA)</dd>
           <dd>惑星の位置と質量: NASA/JPL の天体暦 DE421。大きさと自転: IAU の作業部会の値(2015年)。惑星の明るさと色: <a href="https://arxiv.org/abs/1609.05048" target="_blank" rel="noopener">Mallama ほか(2017)</a></dd>
+          <dt>衛星</dt>
+          <dd>地図: <a href="https://astrogeology.usgs.gov/search" target="_blank" rel="noopener">USGS Astrogeology Science Center</a> が公開している地図を加工して作成。フォボス = NASA(バイキング)、P. Stooke(西オンタリオ大学)。木星の衛星 = NASA/JPL(ガリレオ、ボイジャー)。土星の衛星 = NASA/JPL/SSI/DLR(カッシーニ、ボイジャー)。トリトン = NASA/JPL(ボイジャー2号)</dd>
+          <dd>標高: フォボス = ESA/DLR/FU Berlin(マーズ・エクスプレス)。エンケラドス = <a href="https://doi.org/10.5194/isprs-annals-V-3-2020-579-2020" target="_blank" rel="noopener">Bland ほか(2020)</a></dd>
+          <dd>位置と質量: NASA/JPL の衛星の天体暦。大きさと自転: IAU の作業部会の値(2015年)。色: 木星の衛星 = <a href="https://arxiv.org/abs/2009.05467" target="_blank" rel="noopener">Mayorga ほか(2020)</a>、土星の衛星 = <a href="https://arxiv.org/abs/2111.15541" target="_blank" rel="noopener">Filacchione ほか(2022)</a>、フォボス = <a href="https://arxiv.org/abs/2403.12156" target="_blank" rel="noopener">Fornasier ほか(2024)</a></dd>
           <dt>星空</dt>
           <dd>星: <a href="https://heasarc.gsfc.nasa.gov/W3Browse/star-catalog/bsc5p.html" target="_blank" rel="noopener">輝星カタログ 第5版</a>(Hoffleit・Warren 1991、NASA HEASARC)。距離 = van Altena ほか(1995)の視差と、論文の値。名前 = <a href="https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt" target="_blank" rel="noopener">国際天文学連合 IAU の一覧</a>(CC BY)。惑星の明るさ = <a href="https://arxiv.org/abs/1808.01973" target="_blank" rel="noopener">Mallama・Hilton(2018)</a>の式</dd>
           <dd>星座: 線と、名前の位置 = <a href="https://github.com/ofrohn/d3-celestial" target="_blank" rel="noopener">d3-celestial</a>(© 2015 Olaf Frohn、BSD 3-Clause)、境界 = Delporte(1930)と Roman(1987)、日本語の名前 = 国立天文台。This app makes use of data from the <a href="https://doi.org/10.26093/cds/vizier" target="_blank" rel="noopener">VizieR</a> catalogue access tool, CDS, Strasbourg, France</dd>

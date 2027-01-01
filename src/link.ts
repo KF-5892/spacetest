@@ -1,4 +1,4 @@
-import { PLANETS } from './sky/bodies';
+import { MOONS, PLANETS } from './sky/bodies';
 import type { BodyKind } from './sky/bodies';
 import type { Spot, Views } from './world/charted';
 
@@ -26,7 +26,7 @@ const fixed = (values: readonly number[], digits: number) => values.map((value) 
 export function encode({ orbit, land, at: [a, b, high], look: [heading, tilt], date, layer, views, line, site }: Link): string {
   const parts = [
     orbit ? `orbit=${orbit}` : `land=${land}`,
-    `at=${fixed([a, b], 6)},${fixed([high], 1)}`,
+    `at=${fixed([a, b], 6)},${fixed([high], orbit && high < 1000 ? 3 : 1)}`,
     `look=${fixed([Number(heading.toFixed(2)) % 360, tilt], 2)}`,
     `date=${new Date(date).toISOString().replace(/\.\d+/, '')}`,
     ...(layer ? [`map=${layer}`] : []),
@@ -47,7 +47,7 @@ export function decode(hash: string): Link | null {
     return values.length === count && values.every((value) => Number.isFinite(value) && Math.abs(value) < 1e9) ? values : null;
   };
   const words = (name: string) => /^[a-z0-9]+$/i.exec(parts.get(name) ?? '')?.[0];
-  const orbit = [...PLANETS, 'moon' as const].find((kind) => kind === parts.get('orbit')) ?? null;
+  const orbit = [...PLANETS, ...MOONS].find((kind) => kind === parts.get('orbit')) ?? null;
   const land = words('land') ?? null;
   const at = numbers('at', 3);
   const look = numbers('look', 2);

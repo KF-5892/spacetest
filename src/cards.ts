@@ -3,6 +3,10 @@ import type { Zone } from './atmosphere';
 import { GIANT_AIR } from './giantair';
 import type { Giant } from './giantair';
 import { SITE_CARDS } from './sitecards';
+import { distanceText } from './sky/almanac';
+import { BODIES, homeOf } from './sky/bodies';
+import type { SatelliteKind } from './sky/bodies';
+import { monthOf, orbitOf } from './sky/orbits';
 import type { Line, Profile } from './ui/profile';
 
 // 解説カードの中身(FR-22)。天体や見どころの名前で引く。実際の地形や、巨大惑星の大気に降りる場所のものは sitecards.ts にある。
@@ -16,6 +20,25 @@ export interface Card {
   readonly note?: string; // この画面での見せ方が、実際と違うところ
   readonly sources: readonly (readonly [name: string, url: string])[];
 }
+
+// 衛星のカード。大きさ・軌道・気温・空気・見つけた人は、天体のデータから書く
+function moon(kind: SatelliteKind, text: string, links: readonly (readonly [name: string, url: string])[], note?: string): Card {
+  const { equator, across, polar, mean, heat, air, press, found } = BODIES[kind];
+  const home = BODIES[homeOf(kind)].name;
+  const round = equator / polar < 1.1;
+  const days = monthOf(kind);
+  const figures: [string, string][] = [
+    round ? ['直径', `${Math.round(2 * mean).toLocaleString('ja-JP')} km`] : ['大きさ', `${[equator, across, polar].map((r) => Math.round(2 * r)).join('×')} km`],
+    [`${home}の中心から`, `平均${distanceText(orbitOf(kind))}`],
+    [`${home}を1周する時間`, `${days < 1 ? `${(24 * days).toFixed(1)}時間` : `${days.toFixed(days < 10 ? 2 : 1)}日`}(自転も同じ)`],
+  ];
+  if (heat) figures.push(['地面の気温', heat]);
+  if (air && air !== 'なし') figures.push(['空気', air]);
+  if (press !== 'ほぼ0') figures.push(['地面の気圧', press]);
+  figures.push(['見つけた人', found]);
+  return { figures, text, note, sources: links };
+}
+const UNMAPPED = '近くまで行った探査機は、1986年のボイジャー2号だけで、全体を写した地図がありません。大きさと色だけを合わせています。';
 
 export const CARDS: Readonly<Record<string, Card | undefined>> = {
   ...SITE_CARDS,
@@ -144,6 +167,118 @@ export const CARDS: Readonly<Record<string, Card | undefined>> = {
     note: '輪は、実際には暗くてほとんど見えません。ここでは、位置が分かるように線で描いています。',
     sources: [['NASA', 'https://science.nasa.gov/neptune/neptune-facts/']],
   },
+
+  フォボス: moon(
+    'phobos',
+    '火星のすぐ近くを、1日に約3回まわる、いびつな形の衛星です。大きなクレーター、スティックニーの幅は約9 kmです。火星に少しずつ近づいていて、5,000万年後には、火星に落ちるか、ばらばらになって輪になると考えられています。2026年10月に打ち上げられた日本の探査機MMXは、ここの砂を持ち帰る計画です。',
+    [['NASA', 'https://science.nasa.gov/mars/moons/phobos/'], ['JAXA', 'https://global.jaxa.jp/press/2026/10/20261020-1_e.html']],
+    '細長い楕円体で描いています。実際の凹凸は、「標高」の地図で分かります。地図は、探査機バイキングの写真から作られたものです。',
+  ),
+  ダイモス: moon(
+    'deimos',
+    'フォボスより小さく、もっと遠くを回っています。厚さ100 mもあるかもしれない砂に覆われていて、いちばん大きなクレーターでも、幅は約2.3 kmです。',
+    [['NASA', 'https://science.nasa.gov/mars/moons/deimos/']],
+    '使える全球の地図が見つからなかったので、大きさ・形・色だけを合わせています。',
+  ),
+  イオ: moon(
+    'io',
+    '太陽系でいちばん火山の活動が盛んな天体です。数百の火山があり、溶岩を数十 kmの高さまで噴き上げるものもあります。木星と、外側を回るエウロパとガニメデに引かれて、地面は最大100 mも上下します。この力が生む熱で、地下がとけています。',
+    [['NASA', 'https://science.nasa.gov/jupiter/jupiter-moons/io/facts/']],
+    '元の地図は、色の違いが大きく写る波長の写真です。「見た目の色」では違いを縮め、「色を強調」では元に近い色で描いています。',
+  ),
+  エウロパ: moon(
+    'europa',
+    '厚さ15〜25 kmの氷の下に、深さ60〜150 kmの海があると考えられています。水の量は、地球の海の2倍にもなるかもしれません。地面は、古くても4,000万〜9,000万年前のものです。2024年に打ち上げられた探査機エウロパ・クリッパーが、木星へ向かっています。',
+    [['NASA', 'https://science.nasa.gov/jupiter/jupiter-moons/europa/europa-facts/'], ['NASA(クリッパー)', 'https://science.nasa.gov/jupiter/jupiter-moons/europa/']],
+  ),
+  ガニメデ: moon(
+    'ganymede',
+    '太陽系でいちばん大きな衛星で、惑星の水星よりも大きい天体です。自分の磁場を持つと分かっている衛星は、ここだけです。厚さ約150 kmの氷の下に、深さ約100 kmの海があるとみられます。暗い所は古くてクレーターが多く、明るい所には溝が並んでいます。',
+    [['NASA', 'https://science.nasa.gov/jupiter/jupiter-moons/ganymede/facts/']],
+  ),
+  カリスト: moon(
+    'callisto',
+    '岩と氷でできた地面は、太陽系の中でいちばん古く、クレーターがいちばん多いとされます。できたのは、約40億年前です。深さ約250 kmの所に、塩からい海が隠れているかもしれません。',
+    [['NASA', 'https://science.nasa.gov/jupiter/jupiter-moons/callisto/facts/']],
+  ),
+  ミマス: moon(
+    'mimas',
+    '直径の約3分の1もあるクレーター、ハーシェルが目立ちます。まん中の山の高さは、約6 kmです。地面には、海があるはっきりした証拠は見つかっていません。それなのに、自転のゆれと軌道の動きは、氷の下に今も海があることを示しています。',
+    [['NASA', 'https://science.nasa.gov/saturn/moons/mimas/'], ['土星の衛星の研究のまとめ(2024年)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11255024/']],
+  ),
+  エンケラドス: moon(
+    'enceladus',
+    '太陽系の中で、いちばんよく光を反射する、まっ白な天体です。南極の近くの割れ目から、氷の粒とガスが噴き出しています。2005年に探査機カッシーニが見つけました。元は、氷の下に広がる海の水です。噴き出した氷は、土星のE環になっています。',
+    [['NASA', 'https://science.nasa.gov/saturn/moons/enceladus/'], ['NASA(ミマス)', 'https://science.nasa.gov/saturn/moons/mimas/']],
+    '噴き出す氷の粒と、E環は描いていません。南極の割れ目には、バグダッド溝などの名前が付いています。',
+  ),
+  テティス: moon(
+    'tethys',
+    '密度は水よりわずかに小さく、ほとんどが氷だとみられます。直径の約4割もあるクレーター、オデュッセウスと、長さ1,000 kmを超えるイタカ谷が目立ちます。谷の深さは、3〜5 kmです。',
+    [['NASA', 'https://science.nasa.gov/saturn/moons/tethys/']],
+  ),
+  ディオネ: moon(
+    'dione',
+    '片側に見える明るい筋は、谷の壁にむき出しになった氷の崖です。高さ数百 mのものもあります。ディオネが1周する間に、内側のエンケラドスは、ちょうど2周します。',
+    [['NASA', 'https://science.nasa.gov/saturn/moons/dione/']],
+  ),
+  レア: moon(
+    'rhea',
+    '土星の衛星の中で、タイタンの次に大きな衛星です。探査機カッシーニは2010年に、酸素と二酸化炭素を含む、ごく薄い大気を見つけました。',
+    [['NASA', 'https://science.nasa.gov/saturn/moons/rhea/']],
+  ),
+  タイタン: moon(
+    'titan',
+    '厚い窒素の大気を持つ衛星です。地球のほかで、表面に液体があると分かっている天体は、ここだけです。ただし水ではなく、液体のメタンやエタンが、雨や川や湖になっています。地下には、水の海が広がると考えられてきましたが、2025年の研究は、とけかけた氷の層だとしています。',
+    [
+      ['NASA', 'https://science.nasa.gov/saturn/moons/titan/facts/'],
+      ['NASA(地下の研究)', 'https://www.jpl.nasa.gov/news/nasa-study-suggests-saturns-moon-titan-may-not-have-global-ocean/'],
+      ['ESA(ホイヘンスの測定)', 'https://www.esa.int/Our_Activities/Space_Science/Results_from_Mars_Express_and_Huygens/Titan_s_turbulence_surprises_scientists'],
+    ],
+    '目で見える光では、もやしか見えません。地面は、「地表(赤外線)」の地図で見られます。もやの色は、およその色です。気圧は、2005年に着陸した探査機ホイヘンスが測った値です。',
+  ),
+  イアペトゥス: moon(
+    'iapetus',
+    '進む向きの側は石炭のように暗く、反対の側は明るい、2つの顔を持つ衛星です。赤道に沿って、高さ約10 kmの山が並んでいます。',
+    [['NASA', 'https://science.nasa.gov/saturn/moons/iapetus/']],
+    '元の地図では、明るさの差が縮められています。ここでは、観測された反射の割合に合わせて、広げています。',
+  ),
+  ミランダ: moon(
+    'miranda',
+    '直径500 kmに満たない小さな衛星なのに、アメリカのグランドキャニオンの最大12倍も深い谷があります。「コロナ」と呼ばれる大きな地形も3つあり、ほかの天体では見つかっていません。',
+    [['NASA', 'https://science.nasa.gov/uranus/moons/miranda/']],
+    UNMAPPED,
+  ),
+  アリエル: moon(
+    'ariel',
+    '天王星の大きな5つの衛星の中で、いちばん明るい衛星です。地面も、天王星の衛星の中で、いちばん若いとみられます。両側を断層に挟まれた谷が、地面を横切っています。',
+    [['NASA', 'https://science.nasa.gov/uranus/moons/ariel/']],
+    UNMAPPED,
+  ),
+  ウンブリエル: moon(
+    'umbriel',
+    '天王星の大きな衛星の中で、いちばん暗い衛星です。当たった光の16%しか反射しません。直径約140 kmの明るい輪の模様があり、でき方は分かっていません。',
+    [['NASA', 'https://science.nasa.gov/uranus/moons/umbriel/']],
+    UNMAPPED,
+  ),
+  チタニア: moon(
+    'titania',
+    '天王星でいちばん大きな衛星です。長さ約1,500 kmの、断層でできた谷があります。2023年の研究は、チタニア・オベロン・アリエル・ウンブリエルの4つには、氷の下に海がありそうだとしています。',
+    [['NASA', 'https://science.nasa.gov/uranus/moons/titania/'], ['NASA(海の研究)', 'https://www.jpl.nasa.gov/news/new-study-of-uranus-large-moons-shows-4-may-hold-water/']],
+    UNMAPPED,
+  ),
+  オベロン: moon(
+    'oberon',
+    '天王星で2番目に大きな衛星です。ウンブリエルのようにクレーターが多く、高さ約6 kmの山が、少なくとも1つあります。',
+    [['NASA', 'https://science.nasa.gov/uranus/moons/oberon/']],
+    UNMAPPED,
+  ),
+  トリトン: moon(
+    'triton',
+    '太陽系の大きな衛星の中で、ただ1つ、惑星の自転と逆向きに回っています。海王星の外側にあった小さな天体が、海王星に捕らえられたものと考えられています。1989年に探査機ボイジャー2号は、高さ8 kmまで噴き上がり、風下へ140 kmも流れる煙を写しました。',
+    [['NASA', 'https://science.nasa.gov/neptune/moons/triton/'], ['NASA(海王星の衛星)', 'https://science.nasa.gov/neptune/moons/facts/']],
+    '北側の一様な灰色の所は、写真がない所です。',
+  ),
 
   巨大サンゴ: {
     figures: [

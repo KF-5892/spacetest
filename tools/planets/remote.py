@@ -14,6 +14,7 @@ import requests
 
 USGS = 'https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/'
 VENUS_BASE = 800  # 金星の標高の地図は、半径6,051.0 kmの球からの高さ。ほかの資料に合わせ、平均の半径6,051.8 kmからの高さに直すときに引く(m)
+LOCAL = os.environ.get('PLANET_SOURCE', '')  # 元のファイルを先に取り寄せてあれば、その置き場所。なければ、必要な行だけを取り寄せる
 CACHE = os.environ.get('PLANET_CACHE', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cache'))
 
 # TIFF の見出しに出てくる、値の種類。番号ごとの、numpy での型
@@ -23,6 +24,11 @@ local = threading.local()
 
 
 def fetch(url, start=None, count=None):
+    here = os.path.join(LOCAL, os.path.basename(url))
+    if LOCAL and os.path.exists(here):
+        with open(here, 'rb') as file:
+            file.seek(start or 0)
+            return file.read() if count is None else file.read(count)
     if not hasattr(local, 'session'):
         local.session = requests.Session()
     headers = {} if start is None else {'Range': f'bytes={start}-{start + count - 1}'}
