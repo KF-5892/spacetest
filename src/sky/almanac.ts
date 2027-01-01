@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { AU_KM, BODIES, LIGHT_SPEED, PLANETS, density, escape, gravity, rotation } from './bodies';
 import type { BodyKind, PlanetKind } from './bodies';
 import { MASS } from './elements';
+import { magnitudeOf } from './magnitude';
 import { FIRST_DATE, LAST_DATE, eccentricity, inclination, meanDistance, moonAt, obliquity, planetAt, yearOf } from './orbits';
+import type { Sky } from './stars';
 
 // 画面と天体の位置に使う日時。rate は、実際の1秒の間に進める秒数
 export class Clock {
@@ -34,6 +36,8 @@ export interface Sight {
   size: number;           // 地球から見た直径(秒角)
   apart: number;          // 太陽から何度離れて見えるか。東(夕方の空)が正
   lit: number;            // 光っている部分の割合
+  way: THREE.Vector3;     // 地球から見た向き
+  magnitude: number | null; // 地球から見た明るさ(等級)。月の式は持っていない
 }
 
 // その日時の、天体の見え方
@@ -41,7 +45,7 @@ export function sightsAt(date: number): Sight[] {
   const earth = planetAt('earth', date);
   return ALL.map((kind) => {
     const at = whereIs(kind, date);
-    if (kind === 'earth') return { kind, sun: at.length(), earth: null, size: 0, apart: 0, lit: 1 };
+    if (kind === 'earth') return { kind, sun: at.length(), earth: null, size: 0, apart: 0, lit: 1, way: at, magnitude: null };
     const way = at.clone().sub(earth);
     const far = way.length();
     const toSun = earth.clone().negate();
@@ -52,6 +56,7 @@ export function sightsAt(date: number): Sight[] {
       size: (2 * BODIES[kind].equator / (far * AU_KM)) * 206264.8,
       apart: side * THREE.MathUtils.radToDeg(toSun.angleTo(way)),
       lit: (1 + Math.cos(alpha)) / 2,
+      way: way.divideScalar(far), magnitude: kind === 'moon' ? null : magnitudeOf(kind, earth, at, date),
     };
   });
 }
@@ -96,6 +101,7 @@ export const FACTS: readonly Fact[] = [
   { title: '自転軸の傾き', unit: '度', value: tilt, show: (x) => plain(x, x < 0.1 ? 2 : 1) },
   { title: '衛星の数', unit: '', value: (k) => (k === 'moon' ? null : BODIES[k].moons) },
   { title: '輪', unit: '', value: (k) => BODIES[k].ring },
+  { title: '天の北極に近い星', unit: '3.5等まで', value: (k) => BODIES[k].star },
   { title: '気温', unit: '', value: (k) => BODIES[k].heat },
   { title: '空気', unit: '', value: (k) => BODIES[k].air },
   { title: '地面の気圧', unit: '', value: (k) => BODIES[k].press },
@@ -121,12 +127,15 @@ export function factsCsv(): string {
   ]);
 }
 
-export function sightsCsv(date: number): string {
+// sky は、星座を調べるための星のデータ。まだ届いていなければ null で、その欄は空になる
+export function sightsCsv(date: number, sky: Sky | null): string {
   return toCsv([
-    ['日時(世界時)', '天体', '太陽からの距離(天文単位)', '地球からの距離(天文単位)', '光の届く時間(秒)', '見かけの直径(秒角)', '太陽からの離角(度。東が正)', '光っている割合'],
-    ...sightsAt(date).map(({ kind, sun, earth, size, apart, lit }) => [
+    ['日時(世界時)', '天体', '太陽からの距離(天文単位)', '地球からの距離(天文単位)', '光の届く時間(秒)', '見かけの直径(秒角)', '太陽からの離角(度。東が正)', '光っている割合', '明るさ(等級)', '星座'],
+    ...sightsAt(date).map(({ kind, sun, earth, size, apart, lit, way, magnitude }) => [
       new Date(date).toISOString().slice(0, 16).replace('T', ' '), BODIES[kind].name, sun.toFixed(5),
-      ...(earth === null ? ['', '', '', '', ''] : [earth.toFixed(5), (earth * LIGHT_AU).toFixed(1), size.toFixed(2), apart.toFixed(2), lit.toFixed(3)]),
+      ...(earth === null ? ['', '', '', '', '', '', ''] : [
+        earth.toFixed(5), (earth * LIGHT_AU).toFixed(1), size.toFixed(2), apart.toFixed(2), lit.toFixed(3), magnitude?.toFixed(1) ?? '', sky?.at(way).name ?? '',
+      ]),
     ]),
   ]);
 }

@@ -873,7 +873,8 @@ body.free-mode #free-info { display: flex; }
 /* ---- 惑星の地図の欄(FR-72): 照準の先の読み取りと、地図の種類や重ねるもの ---- */
 #map { display: contents; }
 #map.hidden, #map .hidden { display: none; }
-#map.bare :is(#readout, #layers, #legend, #grain, #views, #find, #ruler-btn) { display: none; }
+/* 緯度と経度のない所。星空が見えていれば、その道具だけを出す */
+#map.starry :is(#layers, #legend, #ruler-btn), #map.bare :is(#readout, #layers, #legend, #grain, #views, #find, #ruler-btn) { display: none; }
 #readout {
   display: flex;
   flex-direction: column;
@@ -893,11 +894,12 @@ body.free-mode #free-info { display: flex; }
 .ro-scale b { font-weight: 400; }
 .ro-scale svg { width: 13px; height: 13px; margin-left: 6px; fill: #e6f2ff; filter: drop-shadow(0 0 1px #000); }
 .ro-scale em { margin-left: -3px; font-style: normal; }
-#readout.off :is(.ro-place, .ro-ground, .ro-scale) { display: none; }
+#readout.off :is(.ro-place, .ro-ground, .ro-scale), .ro-scale.none { display: none; }
 #map-tools { pointer-events: auto; }
 #find input {
   width: 100%;
   height: 31px;
+  text-overflow: ellipsis;
   padding: 0 12px;
   font: inherit;
   font-size: 12px;
@@ -1027,6 +1029,12 @@ body.choosing #ruler #ruler-pin { font-weight: 700; color: #1a1204; background: 
   #map.bare { width: auto; }
   #map-close, .fi-actions #map-btn { display: none; }
 }
+/* 背の低い窓では、行の間を詰めて、さがす欄まで収める */
+@media (min-width: 901px) and (min-height: 481px) and (max-height: 700px) {
+  body:not(.touch) #map { gap: 8px; padding: 9px 13px; }
+  body:not(.touch) #map-tools { gap: 7px; }
+  body:not(.touch) #map .choice button { padding: 3px 10px; }
+}
 @media (min-width: 901px) and (max-width: 1160px) and (min-height: 481px) {
   body.measuring #ruler { align-self: flex-start; max-width: min(560px, 92vw - 290px); }
 }
@@ -1053,7 +1061,7 @@ body.choosing #ruler #ruler-pin { font-weight: 700; color: #1a1204; background: 
   }
   body.map-open :is(.fi-target, #landings, .fi-actions, .fi-keys), body.free-mode.card-open.map-open #card { display: none; }
   body.map-open .fi-touch { position: absolute; visibility: hidden; } /* display を変えると、案内がまた始めから出る */
-  #map .choice { justify-content: center; border-color: transparent; background: none; padding: 0; }
+  #map .choice { flex-wrap: wrap; justify-content: center; border-color: transparent; background: none; padding: 0; }
   #map .choice button { padding: 0 min(11px, 2.4vw); min-height: 36px; letter-spacing: 0.02em; }
   #find, #legend { align-self: stretch; }
   #find input { height: 38px; font-size: 16px; } /* 16px より小さいと、iPhone では入力のときに画面が拡大される */
@@ -1075,13 +1083,10 @@ body.choosing #ruler #ruler-pin { font-weight: 700; color: #1a1204; background: 
   position: absolute;
   top: 0;
   left: 0;
-  font-size: 11px;
   letter-spacing: 0.02em;
   white-space: nowrap;
-  color: #e9f3ff;
   text-shadow: 0 0 2px #000, 0 0 4px #000, 0 0 6px #000;
 }
-#place-layer .famous { font-size: 12px; font-weight: 700; color: #fff3d6; }
 body:not(.free-mode) #place-layer { display: none; }
 
 /* いまいる惑星。計器盤の航路の所に、8つを並べる */
@@ -1577,12 +1582,12 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
 /* タブレットでは解説を開いたままにするので、操作の案内より下に置く */
 @media (orientation: portrait) and (min-width: 641px) {
   body.touch #card {
-    top: calc(var(--arch) + 224px);
-    max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 310px);
+    top: calc(var(--arch) + 242px);
+    max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 328px);
   }
   body.touch:has(#landings:not(.hidden)) #card {
-    top: calc(var(--arch) + 284px);
-    max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 370px);
+    top: calc(var(--arch) + 302px);
+    max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 388px);
   }
 }
 /* 横向きの小さなタブレットでは、降りる場所の列を、左の解説と右の地図の道具の間に収める */
@@ -1650,6 +1655,10 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   body.measuring:is(.choosing, .profiling) .fi-actions, body.measuring #landings { display: none; }
   body.measuring .fi-touch { position: absolute; visibility: hidden; }
   body.measuring #ruler { padding: 4px 4px 8px 12px; }
+
+  /* 地図や星空の道具を開いている間は、操縦装置をしまって、その場所も使う */
+  body.touch.free-mode.map-open :is(#stick, #thrusters, #thrusters button) { visibility: hidden; }
+  body.touch.map-open #free-info { left: calc(var(--left) + 12px); right: calc(var(--right) + 12px); bottom: calc(var(--console) + 10px); }
   #ruler canvas { height: clamp(64px, 12vh, 92px); }
 
   /* 解説は、開いている間だけ、行き先やボタンのある所に出す */
@@ -1703,6 +1712,10 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
     max-height: calc(100dvh - var(--arch) - var(--console) - var(--stick) - 86px);
   }
 }
+/* 小さめのスマホでは、読み取りが4行になり、降りる場所の列もあるときは、操作の案内をしまう */
+@media (max-height: 620px) and (max-width: 640px) and (orientation: portrait) {
+  body.touch #free-info:has(#landings:not(.hidden)):has(.ro-ground:not(:empty)) .fi-touch { position: absolute; visibility: hidden; }
+}
 /* とくに小さなスマホでは、行き先とボタンが操縦装置に重ならないよう、装置を小さくする */
 @media (max-height: 480px) and (orientation: portrait) {
   body.touch { --stick: 108px; --thruster: 50px; }
@@ -1745,8 +1758,15 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   .menu-buttons { margin-top: 10px; }
   .menu-sub { margin-top: 5px; }
   body.touch .comfort { margin-top: 2px; padding: 10px 13px; }
-  body.map-open #full-btn { visibility: hidden; }
-  body.map-open #map-tools { gap: 4px; padding-top: 4px; padding-bottom: 6px; }
+  /* 道具は、幅を使って低く並べる。読み取りが左の端にあるときは、右へ寄せる */
+  body.map-open :is(#full-btn, #quality-btn, #sound) { visibility: hidden; }
+  body.map-open #map-tools { flex-flow: row wrap; gap: 4px 8px; width: 490px; padding-top: 4px; padding-bottom: 6px; }
+  #map.bare #map-tools { width: auto; }
+  #map-tools :is(#layers, #legend, #grain, #views) { flex: 1 0 auto; width: 100%; }
+  #map-tools #find { flex: 1 1 100px; }
+  #find input { padding: 0 8px; }
+  #find input::placeholder { font-size: 11px; }
+  body.touch.map-open #free-info:not(:has(#landings:not(.hidden))) #map-tools { align-self: flex-end; max-width: calc(100% - 172px); }
   #card dl { display: flex; flex-wrap: wrap; gap: 0 18px; }
   #card dl div { gap: 8px; }
 }
@@ -1762,4 +1782,8 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   body.measuring:not(.choosing) #readout { display: none; }
   body.measuring #ruler.cut.folded { grid-template: "words close" auto "acts acts" auto / 1fr auto; }
   #ruler.folded .ruler-acts { padding-right: 8px; }
+}
+/* 幅の狭いスマホの横向きでは、操作の案内を、左の端の読み取りからよける */
+@media (max-width: 700px) and (max-height: 480px) and (orientation: landscape) {
+  .fi-touch { translate: 20px; }
 }

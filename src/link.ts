@@ -16,7 +16,7 @@ export interface Link {
   look: readonly [heading: number, tilt: number]; // 北から東へ回る角度と、水平から上への角度(度)
   date: number;
   layer?: string;
-  views?: readonly (keyof Views)[]; // 地図に重ねているもの。地図のない所では省く
+  views?: readonly (keyof Views)[]; // 景色に重ねているもの。地図も星空もない所では省く
   line?: readonly [Spot, Spot] | null; // 測った線
   site?: string; // 宇宙で、降りる場所として選んでいる所
 }
@@ -36,6 +36,8 @@ export function encode({ orbit, land, at: [a, b, high], look: [heading, tilt], d
   ];
   return `#${parts.join('&')}`;
 }
+
+export const LINKED = ['names', 'grid', 'plain', 'figures', 'circles'] as const; // リンクに入れる、景色に重ねるもの
 
 // 読めない所があれば null
 export function decode(hash: string): Link | null {
@@ -59,7 +61,7 @@ export function decode(hash: string): Link | null {
     look: look as [number, number],
     date: Number.isFinite(date) ? date : Date.now(),
     layer: words('map'),
-    ...(parts.has('show') ? { views: (['names', 'grid', 'plain'] as const).filter((view) => parts.get('show')!.split(',').includes(view)) } : {}),
+    ...(parts.has('show') ? { views: LINKED.filter((view) => parts.get('show')!.split(',').includes(view)) } : {}),
     line: line && [real(line[0], line[1]), real(line[2], line[3])],
     site: words('site'),
   };

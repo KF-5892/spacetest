@@ -1,0 +1,124 @@
+星・星座・天の川のデータについて / About the star data in this folder
+================================================================================
+
+公開されている星表などのデータを加工して作りました。作り方と、元の値から変えた所は
+docs/06_planets.md と tools/sky/ にあります。
+提供元が、このアプリを推奨しているわけではありません。
+
+The files here are derived, with changes, from the data listed below.  None of the providers
+endorses this app.  How the files were made: docs/06_planets.md and tools/sky/.
+
+sky.json と milkyway.webp は、次の2つの配布物の中のデータから作りました。それぞれの条件は、この下にあります。
+  hoshi-stars 1.7.0 (MIT License)          https://github.com/johnmorrisdotca/hoshi-stars
+  d3-celestial 0.7.35 (BSD 3-Clause)       https://github.com/ofrohn/d3-celestial
+
+--------------------------------------------------------------------------------
+sky.json: stars  (星の位置・明るさ・色・スペクトル型 / positions, magnitudes, colours, spectral types)
+
+  D. Hoffleit and W. H. Warren Jr. (1991), The Bright Star Catalogue, 5th Revised Edition
+  (Preliminary Version), Astronomical Data Center (NASA Goddard Space Flight Center) and
+  Centre de Données astronomiques de Strasbourg, catalogue V/50, as served by NASA's HEASARC:
+  https://heasarc.gsfc.nasa.gov/W3Browse/star-catalog/bsc5p.html
+
+  視差 / Parallaxes
+    W. F. van Altena, J. T. Lee and D. Hoffleit (1995), The Yale General Catalogue of
+    Trigonometric Stellar Parallaxes, CDS catalogue I/238A
+    ベテルギウス / Betelgeuse: Joyce et al. (2020), arXiv:2006.09837
+    リゲル / Rigel: de Almeida et al. (2022), arXiv:2204.00372
+    北極星 / Polaris: Bond et al. (2018), arXiv:1712.08139
+    アンタレス / Antares: de Zeeuw et al. (1999), arXiv:astro-ph/9809227
+
+  名前 / Names
+    IAU Catalog of Star Names (IAU-CSN), IAU Working Group on Star Names (WGSN)
+    https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt   (Creative Commons Attribution)
+    (Navi, Men, Rutilicus は、この一覧にない、昔からの名前 / are traditional names not on that list)
+    カタカナの読みは、hoshi-stars の作者によるもの。「北極星」だけは、このアプリで加えました。
+
+--------------------------------------------------------------------------------
+sky.json: constellations, borders, rings  (星座の名前と境界 / names and boundaries)
+
+  境界 / Boundaries: N. G. Roman (1987), Identification of a Constellation from a Position,
+  Publications of the Astronomical Society of the Pacific 99, 695, CDS catalogue VI/42, after
+  E. Delporte (1930), Delimitation Scientifique des Constellations (adopted by the IAU)
+  日本語の名前 / Japanese names: 国立天文台 暦計算室 https://eco.mtk.nao.ac.jp/koyomi/faq/constellations.html
+  名前を置く位置 / Label positions: d3-celestial (Olaf Frohn)
+
+  This app makes use of data from the VizieR catalogue access tool, CDS, Strasbourg, France
+  (https://doi.org/10.26093/cds/vizier).  The original description of the VizieR service was
+  published in F. Ochsenbein, P. Bauer and J. Marcout (2000), Astronomy and Astrophysics
+  Supplement Series 143, 23 (https://doi.org/10.1051/aas:2000169).
+
+--------------------------------------------------------------------------------
+sky.json: lines  (星座の線 / constellation figures)
+
+  d3-celestial, from the constellation page of the International Astronomical Union, with some
+  line modifications by Olaf Frohn.
+  線の頂点を、そこにある星の番号に置き換えました。
+  The vertices were replaced by the catalogue numbers of the stars there.
+
+--------------------------------------------------------------------------------
+milkyway.webp  (天の川の明るさ / brightness of the Milky Way)
+
+  星の数と塵の分布から計算された図で、写真ではありません。
+  A picture computed by the author of hoshi-stars from star counts and dust maps; not a photograph.
+    Star counts: SAO Star Catalog, Smithsonian Astrophysical Observatory, as served by NASA's HEASARC
+    Dust: IRAS Sky Survey Atlas, 100 micron (NASA/IPAC), with COBE DIRBE (NASA Goddard, the COBE Team)
+    Bulge and disk: the author's own figures
+
+  元の星表のうち、SAO と CDS の VI/42 には、利用条件の記載がありません。出典を示して使い、
+  提供元から求めがあれば取り除きます。
+  No licence is stated for the SAO catalogue and for CDS VI/42: they are used with credit and
+  will be removed on request.
+
+================================================================================
+hoshi-stars
+
+  MIT License
+
+  Copyright (c) 2026 John Morris
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+================================================================================
+d3-celestial
+
+  Copyright (c) 2015, Olaf Frohn
+  All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without modification, are permitted
+  provided that the following conditions are met:
+
+  1. Redistributions of source code must retain the above copyright notice, this list of conditions
+  and the following disclaimer.
+
+  2. Redistributions in binary form must reproduce the above copyright notice, this list of
+  conditions and the following disclaimer in the documentation and/or other materials provided with
+  the distribution.
+
+  3. Neither the name of the copyright holder nor the names of its contributors may be used to
+  endorse or promote products derived from this software without specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR
+  IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
+  FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+  CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+  DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+  DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
+  IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
+  OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

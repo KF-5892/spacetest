@@ -1,20 +1,33 @@
 import type { Named, Place } from '../sky/names';
 import type { Charted, Layer, Legend, Readout, Views } from '../world/charted';
 import { rule } from './picture';
+import type { Find, Sight } from './skyguide';
 import { about, length, number, spotText } from './words';
 
-// 惑星と地表の地図の欄(FR-72): 照準の先の読み取り、地図の種類と重ねるものの切り替え、地名の検索、色の凡例
+// 惑星と地表の地図の欄(FR-72): 照準の先の読み取り、地図の種類と重ねるものの切り替え、地名の検索、色の凡例。
+// 照準が空に向いているときは、星を読む(FR-77)
 
 interface Callbacks {
   onLayer(layer: Layer): void;
   onFind(place: Place): void;
+  onGaze(star: Find): void; // 星や星座のほうを向く
   onRuler(): void; // 2点の間を測る
   onLink(): void;
   onPicture(): void;
 }
 
 const AIM = '照準を合わせた所の、緯度と経度を読めます';
+const AIM_SKY = '空に照準を合わせると、星の名前を読めます';
 const NAMELESS = '名前の付いていない所';
+const SKY_VIEWS: readonly (keyof Views)[] = ['figures', 'circles'];
+
+// 名前でさがせる物
+interface Entry {
+  words: string;                // 候補に出す言葉
+  short: readonly string[];     // これと同じなら、選んだとみなす
+  listed: boolean;              // 候補に出すか
+  run(): void;
+}
 
 export function titleOf({ place, around, near }: Named): string {
   const { size } = place;
@@ -29,7 +42,7 @@ function put(node: Element, text: string): void {
 }
 
 export class MapTools {
-  readonly views: Views = { names: true, grid: false, plain: false, spin: false };
+  readonly views: Views = { names: true, grid: false, plain: false, spin: false, figures: false, circles: false };
   private readonly panel = document.getElementById('map')!;
   private readonly button = document.getElementById('map-btn') as HTMLButtonElement;
   private readonly layers = document.getElementById('layers')!;
@@ -45,6 +58,8 @@ export class MapTools {
   private readonly north: SVGElement;
   private chart: Charted | null = null;
   private places: readonly Place[] = [];
+  private stars: readonly Find[] | null = null;
+  private entries: Entry[] = [];
   private layer: Layer | null = null;
   private key: Legend | null = null; // 書いてある凡例
 
@@ -71,39 +86,50 @@ export class MapTools {
     document.body.classList.toggle('map-open', on);
   }
 
-  // 近くにいる惑星や、降りている地表の欄を出す。離れているときや、緯度と経度のない地表では null。off なら、欄ごと隠す
-  use(chart: Charted | null, places: readonly Place[], off: boolean): void {
+  // 近くにいる惑星や、降りている地表の欄を出す。離れているときや、緯度と経度のない地表では null。
+  // stars は、名前でさがせる星。星空が見えない所では null。off なら、欄ごと隠す
+  use(chart: Charted | null, places: readonly Place[], stars: readonly Find[] | null, off: boolean): void {
     this.panel.classList.toggle('hidden', off);
     this.button.classList.toggle('hidden', off);
-    this.panel.classList.toggle('bare', !chart);
-    put(this.button, chart ? '地図' : '記録');
-    if (off || (!chart && this.chart)) this.open(false);
-    if (chart) this.explain(chart.legend);
-    if (chart && chart === this.chart && chart.layer === this.layer && places === this.places) return;
+    this.panel.classList.toggle('bare', !chart && !stars);
+    this.panel.classList.toggle('starry', !chart && !!stars);
+    put(this.button, chart ? '地図' : stars ? '星空' : '記録');
+    if (off || (!chart && !stars && this.chart)) this.open(false);
+    this.explain(chart?.legend ?? null);
+    if (chart === this.chart && (chart?.layer ?? null) === this.layer && places === this.places && stars === this.stars) return;
     if (chart !== this.chart) {
       this.words.value = '';
       this.views.spin = false;
     }
     this.chart = chart;
-    if (!chart) return;
-    this.layer = chart.layer;
-    this.layers.replaceChildren(...chart.layers.map((layer) => {
+    this.layer = chart?.layer ?? null;
+    if (chart) this.layers.replaceChildren(...chart.layers.map((layer) => {
       const button = document.createElement('button');
       button.textContent = chart.nameOf(layer);
       button.setAttribute('aria-pressed', String(layer === chart.layer));
       button.addEventListener('click', () => { button.blur(); this.cb.onLayer(layer); });
       return button;
     }));
-    if (places !== this.places) {
-      this.places = places;
-      this.names.replaceChildren(...places.map((place) => {
-        const option = document.createElement('option');
-        option.value = place.famous ? `${place.title} (${place.name})` : place.name;
-        return option;
-      }));
-    }
-    this.find.classList.toggle('hidden', places.length === 0);
+    if (places !== this.places || stars !== this.stars) this.list(places, stars);
     this.paint();
+  }
+
+  // さがせる物を並べる
+  private list(places: readonly Place[], stars: readonly Find[] | null): void {
+    [this.places, this.stars] = [places, stars];
+    this.entries = [
+      ...places.map((place): Entry => ({
+        words: place.famous ? `${place.title} (${place.name})` : place.name, short: [place.title, place.name], listed: true, run: () => this.cb.onFind(place),
+      })),
+      ...(stars ?? []).map((star): Entry => ({ words: star.words, short: star.also, listed: star.listed, run: () => this.cb.onGaze(star) })),
+    ];
+    this.names.replaceChildren(...this.entries.filter(({ listed }) => listed).map(({ words }) => {
+      const option = document.createElement('option');
+      option.value = words;
+      return option;
+    }));
+    this.find.classList.toggle('hidden', this.entries.length === 0);
+    this.words.placeholder = this.words.ariaLabel = !stars?.length ? '地名をさがす' : places.length ? '地名や星をさがす' : '星や星座をさがす';
   }
 
   // 色の凡例を書く。目盛りは、いちばん右のものにだけ単位を付ける
@@ -139,12 +165,18 @@ export class MapTools {
     this.paint();
   }
 
+  // いる所で使える切り替えか
+  usable(view: keyof Views): boolean {
+    if (SKY_VIEWS.includes(view)) return this.stars !== null;
+    return !!this.chart?.views.includes(view) && (view !== 'names' || this.places.length > 0);
+  }
+
   // 使えない切り替えは隠す
   private paint(): void {
     for (const button of this.toggles) {
       const view = button.dataset.view as keyof Views;
       button.setAttribute('aria-pressed', String(this.views[view]));
-      button.classList.toggle('hidden', !this.chart?.views.includes(view) || (view === 'names' && this.places.length === 0));
+      button.classList.toggle('hidden', !this.usable(view));
     }
   }
 
@@ -158,19 +190,23 @@ export class MapTools {
   private search(exact = false): void {
     const words = this.words.value.trim().toLowerCase();
     if (!words) return;
-    const full = ({ title, name, famous }: Place) => (famous ? `${title} (${name})` : name).toLowerCase();
-    const place = this.places.find((p) => full(p) === words) ?? (exact ? undefined
-      : this.places.find((p) => p.title.toLowerCase() === words || p.name.toLowerCase() === words) ?? this.places.find((p) => full(p).includes(words)));
-    if (place) {
+    const entry = this.entries.find((one) => one.words.toLowerCase() === words) ?? (exact ? undefined
+      : this.entries.find((one) => one.short.some((short) => short.toLowerCase() === words)) ?? this.entries.find((one) => one.words.toLowerCase().includes(words)));
+    if (entry) {
       this.words.blur();
-      this.cb.onFind(place);
+      this.open(false);
+      entry.run();
     } else if (!exact) this.words.select();
   }
 
   // 照準の先の地点。perKm は、そこでの1kmの長さ(px)で、north は、画面での北の向き(真上から右へ回る角度、ラジアン)
   read(at: Readout | null, named: Named | null, perKm: number, north: number): void {
     this.readout.classList.toggle('off', !at);
-    if (!at) return put(this.line.at, AIM);
+    if (!at) {
+      this.now.style.display = 'none';
+      put(this.grain, '');
+      return put(this.line.at, this.chart ? AIM : AIM_SKY);
+    }
     const { height, slope, grain, layer } = at;
     put(this.line.place, layer?.name ?? (named ? titleOf(named) : this.places.length ? NAMELESS : ''));
     this.line.place.classList.toggle('none', !named && !layer);
@@ -181,12 +217,32 @@ export class MapTools {
     put(this.line.at, landed || !high ? spot : `${spot} ${high}`);
     put(this.line.ground, layer?.bars ?? (landed ? `${high}${slope === undefined ? '' : ` 傾き ${number(slope)}°`}` : ''));
     put(this.grain, grain ? `細かさ: ${this.chart!.nameOf('look')} ${about(grain[0])}、標高 ${about(grain[1])}` : '');
-    const { km, px } = rule(perKm, 110);
-    this.line.scale.querySelector('i')!.style.width = `${px.toFixed(0)}px`;
-    put(this.line.scale.querySelector('b')!, length(km));
-    this.north.style.rotate = `${north.toFixed(2)}rad`;
+    const { long, px } = rule(perKm, 110);
+    this.measure(length(long), px, north);
+    this.line.scale.classList.remove('none');
     const value = this.key?.value(at) ?? null;
     this.now.style.display = value === null ? 'none' : '';
     if (value !== null) this.now.style.left = this.along(value);
+  }
+
+  // 照準の先の、空の様子。perDegree は、そこでの1度の長さ(px)
+  readSky({ title, facts, spot, note }: Sight, perDegree: number, north: number): void {
+    this.readout.classList.remove('off');
+    put(this.line.place, title);
+    this.line.place.classList.remove('none');
+    put(this.line.at, facts || spot);
+    put(this.line.ground, facts ? spot : '');
+    put(this.grain, note);
+    const { long, px } = rule(perDegree, 110);
+    this.measure(`${number(long)}°`, px, north);
+    this.line.scale.classList.toggle('none', !spot);
+    this.now.style.display = 'none';
+  }
+
+  // 長さの目安と、北の向き
+  private measure(text: string, px: number, north: number): void {
+    this.line.scale.querySelector('i')!.style.width = `${px.toFixed(0)}px`;
+    put(this.line.scale.querySelector('b')!, text);
+    this.north.style.rotate = `${north.toFixed(2)}rad`;
   }
 }

@@ -80,9 +80,17 @@ export function moonAt(date: number, out = new THREE.Vector3()): THREE.Vector3 {
   return out.set(Math.cos(rad(lat)) * Math.cos(rad(lon)), Math.cos(rad(lat)) * Math.sin(rad(lon)), Math.sin(rad(lat))).multiplyScalar(far);
 }
 
-function equatorial(ra: number, dec: number, out: THREE.Vector3): THREE.Vector3 {
+// 赤経と赤緯(ラジアン)の向きを、黄道の座標で表す
+export function equatorial(ra: number, dec: number, out: THREE.Vector3): THREE.Vector3 {
   const [x, y, z] = [Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec)];
   return out.set(x, y * Math.cos(TILT) + z * Math.sin(TILT), z * Math.cos(TILT) - y * Math.sin(TILT));
+}
+
+// その逆。黄道の座標の向きの、赤経(0〜2π)と赤緯
+export function toEquatorial({ x, y, z }: THREE.Vector3): [ra: number, dec: number] {
+  const [north, south] = [Math.cos(TILT), Math.sin(TILT)];
+  const ra = Math.atan2(y * north - z * south, x);
+  return [ra < 0 ? ra + 2 * Math.PI : ra, Math.asin(THREE.MathUtils.clamp((z * north + y * south) / Math.hypot(x, y, z), -1, 1))];
 }
 
 // 北極の赤経・赤緯と、本初子午線の角度(度)。月と海王星では、軸のゆらぎの主な項を足す
@@ -119,6 +127,12 @@ export function primeAt(kind: BodyKind, date: number, out = new THREE.Vector3())
   return cross.applyAxisAngle(poleAt(kind, date), rad(turned));
 }
 
+// 天体の座標(北極が +Y、経度0度が +X、東経90度が -Z)から、黄道の座標への回転
+export function attitude(kind: BodyKind, date: number, out: THREE.Quaternion): THREE.Quaternion {
+  const [pole, prime] = [poleAt(kind, date), primeAt(kind, date)];
+  return out.setFromRotationMatrix(new THREE.Matrix4().makeBasis(prime, pole, new THREE.Vector3().crossVectors(prime, pole)));
+}
+
 // 赤道の傾き。軌道面に垂直な向きと、北極の向きの間の角度(度)
 export function obliquity(kind: PlanetKind, date: number): number {
   return THREE.MathUtils.radToDeg(poleAt(kind, date).angleTo(orbitNormal(kind, date, new THREE.Vector3())));
@@ -132,6 +146,7 @@ export class Frame {
   private readonly s = new THREE.Vector3();
   private readonly n = new THREE.Vector3();
   private readonly t = new THREE.Vector3();
+  private readonly turned = new THREE.Quaternion();
 
   constructor(readonly kind: PlanetKind, private readonly sun: THREE.Vector3) {
     this.up = new THREE.Vector3(0, 1, 0).addScaledVector(sun, -sun.y).normalize();
@@ -150,10 +165,14 @@ export class Frame {
     return v.copy(this.sun).multiplyScalar(a).addScaledVector(this.side, b).addScaledVector(this.up, c);
   }
 
+  // 黄道の座標から、まわりの座標への回転
+  turning(out: THREE.Quaternion): THREE.Quaternion {
+    const [x, y, z] = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)].map((axis) => this.turn(axis));
+    return out.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+  }
+
   // 天体の座標(北極が +Y、経度0度が +X、東経90度が -Z)から、まわりの座標への回転
   orient(kind: BodyKind, date: number, out: THREE.Quaternion): THREE.Quaternion {
-    const pole = this.turn(poleAt(kind, date));
-    const prime = this.turn(primeAt(kind, date));
-    return out.setFromRotationMatrix(new THREE.Matrix4().makeBasis(prime, pole, new THREE.Vector3().crossVectors(prime, pole)));
+    return attitude(kind, date, out).premultiply(this.turning(this.turned));
   }
 }

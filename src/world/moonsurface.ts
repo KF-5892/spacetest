@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { moonGround, MOON_HPA } from '../atmosphere';
+import { skyBetween } from '../sky/horizon';
 import { Heightfield } from './heightfield';
 import { fromPit, PIT, pitRadius } from './moonpit';
 import { buildMoonTerrain, MOON_SLOPE_RANGE, MOON_SUN_ELEVATION, NEWEST, RIDGES } from './moonscape';
@@ -8,7 +9,7 @@ import { createMoonObjects } from './moonobjects';
 import type { MoonObjects } from './moonobjects';
 import { createHeights, createImage } from './images';
 import { createNestedGrid, drawnGroundGlsl, nearReach, periodicGridGlsl, placeLevels } from './nestedgrid';
-import { createEarth, spinFacing } from './globe';
+import { MoonEarth } from './moonearth';
 import type { SharedUniforms } from './planets';
 import { ViewWedge } from './scatter';
 import { landmarkOn, LOW_CEILING, SHORT_RANGE } from './surface';
@@ -25,10 +26,9 @@ const SUN_DIR = new THREE.Vector3(0, Math.sin(MOON_SUN_ELEVATION), Math.cos(MOON
 // 格子の最外周(±6144)が、離脱高度からでも地平線の下に沈む丸みにする
 const GROUND_RADIUS = 14000;
 
-// 地球は、フリーフライトの宇宙で月の位置から見える大きさ(視直径 約11.6°)に合わせる
 const EARTH_DIR = new THREE.Vector3(0.88, 0.2, -0.43).normalize();
-const EARTH_DISTANCE = 2900;
-const EARTH_APPARENT_RADIUS = 293;
+const EARTH_DISTANCE = 9000; // いちばん遠い山より奥、星より手前
+const SIGHT = 7000; // 星が地面に隠れるかを調べる距離
 
 const PIT_SHADE = 17; // 縦孔の底の、日の当たらない所の温度(℃)。昼も夜もほとんど変わらない
 
@@ -150,10 +150,8 @@ function createGroundMaterial(uniforms: Record<string, THREE.IUniform>): THREE.S
 
 export function createMoonSurface(shared: SharedUniforms): Surface {
   const group = new THREE.Group();
-  const earth = createEarth(EARTH_APPARENT_RADIUS, { uTime: shared.uTime, uLightDir: { value: SUN_DIR } }, 0.5);
-  // 日の当たっている側に、日本のあたりが見える向き
-  earth.spin.angle = spinFacing(135, 2.2);
-  earth.update(0);
+  const sky = skyBetween(SUN_DIR, EARTH_DIR);
+  const earth = new MoonEarth(shared.uTime);
   group.add(earth.group);
 
   const grid = createNestedGrid(LEVELS, HALF);
@@ -198,6 +196,7 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
     label: '月面',
     group,
     sunDir: SUN_DIR,
+    sky,
     sea: false,
     landmarks,
     get ready() {
@@ -239,7 +238,14 @@ export function createMoonSurface(shared: SharedUniforms): Surface {
       grid.aim(view);
       if (field) placeLevels(placement, field.cell, position);
       objects?.follow(position, view, detail === 'lite');
-      earth.group.position.copy(position).addScaledVector(EARTH_DIR, EARTH_DISTANCE);
+      earth.place(sky, SUN_DIR, position, EARTH_DISTANCE);
+    },
+    hides(way, eye) {
+      for (let t = 20; t < SIGHT; t *= 1.08) {
+        const [x, z] = [t * way.x, t * way.z];
+        if (eye.y + t * way.y < this.heightAt(eye.x + x, eye.z + z) - (x * x + z * z) * (0.5 / GROUND_RADIUS)) return true;
+      }
+      return false;
     },
     hear: () => ({}), // 空気がないので、外の音は伝わらない
     // 空気がないので、真下の地面の温度を測る

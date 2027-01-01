@@ -3,7 +3,7 @@ import { BODIES, KM_PER_UNIT, radiusOf } from '../sky/bodies';
 import type { BodyKind } from '../sky/bodies';
 import { Figure } from '../sky/geodesy';
 import type { Charted, Layer, Legend, Readout, Sample, Spot, Views } from './charted';
-import { createRings } from './rings';
+import { bandAt, createRings } from './rings';
 
 // ============================================================
 // 探査機と望遠鏡の観測から作った地図を貼った惑星。地図の作り方は tools/planets/
@@ -415,6 +415,18 @@ export class MappedGlobe implements Charted {
     const at = from.addScaledVector(dir, steps);
     const spot = this.figure.spot(at);
     return { ...spot, height: this.heightAt(spot.lat, spot.lon), at: at.clone().applyMatrix4(this.group.matrixWorld) };
+  }
+
+  // 土星だけ。ほかの惑星の輪は細く、間から向こうの星が見える
+  ringAt(eye: THREE.Vector3, way: THREE.Vector3): { name: string; km: number } | null {
+    if (this.kind !== 'saturn') return null;
+    const from = eye.clone().applyMatrix4(this.turn);
+    const dir = way.clone().transformDirection(this.turn);
+    const steps = -from.y / dir.y; // 輪は、赤道の面にある
+    if (!(steps > 0)) return null;
+    const km = from.addScaledVector(dir, steps).length() * BODIES.saturn.equator;
+    const name = bandAt(km);
+    return name ? { name, km } : null;
   }
 
   axes(spot: Spot, up: THREE.Vector3, north: THREE.Vector3): void {

@@ -5,7 +5,7 @@ import type { Planet, SharedUniforms } from './planets';
 // 宇宙から見た地球。実際の観測から作った画像を球に貼る(作り方は tools/earth/globe.py)
 //  - 地表は NASA の Blue Marble、夜の光は NASA の Black Marble
 //  - 雲は NOAA の気象衛星が写した、2026年10月3日 正午(日本時間)の実際の雲
-// 北極が +Y。回転していないとき、経度0度が +X、東経90度が -Z を向く
+// group の座標では、北極が +Y。spin が0のとき、経度0度が +X、東経90度が -Z を向く。地軸は、group を回して傾ける
 // ============================================================
 
 const SMALL_SCREEN = 500; // 短い辺がこれより短い画面(px)では、雲の画像を小さいほうで済ませる
@@ -14,7 +14,7 @@ const CLOUD_DRIFT = 2e-5; // 雲が地面より東へ進む速さ(1秒あたり�
 export interface Globe extends Planet {
   // 地軸のまわりの向き。大きくなるほど、東へ回る
   readonly spin: { angle: number };
-  // 緯度と経度(度)の地点の、地球の中心から見た向き
+  // 緯度と経度(度)の地点の、地球の中心から見た向き。地軸の傾きも入れる
   towards(lat: number, lon: number, out: THREE.Vector3): THREE.Vector3;
 }
 
@@ -75,7 +75,7 @@ void main() {
 const SURFACE_FRAG = /* glsl */ `
 uniform sampler2D uDay, uCloud, uNight;
 uniform float uSince, uTime;
-uniform vec3 uLightDir;
+uniform vec3 uLightDir, uAxis;
 varying vec2 vMap;
 varying vec3 vNormalW;
 varying vec3 vPosW;
@@ -98,8 +98,9 @@ void main() {
 
   // 雲と、日の側にある雲が落とす影
   vec2 air = vMap - vec2(uTime * ${CLOUD_DRIFT.toExponential()}, 0.0);
-  vec3 east = normalize(vec3(N.z, 0.0, -N.x));
-  vec2 toSun = vec2(dot(uLightDir, east) / max(length(N.xz), 0.05) * 0.5, -dot(uLightDir, cross(N, east))) / 3.14159;
+  vec3 across = cross(uAxis, N);
+  vec3 east = normalize(across);
+  vec2 toSun = vec2(dot(uLightDir, east) / max(length(across), 0.05) * 0.5, -dot(uLightDir, cross(N, east))) / 3.14159;
   float thick = texture2D(uCloud, air).r * shown;
   float ahead = texture2D(uCloud, air + toSun * 0.005 / (high + 0.3)).r * shown;
   float cover = smoothstep(0.03, 0.62, thick);
@@ -153,17 +154,19 @@ void main() {
 export function createEarth(radius: number, shared: SharedUniforms, detail = 1): Globe {
   const group = new THREE.Group();
   const { day, cloud, night, since } = earthMaps(shared.uTime);
+  const axis = { value: new THREE.Vector3() };
   const surface = new THREE.Mesh(
     new THREE.SphereGeometry(radius, 128 * detail, 64 * detail),
     new THREE.ShaderMaterial({
       uniforms: {
         uDay: { value: day }, uCloud: { value: cloud }, uNight: { value: night }, uSince: since,
-        uTime: shared.uTime, uLightDir: shared.uLightDir,
+        uTime: shared.uTime, uLightDir: shared.uLightDir, uAxis: axis,
       },
       vertexShader: VERT,
       fragmentShader: SURFACE_FRAG,
     }),
   );
+  surface.onBeforeRender = () => { axis.value.set(0, 1, 0).transformDirection(group.matrixWorld); };
   const center = { value: new THREE.Vector3() };
   const air = new THREE.Mesh(
     new THREE.SphereGeometry(radius * AIR_TOP * 1.002, 96 * detail, 48 * detail),
@@ -186,7 +189,7 @@ export function createEarth(radius: number, shared: SharedUniforms, detail = 1):
     spin,
     towards(lat, lon, out) {
       const [p, l] = [THREE.MathUtils.degToRad(lat), THREE.MathUtils.degToRad(lon) + spin.angle];
-      return out.set(Math.cos(p) * Math.cos(l), Math.sin(p), -Math.cos(p) * Math.sin(l));
+      return out.set(Math.cos(p) * Math.cos(l), Math.sin(p), -Math.cos(p) * Math.sin(l)).applyQuaternion(group.quaternion);
     },
     update() {
       surface.rotation.y = spin.angle;

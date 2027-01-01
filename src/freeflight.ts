@@ -7,14 +7,14 @@ import type { BodyKind } from './sky/bodies';
 // フリーフライト(FR-20〜23): 惑星のまわりと地表を自由に移動する操縦モード。惑星から惑星へは、main.ts のワープで移る
 //  - 水平を保つ yaw/pitch 操縦(NFR-32: 視界の傾きを出さない)
 //  - 慣性つきだが減衰が効く「扱いやすい」宇宙船モデル
-//  - 目印クリックで自動接近(FR-21)。天体に近いほどゆっくり飛び、表面をよく見られるようにする
+//  - 目印クリックで自動接近(FR-21)。天体に近いほどゆっくり飛び、表面をよく見られるようにする。名前で選んだ星へは、向きだけを変える(FR-77)
 //  - 地表では地形クリアランスで地面にめり込まない。地球の海では水面を抜けてもぐれる(FR-27)
 //  - 街では、建物の間でも避けられるよう、低いほどゆっくり飛ぶ(FR-28)
 //  - 実際の地形(FR-74)では、昇るほど速く飛び、広い地形を見て回れる
 // ============================================================
 
 const UP = new THREE.Vector3(0, 1, 0);
-const MAX_PITCH = 1.45; // ±約83°
+const MAX_PITCH = 1.55; // ±約89°。真上や真下の近くにある星や地面にも、照準を合わせられる
 
 export interface Body {
   name: string;
@@ -48,6 +48,7 @@ interface Approach {
   name: string;
   pos: THREE.Vector3;
   look: THREE.Vector3 | null; // 着くころに向きを変えて見る場所。null なら、進む先を見たまま
+  gaze?: THREE.Vector3; // 動かずに、この向きを向くだけのとき
   stop: number;
   gain: number;  // 残り距離に対する速度の比。大きいほど急に近づく
   accel: number;
@@ -157,6 +158,15 @@ export class FreeFlight {
     this.approach = { name, pos, look, stop: 0, gain: 1.4, accel: 320, brake: 1500 };
   }
 
+  // 止まって、way の向きを向く
+  gaze(name: string, way: THREE.Vector3): void {
+    this.approach = { name, pos: this.pos.clone(), look: null, gaze: way.clone(), stop: 0, gain: 0, accel: 0, brake: 0 };
+  }
+
+  get gazing(): boolean {
+    return this.approach?.gaze !== undefined;
+  }
+
   // 地表の見どころへ飛ぶ
   visit({ name, pos, from }: Landmark): void {
     this.approach = { name, pos: from, look: pos, stop: 0, gain: this.surface?.cruise || this.surface?.wide ? 0.6 : 0.9, accel: 110, brake: 260 };
@@ -256,6 +266,12 @@ export class FreeFlight {
   // 自動接近(FR-21)。速度を残り距離に比例させるので、行き過ぎずに止まる
   private steerToward(ap: Approach, dt: number): void {
     const { surface } = this;
+    if (ap.gaze) {
+      this.thrust = 0;
+      this.vel.multiplyScalar(Math.exp(-1.6 * dt));
+      if (this.aimTowardEased(this.ahead.copy(this.pos).addScaledVector(ap.gaze, 1e4), dt, 2.4) < 0.002) this.approach = null;
+      return;
+    }
     const dir = this.tmp.copy(ap.pos).sub(this.pos);
     surface?.wrap(dir); // 同じ地形が繰り返す地表では、近い方へ向かう
     let left = dir.length() - ap.stop;

@@ -20,6 +20,21 @@ export interface Card {
 export const CARDS: Readonly<Record<string, Card | undefined>> = {
   ...SITE_CARDS,
 
+  星空: {
+    figures: [
+      ['描いている星', '約6等までの5,016個'],
+      ['星座の数', '88'],
+      ['いちばん近い明るい星', '約4.3光年'],
+    ],
+    text: 'どの惑星から見ても、星座の形は変わりません。太陽から約70億 km離れた探査機から見ても、いちばん近い星のずれは、月の見かけの大きさの約60分の1でした。一方、空が回る中心(天の北極)は、惑星ごとに違います。',
+    note: '明るさの差は、縮めて描いています。明るい地面と一緒に撮った写真には、星は暗くて写りません。星座の線は一例です。国際天文学連合は、星座を、境界で区切った空の範囲と決めています。天の川は、観測から計算した図です。',
+    sources: [
+      ['星のずれの観測(2025年)', 'https://arxiv.org/pdf/2506.21666'],
+      ['星座の線の研究(2022年)', 'https://arxiv.org/pdf/2110.12329'],
+      ['NASA', 'https://science.nasa.gov/blogs/earth-matters/2011/09/28/where-are-the-stars/'],
+    ],
+  },
+
   地球: {
     figures: [
       ['直径', '12,756 km'],
@@ -28,7 +43,7 @@ export const CARDS: Readonly<Record<string, Card | undefined>> = {
       ['大気', '窒素78%、酸素21%'],
     ],
     text: '水が液体のままでいられる気温に恵まれ、生き物にあふれた惑星です。海の深さは平均約3.6 kmで、火山のほとんどは海の底に隠れています。',
-    note: '自転の向きは、降りる場所が昼になるように合わせています。',
+    note: '自転の向きは、選んだ場所が正午になるように合わせています。軸の傾きは、その日のものです。',
     sources: [['NASA', 'https://science.nasa.gov/earth/facts/']],
   },
   月: {

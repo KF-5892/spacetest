@@ -1,7 +1,7 @@
 import type { Legend } from '../world/charted';
 import { drawSection, font, INK, sectionNote, stretchOf } from './section';
 import type { Section } from './section';
-import { length, number } from './words';
+import { number } from './words';
 
 // 保存する画像(FR-75)。景色に、縮尺と北の向きを重ね、下の帯に、場所・凡例・断面・出典を書く
 
@@ -10,8 +10,8 @@ export interface Shot {
   wide: number;             // 画面での大きさ(CSSピクセル)
   tall: number;
   overlay(c: CanvasRenderingContext2D): void; // 地名や、測った線。画面と同じ位置に描く
-  perKm: number | null;     // 画像の中央での、1kmの長さ(px)
-  north: number | null;     // 画像の中央での、北の向き。真上から右へ回る角度(ラジアン)
+  // 画像の中央での、1km(空では1度)の長さ(px)とその書き方、北の向き(真上から右へ回る角度、ラジアン)
+  scale: { per: number; text(long: number): string; north: number } | null;
   title: string;
   lines: readonly string[];
   legend: Legend | null;
@@ -24,11 +24,11 @@ const PAD = 16;
 const PLOT = 116; // 断面図の高さ
 const BAR = 330;  // 凡例の帯の、いちばん長い幅
 
-// most(px)に収まる、切りのよい長さ
-export function rule(perKm: number, most: number): { km: number; px: number } {
-  const step = 10 ** Math.floor(Math.log10(most / perKm));
-  const km = [5, 2, 1].map((n) => n * step).find((long) => long * perKm <= most)!;
-  return { km, px: km * perKm };
+// most(px)に収まる、切りのよい長さ。per は、長さ1あたりのpx
+export function rule(per: number, most: number): { long: number; px: number } {
+  const step = 10 ** Math.floor(Math.log10(most / per));
+  const long = [5, 2, 1].map((n) => n * step).find((n) => n * per <= most)!;
+  return { long, px: long * per };
 }
 
 // 幅に収まるように、行を分ける。数字と英字の続きは途中で切らず、始めのかっこも離さない
@@ -42,8 +42,8 @@ function wrap(c: CanvasRenderingContext2D, text: string, wide: number): string[]
   return out;
 }
 
-function drawScale(c: CanvasRenderingContext2D, perKm: number, x: number, y: number): void {
-  const { km, px } = rule(perKm, 130);
+function drawScale(c: CanvasRenderingContext2D, per: number, text: (long: number) => string, x: number, y: number): void {
+  const { long, px } = rule(per, 130);
   c.fillStyle = 'rgba(2, 5, 12, 0.62)';
   c.beginPath();
   c.roundRect(x - 8, y - 22, px + 16, 30, 6);
@@ -58,7 +58,7 @@ function drawScale(c: CanvasRenderingContext2D, perKm: number, x: number, y: num
   c.stroke();
   c.font = font(11, 700);
   c.textAlign = 'center';
-  c.fillText(length(km), x + px / 2, y - 7);
+  c.fillText(text(long), x + px / 2, y - 7);
 }
 
 function drawNorth(c: CanvasRenderingContext2D, turn: number, x: number, y: number): void {
@@ -136,8 +136,11 @@ export function compose(shot: Shot): HTMLCanvasElement {
   c.scale(size, size);
   c.textBaseline = 'alphabetic';
   const foot = tall / size;
-  if (shot.north !== null) drawNorth(c, shot.north, PAD + 21, foot - 66);
-  if (shot.perKm !== null) drawScale(c, shot.perKm / size, PAD + 8, foot - 20);
+  if (shot.scale) {
+    const { per, text, north } = shot.scale;
+    drawNorth(c, north, PAD + 21, foot - 66);
+    drawScale(c, per / size, text, PAD + 8, foot - 20);
+  }
   c.fillStyle = '#040a16';
   c.fillRect(0, foot, across, band + 1);
   let y = foot + 10;

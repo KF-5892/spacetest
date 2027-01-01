@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Body } from '../freeflight';
 import { PLANETS, KM_PER_UNIT, radiusOf, BODIES } from '../sky/bodies';
 import type { BodyKind, PlanetKind } from '../sky/bodies';
-import { Frame, moonAt, planetAt } from '../sky/orbits';
+import { Frame, moonAt, planetAt, poleAt } from '../sky/orbits';
 import type { Views } from './charted';
 import type { Globe } from './globe';
 import { MappedGlobe } from './mapped';
@@ -10,7 +10,7 @@ import { MappedGlobe } from './mapped';
 // ============================================================
 // 訪れている惑星のまわりの宇宙(FR-70)。惑星が原点にあり、大きさも月までの距離も実際と同じ縮尺(1単位 = 127.42km)
 //  - 軌道面が水平で、太陽はいつも同じ方角にある。自転の軸の傾きと、ほかの惑星の方角は、日時から計算する
-//  - 地球だけは、降りる場所が昼になるように回して見せる(自転の軸は立てたまま)
+//  - 地球だけは、降りる場所が正午になるように回して見せる。軸の傾きは、その日の実際のもの
 // ============================================================
 
 const FARTHEST = 6000; // これより遠い天体は、見える大きさを変えずに、この距離に縮めて描く。星空の手前に収めるため
@@ -24,26 +24,21 @@ export interface Other {
   au: number;         // 距離(天文単位)
 }
 
-const LIGHTS: Record<PlanetKind, string> = {
-  mercury: '#d8cfc4', venus: '#fff6d8', earth: '#bfe0ff', mars: '#ffb08a', jupiter: '#ffeed2', saturn: '#f7e6b0', uranus: '#bdeef0', neptune: '#a9c4ff',
-};
-
 export class Region {
   readonly group = new THREE.Group();
   readonly bodies: Body[] = [];
   readonly globes: MappedGlobe[] = [];
   readonly others: Other[];
-  readonly sun: THREE.Vector3;
   au = 1; // 太陽からの距離(天文単位)
   private readonly frame: Frame;
-  private readonly lights: THREE.Points;
   private readonly tmp = new THREE.Vector3();
   private readonly here = new THREE.Vector3();
+  private readonly noon = new THREE.Vector3();
+  private readonly spun = new THREE.Quaternion();
 
-  // earth は、雲と夜の光まで描いた地球。ほかの惑星では使わない
-  constructor(readonly kind: PlanetKind, sun: THREE.Vector3, private readonly earth: Globe, small: boolean) {
-    this.sun = kind === 'earth' ? sun.clone() : sun.clone().setY(0).normalize();
-    this.frame = new Frame(kind, this.sun);
+  // sun は太陽の向きで、水平。earth は、雲と夜の光まで描いた地球。ほかの惑星では使わない
+  constructor(readonly kind: PlanetKind, readonly sun: THREE.Vector3, private readonly earth: Globe, small: boolean) {
+    this.frame = new Frame(kind, sun);
     for (const member of (kind === 'earth' ? ['earth', 'moon'] : [kind]) as BodyKind[]) {
       const globe = new MappedGlobe(member, small);
       this.globes.push(globe);
@@ -51,13 +46,11 @@ export class Region {
       this.bodies.push({ name: BODIES[member].name, kind: member, pos: new THREE.Vector3(), radius: radiusOf(member), view: 4 * radiusOf(member) });
     }
     this.others = PLANETS.filter((other) => other !== kind).map((other) => ({ kind: other, way: new THREE.Vector3(), au: 0 }));
-    // ほかの惑星は、点の光に見える
-    const shape = new THREE.BufferGeometry();
-    shape.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.others.length * 3), 3));
-    shape.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.others.flatMap((other) => new THREE.Color(LIGHTS[other.kind]).toArray())), 3));
-    this.lights = new THREE.Points(shape, new THREE.PointsMaterial({ size: 4, sizeAttenuation: false, vertexColors: true, depthWrite: false }));
-    this.lights.frustumCulled = false;
-    this.group.add(this.lights);
+  }
+
+  // 黄道の座標(星の位置)から、ここの座標への回転
+  turning(out: THREE.Quaternion): THREE.Quaternion {
+    return this.frame.turning(out);
   }
 
   body(kind: BodyKind): Body | undefined {
@@ -83,13 +76,11 @@ export class Region {
     frame.set(date);
     planetAt(kind, date, this.here);
     this.au = this.here.length();
-    this.others.forEach((other, i) => {
+    for (const other of this.others) {
       planetAt(other.kind, date, other.way).sub(this.here);
       other.au = other.way.length();
       frame.turn(other.way.divideScalar(other.au));
-      (this.lights.geometry.attributes.position as THREE.BufferAttribute).setXYZ(i, ...tmp.copy(other.way).multiplyScalar(FARTHEST).toArray());
-    });
-    this.lights.geometry.attributes.position.needsUpdate = true;
+    }
     for (const [i, body] of this.bodies.entries()) {
       if (body.kind === 'moon') {
         frame.turn(moonAt(date, tmp).divideScalar(KM_PER_UNIT));
@@ -97,15 +88,23 @@ export class Region {
         body.pos.copy(tmp);
         moved?.('moon', by);
       }
-      if (body.kind === 'earth') this.globes[i].group.quaternion.setFromAxisAngle(tmp.set(0, 1, 0), this.earth.spin.angle);
-      else frame.orient(body.kind, date, this.globes[i].group.quaternion);
+      const { quaternion } = this.globes[i].group;
+      if (body.kind === 'earth') quaternion.copy(this.lean(date)).multiply(this.spun.setFromAxisAngle(tmp.set(0, 1, 0), this.earth.spin.angle));
+      else frame.orient(body.kind, date, quaternion);
     }
+  }
+
+  // 地球の軸を、その日の向きに傾ける。spin が0のとき、経度0度が正午になる
+  private lean(date: number): THREE.Quaternion {
+    const { noon, sun } = this;
+    const pole = this.frame.turn(poleAt('earth', date, this.tmp));
+    noon.copy(sun).addScaledVector(pole, -sun.dot(pole)).normalize();
+    return this.earth.group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(noon, pole, new THREE.Vector3().crossVectors(noon, pole)));
   }
 
   // aspect は画面の横÷縦。天体や輪が画面に収まる距離も、ここで決める
   update(dt: number, eye: THREE.Vector3, tilt: number, aspect: number, views: Views): void {
     const side = Math.atan(Math.tan(tilt) * aspect);
-    this.lights.position.copy(eye);
     for (const [i, globe] of this.globes.entries()) {
       const body = this.bodies[i];
       body.view = Math.max(body.radius * (VIEW[body.kind] ?? 3.2), (1.12 * globe.reach) / Math.sin(side));
@@ -125,7 +124,7 @@ export class Region {
 
   // 着いたときの、天体を見る向き(天体の中心から見た機体の向き)。昼の側を少し斜めから見る
   approach(kind: BodyKind): THREE.Vector3 {
-    const out = this.sun.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), LIT).setY(this.sun.y + 0.22).normalize();
+    const out = this.sun.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), LIT).setY(0.22).normalize();
     if (kind !== 'saturn') return out;
     // 土星では、輪の日の当たる面が見える高さへ回る
     const pole = new THREE.Vector3(0, 1, 0).applyQuaternion(this.globes[0].group.quaternion);
@@ -134,8 +133,6 @@ export class Region {
 
   close(): void {
     for (const globe of this.globes) globe.close();
-    this.lights.geometry.dispose();
-    (this.lights.material as THREE.Material).dispose();
     this.group.removeFromParent();
   }
 }

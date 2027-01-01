@@ -4,7 +4,9 @@
 
 1. 標高から計算した陰影と写真を、ずらしながら重ねて、いちばん合うずらし方を、2つのずれとする。
    相関が小さい所は、起伏が小さすぎるか、模様が多すぎて、測れていない。金星の写真は電波で写したもので、陰影ではないので、比べない
-2. 名のある地点の標高と、山のいちばん高い所、クレーターの縁と底の高さの差を読む。解説カード(src/sitecards.ts)に「この地図」と書いた値のもと
+2. 月と水星では、site.json の日ざしの高さが、方位から求めた高さと合うかを見る。太陽はいつも赤道のほぼ真上にあり(月で1.5°、
+   水星で0.1°以内)、方位と高さは cos(方位) = −tan(緯度)·tan(高さ) で結ばれている。極の近くでは、この式は使えない
+3. 名のある地点の標高と、山のいちばん高い所、クレーターの縁と底の高さの差を読む。解説カード(src/sitecards.ts)に「この地図」と書いた値のもと
 """
 import json
 import os
@@ -107,11 +109,19 @@ class Site:
         return cell, (right - reach) * cell, (down - reach) * cell, match[down, right]
 
 
+def height_from(lat, azimuth):
+    """太陽が赤道の真上にあるとき、この緯度で、この方位に見える高さ(度)"""
+    return np.degrees(np.arctan(-np.cos(np.radians(azimuth)) / np.tan(np.radians(lat))))
+
+
 if __name__ == '__main__':
     root, names = sys.argv[1], sys.argv[2:]
     for name in names or sorted(os.listdir(root)):
         site = Site(f'{root}/{name}')
         print(f'== {name}')
+        azimuth, height = site.info['sun']
+        if site.info['body'] in ('moon', 'mercury') and abs(site.info['centre'][0]) < 80:
+            print(f'  日ざし: 方位 {azimuth}°、高さ {height}°(方位から求めた高さ {height_from(site.info["centre"][0], azimuth):.0f}°)')
         for label, lat, lon in POINTS.get(name, []):
             print(f'  {label}: {site.height(*site.at(lat, lon))[0]:.0f} m')
         for label, *where in TOPS.get(name, []):

@@ -11,6 +11,8 @@ export interface Views {
   grid: boolean;
   plain: boolean;
   spin: boolean;
+  figures: boolean; // 星座
+  circles: boolean; // 天球の線
 }
 
 export interface Spot {
@@ -60,6 +62,7 @@ export interface Charted {
   find(spot: Spot, eye: THREE.Vector3, out: THREE.Vector3): number;
   hides?(at: THREE.Vector3, eye: THREE.Vector3): boolean; // at が、手前の地形の陰になっているか
   aim(eye: THREE.Vector3, way: THREE.Vector3): Readout | null; // eye から way の向きに見える地点
+  ringAt?(eye: THREE.Vector3, way: THREE.Vector3): { name: string; km: number } | null; // eye から way の向きに見える輪と、惑星の中心からの距離
   // 標高。grain(m)より細かい起伏は、ならす。標高のデータがなければ null
   sample(spot: Spot, grain: number): Sample | null;
   axes(spot: Spot, up: THREE.Vector3, north: THREE.Vector3): void; // その地点での、真上と真北の向き

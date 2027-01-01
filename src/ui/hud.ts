@@ -41,7 +41,7 @@ export interface FreeHud {
   targetName: string;
   targetDist: string;
   boosting: boolean;
-  approaching: string | null;
+  approaching: string | null; // 自動操縦の行き先と、していること
   prompt: string | null;
 }
 
@@ -206,7 +206,7 @@ export class Hud {
     this.speed.textContent = f.speedText;
     this.speedUnit.textContent = f.speedUnit;
     this.speed.classList.toggle('warp', f.boosting);
-    this.freeTargetName.textContent = f.approaching ? `▶ ${f.approaching} へ接近中` : f.targetName;
+    this.freeTargetName.textContent = f.approaching ? `▶ ${f.approaching}` : f.targetName;
     this.freeTargetName.classList.toggle('approaching', !!f.approaching);
     this.freeTargetDist.textContent = f.targetDist;
     if (f.prompt) {

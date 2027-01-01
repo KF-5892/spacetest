@@ -10,6 +10,8 @@ import { BODIES } from '../sky/bodies';
 
 const INNER = 74000; // saturn-rings.png の、内側と外側の端(km)
 const OUTER = 141000;
+const BANDS = [[92000, 'C環'], [117600, 'B環'], [122100, 'カッシーニの間隙'], [136800, 'A環']] as const; // 環の名前と、外側の端(km)。端は、画像で濃さが急に変わる所
+const INSIDE = 74700; // C環の内側の端
 const PEAK = 0.9;    // 輪のいちばん明るい所の、土星の本体の平均に対する明るさ(同じ望遠鏡で、0.65 と 0.71)
 
 const THIN = {
@@ -71,6 +73,11 @@ function strip(): THREE.Texture {
   const texture = new THREE.Texture();
   texture.flipY = false;
   return texture;
+}
+
+// 土星の中心から km の所の、環の名前。環がなければ null
+export function bandAt(km: number): string | null {
+  return km < INSIDE ? null : BANDS.find(([end]) => km < end)?.[1] ?? null;
 }
 
 // bright は、本体の明るさの倍率

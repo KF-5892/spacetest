@@ -2,21 +2,43 @@ import * as THREE from 'three';
 import type { Place } from '../sky/names';
 import type { Charted } from '../world/charted';
 import { font } from './section';
+import type { SkyName } from './skyguide';
 
-// 惑星や地表に重ねる地名(FR-72)。見えている側の、画面でほどよい大きさに見える地形を、重ならないように選ぶ
+// 景色に重ねる名前。惑星や地表の地名(FR-72)は、見えている側の、画面でほどよい大きさに見える地形を選ぶ。
+// 星空の名前(FR-77)は、その残りの所に置く。どちらも、ほかの表示と重ならないようにする
 
 const REFRESH = 0.25; // 選び直す間隔(秒)
 const LEAST = 26;     // これより小さく見える地形の名前は出さない(px)
-// 地名が重ならないようにする表示
-const PANELS = '#toolbar button, #sound summary, .fi-target, #landings, #map, #map-tools, #readout, #ruler, #ruler-layer g, .fi-actions button, .fi-keys, .fi-touch, #card, #console, .marker';
+// 名前が重ならないようにする表示
+const PANELS = '#toolbar button, #sound summary, .fi-target, #landings, #map, #map-tools, #readout, #ruler, #ruler-layer g, .fi-actions button, .fi-keys, .fi-touch, #stick, #thrusters button, #card, #console, .marker';
 const SEEN: CheckVisibilityOptions = { opacityProperty: true, visibilityProperty: true };
+
+type Look = 'place' | 'famous' | SkyName['look'];
+// 文字の大きさ・太さ・色。画面でも、保存する画像でも同じ
+const LOOKS: Record<Look, readonly [size: number, weight: number, color: string]> = {
+  place: [11, 400, '#e9f3ff'], famous: [12, 700, '#fff3d6'],
+  planet: [12, 700, '#ffe2a8'], lit: [14, 700, '#bfe0ff'], figure: [12, 400, '#86abd6'], star: [11, 400, '#dfeaff'], letter: [11, 400, '#9db9dc'], circle: [11, 400, '#e6c98c'],
+};
+
+interface Label {
+  title: string;
+  look: Look;
+  drop: number; // 指す物から下へずらす幅(px)
+  find(out: THREE.Vector3): void; // 景色の中での位置
+}
+
+// 星空の名前と、ある向きが手前の物に隠れているか
+export interface SkyNames {
+  names: readonly SkyName[];
+  hides(way: THREE.Vector3): boolean;
+}
 
 export class PlaceLabels {
   private readonly layer = document.getElementById('place-layer')!;
   private readonly pool: HTMLElement[] = [];
   private places: readonly Place[] = [];
-  private shown: Place[] = [];
-  private spots: (readonly [place: Place, x: number, y: number])[] = []; // 画面での位置
+  private shown: Label[] = [];
+  private spots: (readonly [label: Label, x: number, y: number])[] = []; // 画面での位置
   private chart: Charted | null = null;
   private wait = 0;
   private readonly at = new THREE.Vector3();
@@ -26,19 +48,20 @@ export class PlaceLabels {
     this.chart = chart;
     this.wait = 0;
     this.places = places;
+    this.shown = [];
   }
 
-  // on が false の間は、すべて隠す
-  update(dt: number, camera: THREE.PerspectiveCamera, view: THREE.Vector2, on: boolean): void {
-    const { chart } = this;
-    if (!chart || !on) {
-      if (this.shown.length) this.draw(this.shown = [], camera, view);
+  // on は、地名を出すか。sky は、星空の名前を返す。出さないときは null
+  update(dt: number, camera: THREE.PerspectiveCamera, view: THREE.Vector2, on: boolean, sky: (() => SkyNames) | null): void {
+    const chart = on ? this.chart : null;
+    if (!chart && !sky) {
+      if (this.spots.length) this.draw(this.shown = [], camera, view);
       return;
     }
     this.wait -= dt;
     if (this.wait <= 0) {
       this.wait = REFRESH;
-      this.shown = this.pick(chart, camera, view);
+      this.shown = this.pick(chart, sky?.() ?? null, camera, view);
     }
     this.draw(this.shown, camera, view);
   }
@@ -48,51 +71,77 @@ export class PlaceLabels {
     return [(p.x * 0.5 + 0.5) * view.x, (-p.y * 0.5 + 0.5) * view.y, p.z];
   }
 
-  private pick(chart: Charted, camera: THREE.PerspectiveCamera, view: THREE.Vector2): Place[] {
-    const eye = camera.position;
-    const zoom = view.y / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-    const most = view.x * view.y > 600000 ? 16 : 8;
-    const ranked: { place: Place; score: number }[] = [];
-    for (const place of this.places) {
-      const facing = chart.find(place, eye, this.at);
-      if (facing < 0.25) continue; // 裏側と、縁の近く
-      const wide = (Math.max(place.size, chart.unit < 1 ? 0 : 1) / chart.unit / eye.distanceTo(this.at)) * zoom;
-      const seen = wide * (place.famous ? 2.6 : 1);
-      if (seen < LEAST || wide > view.y * 1.6) continue;
-      ranked.push({ place, score: Math.min(seen, 260) * (0.5 + 0.5 * facing) });
-    }
-    ranked.sort((a, b) => b.score - a.score);
+  private pick(chart: Charted | null, sky: SkyNames | null, camera: THREE.PerspectiveCamera, view: THREE.Vector2): Label[] {
     const taken: [x: number, y: number, half: number][] = [[view.x / 2, view.y / 2, 14]]; // 照準
     const panels = [...document.querySelectorAll(PANELS)].filter((node) => node.checkVisibility?.(SEEN) ?? true).map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0);
-    const out: Place[] = [];
-    for (const { place } of ranked) {
-      if (out.length >= most) break;
-      chart.find(place, eye, this.at);
-      if (chart.hides?.(this.at, eye)) continue;
+    const out: Label[] = [];
+    // 名前を置けるなら、置く。手間のかかる、物の陰かどうかは、最後に調べる
+    const put = (label: Label, hidden: () => boolean): void => {
+      label.find(this.at);
       const [x, y, z] = this.project(camera, view);
-      const half = 0.5 * place.title.length * (place.famous ? 12 : 7.4) + 8;
-      if (z > 1 || x < half || x > view.x - half || y < 40 || y > view.y - 90) continue;
-      if (taken.some(([a, b, w]) => Math.abs(a - x) < w + half && Math.abs(b - y) < 24)) continue;
-      if (panels.some((box) => x + half > box.left && x - half < box.right && y + 10 > box.top && y - 10 < box.bottom)) continue;
-      taken.push([x, y, half]);
-      out.push(place);
+      const [size] = LOOKS[label.look];
+      const half = 0.5 * label.title.length * size * (label.look === 'place' ? 0.67 : 1) + 8;
+      const row = y + label.drop;
+      if (z > 1 || x < half || x > view.x - half || row < 40 || row > view.y - 90) return;
+      if (taken.some(([a, b, w]) => Math.abs(a - x) < w + half && Math.abs(b - row) < 24)) return;
+      if (panels.some((box) => x + half > box.left && x - half < box.right && row + 10 > box.top && row - 10 < box.bottom)) return;
+      if (hidden()) return;
+      taken.push([x, row, half]);
+      out.push(label);
+    };
+    const big = view.x * view.y > 600000;
+    const eye = camera.position;
+    const zoom = view.y / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+    if (chart) {
+      const ranked: { place: Place; score: number }[] = [];
+      for (const place of this.places) {
+        const facing = chart.find(place, eye, this.at);
+        if (facing < 0.25) continue; // 裏側と、縁の近く
+        const wide = (Math.max(place.size, chart.unit < 1 ? 0 : 1) / chart.unit / eye.distanceTo(this.at)) * zoom;
+        const seen = wide * (place.famous ? 2.6 : 1);
+        if (seen < LEAST || wide > view.y * 1.6) continue;
+        ranked.push({ place, score: Math.min(seen, 260) * (0.5 + 0.5 * facing) });
+      }
+      ranked.sort((a, b) => b.score - a.score);
+      for (const { place } of ranked) {
+        if (out.length >= (big ? 16 : 8)) break;
+        const find = (at: THREE.Vector3) => { chart.find(place, eye, at); };
+        put({ title: place.title, look: place.famous ? 'famous' : 'place', drop: 0, find }, () => {
+          find(this.at);
+          return chart.hides?.(this.at, eye) ?? false;
+        });
+      }
+    }
+    if (sky) {
+      const ahead = camera.getWorldDirection(new THREE.Vector3());
+      const most = out.length + (big ? 44 : 18);
+      const to = new THREE.Vector3();
+      for (const { title, look, way, off } of sky.names) {
+        if (out.length >= most) break;
+        if (way(to).dot(ahead) < 0.3) continue;
+        put({ title, look, drop: off < 0 ? 0 : 13 + off * zoom, find: (at) => { way(at).multiplyScalar(0.5 * camera.far).add(camera.position); } }, () => sky.hides(to));
+      }
     }
     return out;
   }
 
-  private draw(places: readonly Place[], camera: THREE.PerspectiveCamera, view: THREE.Vector2): void {
-    while (this.pool.length < places.length) this.pool.push(this.layer.appendChild(document.createElement('span')));
+  private draw(labels: readonly Label[], camera: THREE.PerspectiveCamera, view: THREE.Vector2): void {
+    while (this.pool.length < labels.length) this.pool.push(this.layer.appendChild(document.createElement('span')));
     this.spots = [];
-    this.pool.forEach((label, i) => {
-      const place = places[i];
-      label.style.display = place ? '' : 'none';
-      if (!place) return;
-      this.chart!.find(place, camera.position, this.at);
-      const [x, y] = this.project(camera, view);
-      this.spots.push([place, x, y]);
-      label.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
-      if (label.textContent !== place.title) label.textContent = place.title;
-      label.classList.toggle('famous', place.famous);
+    this.pool.forEach((node, i) => {
+      const label = labels[i];
+      node.style.display = label ? '' : 'none';
+      if (!label) return;
+      label.find(this.at);
+      const [x, flat] = this.project(camera, view);
+      const y = flat + label.drop;
+      this.spots.push([label, x, y]);
+      node.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+      if (node.textContent !== label.title) node.textContent = label.title;
+      if (node.dataset.look === label.look) return;
+      node.dataset.look = label.look;
+      const [size, weight, color] = LOOKS[label.look];
+      Object.assign(node.style, { fontSize: `${size}px`, fontWeight: String(weight), color });
     });
   }
 
@@ -104,9 +153,10 @@ export class PlaceLabels {
     c.lineJoin = 'round';
     c.lineWidth = 3;
     c.strokeStyle = 'rgba(0, 0, 0, 0.8)';
-    for (const [{ title, famous }, x, y] of this.spots) {
-      c.font = famous ? font(12, 700) : font(11);
-      c.fillStyle = famous ? '#fff3d6' : '#e9f3ff';
+    for (const [{ title, look }, x, y] of this.spots) {
+      const [size, weight, color] = LOOKS[look];
+      c.font = font(size, weight);
+      c.fillStyle = color;
       c.strokeText(title, x, y);
       c.fillText(title, x, y);
     }

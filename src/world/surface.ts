@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Outside } from '../atmosphere';
+import type { StillSky } from '../sky/horizon';
 import type { Charted, Spot } from './charted';
 
 export interface Pose {
@@ -52,8 +53,10 @@ export interface Surface {
   readonly kind: LandKind; // どの天体の上か
   readonly label: string;
   readonly group: THREE.Group;
-  // 空気がなく星空がそのまま見える地表だけが持つ太陽の向き。自前の空を持つ地表は null
+  // 空気がなく星空がそのまま見える地表だけが持つ、太陽の向きと、星の向き。自前の空を持つ地表は null
   readonly sunDir: THREE.Vector3 | null;
+  readonly sky?: StillSky | null;
+  hides?(way: THREE.Vector3, eye: THREE.Vector3): boolean; // 星空の way の向きが、地面に隠れるか
   readonly sea: boolean; // 高さ0に水面があり、もぐれる。その下にある地面の heightAt() は負になる
   readonly landmarks: Landmark[]; // 画面に名前と距離を出す場所。6つまで
   readonly ceiling: number; // これより高く昇ったら、宇宙へ戻る

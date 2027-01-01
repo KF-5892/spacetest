@@ -44,7 +44,8 @@ MDIS_2013 = USGS + 'Mercury_MESSENGER_mosaic_global_250m_2013.tif'
 RADAR = USGS + 'Venus_Magellan_{}Look_mosaic_global_{}.tif'
 MAGELLAN = USGS + 'Venus_Magellan_Topography_Global_4641m_v02.tif'
 
-# 場所。levels は、外側から順に(中心から端までの距離 km, 写真の画素数, 標高の点の数)。sun は、写真の日ざしの方位と高さ。
+# 場所。levels は、外側から順に(中心から端までの距離 km, 写真の画素数, 標高の点の数)。sun は、細かい写真の日ざしの方位と高さ。
+# 月と水星では、太陽がほぼ赤道の真上にあるので、方位が決まれば高さも決まる(check_sites.py)。wide は、月の広い範囲の写真の日ざし。
 # off は、広い範囲の写真の地図が、標高に対して東と南へずれている距離(m)。細かい写真や、標高から求めた陰影と重ねて測った。
 # match は、細かい標高の部分図が1枚ずつ違う向きへずれている所。1枚ずつ写真に合わせ、合わせられないものは使わない
 PLACES = {
@@ -56,19 +57,19 @@ PLACES = {
                      levels=((512, 2048, 1024), (128, 3072, 1024), (32, 4096, 1024), (8, 3072, 1024))),
     'olympus': dict(body='mars', centre=(17.85, -133.38), sun=(255, 45), match=True,
                     levels=((512, 2048, 1024), (128, 3072, 1024), (32, 4096, 1024), (8, 3072, 1024))),
-    'apollo17': dict(body='moon', centre=(20.17, 30.75), sun=(271, 40),
+    'apollo17': dict(body='moon', centre=(20.17, 30.75), sun=(258, 29), wide=(260, 24),
                      levels=((512, 2048, 1024), (128, 3072, 1024), (32, 3072, 1024), (6, 3072, 1024), (1.5, 3072, 1024))),
-    'tycho': dict(body='moon', centre=(-43.30, -11.22), sun=(312, 15), orbits=('01697', '01698', '01699', '01700', '01701'),
+    'tycho': dict(body='moon', centre=(-43.30, -11.22), sun=(310, 34), wide=(291, 21), orbits=('01697', '01698', '01699', '01700', '01701'),
                   levels=((512, 2048, 1024), (128, 3072, 1024), (40, 4096, 1024), (10, 2304, 1024))),
-    'hadley': dict(body='moon', centre=(26.05, 3.58), sun=(245, 18), orbits=('01683', '01684', '01685', '01686', '01687'),
+    'hadley': dict(body='moon', centre=(26.05, 3.58), sun=(242, 44), wide=(259, 20), orbits=('01683', '01684', '01685', '01686', '01687'),
                    levels=((512, 2048, 1024), (128, 3072, 1024), (32, 4096, 1024), (8, 2048, 1024))),
     'shackleton': dict(body='moon', centre=(-89.80, 129.0), sun=(240, 1.5),
                        levels=((512, 2048, 1024), (128, 3072, 1024), (32, 4096, 1024), (8, 3072, 1024))),
-    'caloris': dict(body='mercury', centre=(30.5, 163.2), sun=(262, 15), off=(2200, 600), map=MDIS_2013,  # 新しいほうの地図は、光の向きの違う写真が入り交じる
+    'caloris': dict(body='mercury', centre=(30.5, 163.2), sun=(262, 13), off=(2200, 600), map=MDIS_2013,  # 新しいほうの地図は、光の向きの違う写真が入り交じる
                     levels=((1600, 3072, 1024), (512, 4096, 1024), (128, 2048, 768))),
-    'rachmaninoff': dict(body='mercury', centre=(27.6, 57.4), sun=(105, 18),
+    'rachmaninoff': dict(body='mercury', centre=(27.6, 57.4), sun=(102, 22),
                          levels=((1600, 3072, 1024), (512, 4096, 1024), (128, 2048, 768))),
-    'enterprise': dict(body='mercury', centre=(-37.4, 73.0), sun=(280, 17),
+    'enterprise': dict(body='mercury', centre=(-37.4, 73.0), sun=(282, 15),
                        levels=((1600, 3072, 1024), (512, 4096, 1024), (128, 2048, 768))),
     'maxwell': dict(body='venus', centre=(65.2, 3.3), sun=(270, 90),
                     levels=((1600, 1536, 1024), (512, 4096, 512), (128, 3072, 256))),
@@ -420,7 +421,7 @@ def moon_photo(site, name, heights):
         value, known = look(WAC, shifted(centre, 'moon', WAC_OFF), 'moon', half * 1000, count, 3 if step < 60 else 1)
         value = np.maximum(fill(value, known), 0.5)
         if step < 60:  # この地図の画素(100m)より細かい起伏は、標高から求めた光で補う
-            here = shade(zoom_to(h, count), step, site['sun'], RADIUS['moon']) + 0.02
+            here = shade(zoom_to(h, count), step, site['wide'], RADIUS['moon']) + 0.02
             value = value * np.clip(here / blur(here, np.ones_like(here), 130, step), 0.3, 2.4)
         if half <= 40 and 'orbits' in site:
             items = [i for i in stac(KAGUYA, centre, half, 'moon', ['orthoimage_left', 'orthoimage_right']) if i[0].split('_')[2][:5] in site['orbits']]

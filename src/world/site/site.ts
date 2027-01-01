@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { marsAir, mercuryGround, MOON_HPA, moonGround, venusAir, VIKING_FLOOR } from '../../atmosphere';
 import type { Outside } from '../../atmosphere';
+import { skyOver } from '../../sky/horizon';
+import type { StillSky } from '../../sky/horizon';
 import type { Charted, Layer, Legend, Readout, Sample, Spot, Views } from '../charted';
-import { createEarth, spinFacing } from '../globe';
-import type { Globe } from '../globe';
 import { HEIGHT_COLORS, heightRamp } from '../mapped';
 import type { MappedGlobe } from '../mapped';
+import { MoonEarth } from '../moonearth';
 import type { SharedUniforms } from '../planets';
 import { ViewWedge } from '../scatter';
 import type { Detail, Landmark, Pose, Surface } from '../surface';
@@ -22,7 +23,7 @@ import type { SiteInfo } from './relief';
 // 実際の地形に降りて飛ぶ地表(FR-74)。探査機の写真と標高のデータを、降りる前に取り寄せる
 //  - 座標は、データの中心に接する平面で、x が東、z が南(m)。y は、その天体の標高の基準からの高さ
 //  - 大きさも高さも、実際のまま。高く昇るほど速く飛び、数百 km先まで行ける
-//  - 日ざしの向きは、写真に写っているもの。宇宙から見たときの、その場所の時刻とは関係がない
+//  - 日ざしの向きは、写真に写っているもので、日時を変えても動かない。空気のない所の空は、太陽がその向きに来る、いちばん近い時刻のもの
 // ============================================================
 
 interface Look {
@@ -84,14 +85,13 @@ const PLANS: Record<Detail, GroundPlan> = {
 const NEAREST = 30;   // 地面には、写真の1画素の、この倍の距離まで近づける
 const SPREAD = 0.01;  // 中心から離れるほど写真が粗くなるので、近づける距離も、中心からの距離のこの割合まで広げる
 const POLAR = 80;     // 緯度がこれより高い場所では、経緯線を、極からの距離と向きで引く
-const EARTH_SIZE = 0.0332; // 月から見た地球の、見かけの直径(ラジアン)
 const SETTLE = 2.5;   // 標高の色の範囲が替わる速さ
 const RETRY = 3000;
 const LINES = [10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001]; // 経緯線の間隔(度)
 
 const { clamp, degToRad, radToDeg } = THREE.MathUtils;
 const UP = new THREE.Vector3(0, 1, 0);
-let earth: Globe | null = null; // 月の空に出す地球。どの場所でも同じ物を使う
+let earth: MoonEarth | null = null; // 月の空に出す地球。どの場所でも同じ物を使う
 
 const SLOPE_LEGEND: Legend = {
   low: 0, high: STEEPEST, unit: '°', ticks: [0, 15, 30, 45],
@@ -124,6 +124,10 @@ export function createSite(renderer: THREE.WebGLRenderer, place: SitePlace, glob
     get sunDir() {
       return look.air ? null : open?.sun ?? null;
     },
+    get sky() {
+      return open?.still;
+    },
+    hides: (way, eye) => open?.aim(eye, way) !== null,
     sea: false,
     wide: true,
     ceiling: look.ceiling,
@@ -182,6 +186,7 @@ class Opened implements Charted {
   range: [near: number, far: number] = [1, 1e6];
   readonly landmarks: Landmark[] = [];
   readonly sun = new THREE.Vector3(0, 1, 0);
+  still: StillSky | null = null; // 空気のない所の、星の向き
 
   private info: SiteInfo | null = null;
   private readonly base: string;
@@ -190,7 +195,6 @@ class Opened implements Charted {
   private tint: THREE.Texture | null = null;
   private readonly ramp = heightRamp();
   private sky: ReturnType<typeof createAirSky> | null = null;
-  private readonly earthWay = new THREE.Vector3();
   private done = 0; // 済んだ手順の数と、すべての手順の数
   private steps = 12;
   private closed = false;
@@ -319,6 +323,7 @@ class Opened implements Charted {
     this.sun.set(Math.sin(azimuth) * Math.cos(height), Math.sin(height), -Math.cos(azimuth) * Math.cos(height));
     const [lat, lon] = info.centre.map(degToRad);
     const { air } = look;
+    if (!air) this.still = skyOver(place.body, place.centre, this.sun);
     const uniforms: Record<string, THREE.IUniform> = {
       uRadius: { value: look.radius },
       uSun: { value: this.sun },
@@ -343,7 +348,7 @@ class Opened implements Charted {
     this.ground = createGround({ relief, photos: this.photos, plan: this.plan, cell: look.cell, far: this.horizon(look.ceiling + this.high), air: air !== null, uniforms });
     group.add(this.ground.mesh);
     if (air) group.add(this.sky = createAirSky(uniforms, air.sun));
-    if (place.body === 'moon') this.raiseEarth(lat, lon);
+    if (place.body === 'moon') group.add((earth ??= new MoonEarth(this.shared.uTime)).group);
     for (const { name, at, from: [dx, up, dz] } of place.sights) {
       const { x, z } = plane.at({ lat: at[0], lon: at[1] });
       this.landmarks.push({ name, pos: new THREE.Vector3(x, relief.at(x, z), z), from: new THREE.Vector3(x + dx, relief.at(x + dx, z + dz) + up, z + dz) });
@@ -351,21 +356,6 @@ class Opened implements Charted {
     this.explain(relief);
     const [x, up, z] = place.start.at;
     this.settle(new THREE.Vector3(x, relief.at(x, z) + up, z), null); // 最初のコマで止まらないよう、まわりの高さを先に計算しておく
-  }
-
-  // 月の空の地球。月はいつも同じ面を向けているので、場所ごとに、いつも決まった向きに見える
-  private raiseEarth(lat: number, lon: number): void {
-    earth ??= createEarth(1, { uTime: this.shared.uTime, uLightDir: { value: new THREE.Vector3() } }, 0.5);
-    earth.group.traverse((node) => {
-      const light = ((node as THREE.Mesh).material as THREE.ShaderMaterial | undefined)?.uniforms?.uLightDir;
-      if (light) light.value = this.sun;
-    });
-    this.earthWay.set(-Math.sin(lon), Math.cos(lat) * Math.cos(lon), Math.sin(lat) * Math.cos(lon));
-    const turn = earth.group.quaternion.setFromUnitVectors(UP, new THREE.Vector3(0, Math.sin(lat), -Math.cos(lat))); // 地球の北も、月の北とほぼ同じ向き
-    const seen = this.earthWay.clone().negate().applyQuaternion(turn.clone().invert());
-    earth.spin.angle = spinFacing(135, Math.atan2(seen.z, seen.x));
-    earth.update(0);
-    this.group.add(earth.group);
   }
 
   private explain(relief: Relief): void {
@@ -562,11 +552,7 @@ class Opened implements Charted {
     uniforms.uGrid.value += ((this.grid ? 1 : 0) - uniforms.uGrid.value) * (1 - Math.exp(-6 * dt));
     if (uniforms.uGrid.value > 0.002) this.rule(position, near, uniforms);
     this.sky?.position.copy(position);
-    if (this.place.body === 'moon' && earth) {
-      const far = 1.1 * this.reach;
-      earth.group.position.copy(position).addScaledVector(this.earthWay, far);
-      earth.group.scale.setScalar(far * Math.tan(EARTH_SIZE / 2));
-    }
+    if (this.place.body === 'moon' && this.still) earth!.place(this.still, this.sun, position, 1.1 * this.reach);
   }
 
   // 経緯線の間隔と、カメラの近くでの、緯度と経度の変わり方
