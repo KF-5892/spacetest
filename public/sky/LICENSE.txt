@@ -33,6 +33,7 @@ sky.json: stars  (星の位置・明るさ・色・スペクトル型 / position
     https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt   (Creative Commons Attribution)
     (Navi, Men, Rutilicus は、この一覧にない、昔からの名前 / are traditional names not on that list)
     カタカナの読みは、hoshi-stars の作者によるもの。「北極星」だけは、このアプリで加えました。
+    検索で使う「夏の大三角」などの星の並び(src/sky/called.ts)も、hoshi-stars の表によります。
 
 --------------------------------------------------------------------------------
 sky.json: constellations, borders, rings  (星座の名前と境界 / names and boundaries)

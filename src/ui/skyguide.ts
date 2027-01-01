@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { distanceText } from '../sky/almanac';
 import { AU_KM, BODIES } from '../sky/bodies';
 import type { BodyKind } from '../sky/bodies';
+import { CALLED, GROUPS } from '../sky/called';
 import { equatorial } from '../sky/orbits';
 import { designation, equatorialText, farText, magnitudeText, starName } from '../sky/stars';
 import type { Constellation } from '../sky/stars';
@@ -44,7 +45,7 @@ export interface Find {
   also: readonly string[]; // ほかの呼び方
   name: string;
   listed: boolean; // 候補に出すか。名前のない星は、符号を打ち込んだときだけ見つかる
-  way(): THREE.Vector3; // 景色の座標での向き
+  way(): THREE.Vector3; // 景色の座標での向き。近くの天体では、空に見えないとき(足もとにあるとき)のもの
 }
 
 export const STAR_CREDIT = '星: 輝星カタログ第5版(Hoffleit・Warren 1991)';
@@ -187,16 +188,24 @@ export class SkyGuide {
     const { heavens, heavens: { sky, home, wanderers } } = this;
     if (sky && home !== this.found) {
       this.found = home;
-      const body = (name: string, latin: string, way: () => THREE.Vector3): Find => ({ words: name, also: [latin], name, listed: true, way: () => this.turned(way()) });
+      const called = (key: string | number) => CALLED[key]?.split(' ') ?? [];
+      const body = (name: string, latin: string, way: () => THREE.Vector3, also: string[] = []): Find => ({ words: name, also: [latin, ...also], name, listed: true, way });
+      const near: BodyKind[] = home === 'earth' || home === 'moon' ? ['earth', 'moon'] : [home];
+      const numbers = new Map(sky.stars.map((star) => [star.id, star.way]));
       this.finds = [
-        body('太陽', 'Sun', () => heavens.sunward),
-        ...(home === 'moon' ? [body('地球', 'Earth', () => heavens.earthward)] : []),
-        ...wanderers.map(({ kind }) => body(BODIES[kind].name, BODIES[kind].latin, () => heavens.wanderers.find((one) => one.kind === kind)!.way)),
+        body('太陽', 'Sun', () => this.turned(heavens.sunward)),
+        ...near.map((kind) => body(BODIES[kind].name, BODIES[kind].latin, () => new THREE.Vector3(0, -1, 0))),
+        ...wanderers.map(({ kind }) => body(BODIES[kind].name, BODIES[kind].latin, () => this.turned(heavens.wanderers.find((one) => one.kind === kind)!.way), called(kind))),
         ...sky.constellations.map((one) => ({
-          words: `${one.name} (${one.latin})`, also: [one.name, one.latin, one.name.slice(0, -1)], name: one.name, listed: true, way: () => this.turned(one.spots[0]),
+          words: `${one.name} (${one.latin})`, also: [one.name, one.latin, one.id, ...[one.name.slice(0, -1), ...called(one.id)].flatMap((name) => [name, `${name}座`])],
+          name: one.name, listed: true, way: () => this.turned(one.spots[0]),
         })),
+        ...GROUPS.map(({ name, latin, also, stars }) => {
+          const middle = stars.reduce((sum, id) => sum.add(numbers.get(id)!), new THREE.Vector3()).normalize();
+          return { words: `${name} (${latin})`, also: [name, latin, ...also.split(' ')], name, listed: true, way: () => this.turned(middle) };
+        }),
         ...sky.stars.map((star) => ({
-          words: star.kana ? `${star.kana} (${star.name})` : designation(star), also: [star.kana, star.name, designation(star), `HR ${star.id}`],
+          words: star.kana ? `${star.kana} (${star.name})` : designation(star), also: [star.kana, star.name, designation(star), `HR ${star.id}`, star.mark && `${star.mark} ${star.home.id}`, ...called(star.id)],
           name: starName(star), listed: star.kana !== '', way: () => this.turned(star.way),
         })),
       ];

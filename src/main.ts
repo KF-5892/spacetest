@@ -374,6 +374,7 @@ class App {
       onLayer: (layer) => this.seen?.setLayer(layer),
       onFind: (place) => this.goTo(place),
       onGaze: (star) => this.gaze(star),
+      onMiss: (words) => this.tell(`「${words.slice(0, 24)}」は、ここでは見つかりません`),
       onRuler: () => (this.ruler.active ? this.ruler.close() : this.measure()),
       onLink: () => this.copyLink(),
       onPicture: () => this.takePicture(),
@@ -765,14 +766,16 @@ class App {
   // 名前で選んだ星のほうを向く
   private gaze({ name, way }: Find): void {
     if (this.transition || this.voyage || !this.heavens.group.visible) return;
-    const to = way();
+    const discs = this.discs();
+    const near = discs.find((disc) => disc.name === name);
+    const to = near?.way ?? way();
     if (this.free.surface) {
       if (this.veiled(to, [])) return this.tell(`${name}は、地平線の下です`);
     } else {
-      const front = this.discs().find((disc) => disc.lit !== null && to.angleTo(disc.way) < disc.half);
+      const front = discs.find((disc) => disc.lit !== null && disc.km < (near?.km ?? Infinity) && to.angleTo(disc.way) < disc.half);
       if (front) this.tell(`${name}は、${front.name}の向こう側です`);
     }
-    if (!this.tools.views.figures) this.tools.flip('figures');
+    if (!near && !this.tools.views.figures) this.tools.flip('figures');
     this.free.gaze(name, to);
   }
 

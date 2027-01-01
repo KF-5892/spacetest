@@ -3,7 +3,7 @@ import type { BodyKind, PlanetKind } from '../sky/bodies';
 import { PLANETS } from '../sky/bodies';
 import { whereIs } from '../sky/almanac';
 import { magnitudeOf } from '../sky/magnitude';
-import { equatorial, moonAt, planetAt, poleAt } from '../sky/orbits';
+import { equatorial, planetAt, poleAt } from '../sky/orbits';
 import { loadSky } from '../sky/stars';
 import type { Constellation, Sky } from '../sky/stars';
 
@@ -150,7 +150,6 @@ export class Heavens {
   wanderers: Wanderer[] = [];
   readonly pole = new THREE.Vector3(0, 0, 1); // いる天体の、天の北極
   readonly sunward = new THREE.Vector3(1, 0, 0);
-  readonly earthward = new THREE.Vector3(1, 0, 0); // 月から見た、地球の向き
   home: BodyKind = 'earth'; // どの天体から見た空か
   private asked = false;
   private date = NaN;
@@ -254,7 +253,6 @@ export class Heavens {
     [this.home, this.date] = [kind, date];
     const eye = whereIs(kind, date);
     this.sunward.copy(eye).negate().normalize();
-    if (kind === 'moon') moonAt(date, this.earthward).negate().normalize();
     this.wanderers = PLANETS.filter((other) => other !== kind && !(kind === 'moon' && other === 'earth')).map((other) => {
       const at = planetAt(other, date);
       const magnitude = magnitudeOf(other, eye, at, date);

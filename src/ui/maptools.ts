@@ -11,6 +11,7 @@ interface Callbacks {
   onLayer(layer: Layer): void;
   onFind(place: Place): void;
   onGaze(star: Find): void; // 星や星座のほうを向く
+  onMiss(words: string): void; // さがした名前がなかった
   onRuler(): void; // 2点の間を測る
   onLink(): void;
   onPicture(): void;
@@ -24,8 +25,9 @@ const SKY_VIEWS: readonly (keyof Views)[] = ['figures', 'circles'];
 // 名前でさがせる物
 interface Entry {
   words: string;                // 候補に出す言葉
-  short: readonly string[];     // これと同じなら、選んだとみなす
+  short: readonly string[];     // ほかの呼び方
   listed: boolean;              // 候補に出すか
+  keys?: string[];              // 呼び方を、書き方の違いを除いた形にしたもの。初めてさがすときに作る
   run(): void;
 }
 
@@ -35,6 +37,11 @@ export function titleOf({ place, around, near }: Named): string {
   if (around) return `${around.title} (${place.title}${near ? ' 付近' : long && ` ${long}`})`;
   const name = `${place.title}${place.type && !place.title.includes(place.type) && !(place.famous && place.type.startsWith('(')) ? ` ${place.type}` : ''}`;
   return near ? `${name}(${long})付近` : `${name}${long && ` ${long}`}`;
+}
+
+// 全角と半角、大文字と小文字、平仮名と片仮名、ラテン文字の上下の記号、空白と中点の違いを除く
+function plain(text: string): string {
+  return text.normalize('NFKD').toLowerCase().replace(/[\s・\u0300-\u036f]/g, '').replace(/[ァ-ヶ]/g, (letter) => String.fromCharCode(letter.charCodeAt(0) - 0x60));
 }
 
 function put(node: Element, text: string): void {
@@ -188,15 +195,20 @@ export class MapTools {
   }
 
   private search(exact = false): void {
-    const words = this.words.value.trim().toLowerCase();
+    const typed = this.words.value.trim();
+    const words = plain(typed);
     if (!words) return;
-    const entry = this.entries.find((one) => one.words.toLowerCase() === words) ?? (exact ? undefined
-      : this.entries.find((one) => one.short.some((short) => short.toLowerCase() === words)) ?? this.entries.find((one) => one.words.toLowerCase().includes(words)));
+    const among = (match: (name: string) => boolean) => this.entries.find((one) => (one.keys ??= [one.words, ...one.short].map(plain)).some(match));
+    const entry = this.entries.find((one) => one.words === typed)
+      ?? (exact ? undefined : among((name) => name === words) ?? among((name) => name.startsWith(words)) ?? among((name) => name.includes(words)));
     if (entry) {
       this.words.blur();
       this.open(false);
       entry.run();
-    } else if (!exact) this.words.select();
+    } else if (!exact) {
+      this.words.select();
+      this.cb.onMiss(typed);
+    }
   }
 
   // 照準の先の地点。perKm は、そこでの1kmの長さ(px)で、north は、画面での北の向き(真上から右へ回る角度、ラジアン)
