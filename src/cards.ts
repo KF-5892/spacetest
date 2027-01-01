@@ -5,7 +5,7 @@ import type { Giant } from './giantair';
 import { SITE_CARDS } from './sitecards';
 import { distanceText } from './sky/almanac';
 import { BODIES, homeOf } from './sky/bodies';
-import type { SatelliteKind } from './sky/bodies';
+import type { BodyKind, SatelliteKind } from './sky/bodies';
 import { monthOf, orbitOf } from './sky/orbits';
 import type { Line, Profile } from './ui/profile';
 
@@ -14,6 +14,7 @@ import type { Line, Profile } from './ui/profile';
 // 気温と大気は docs/05_atmosphere.md に、確認の度合いとともにまとめてある
 
 export interface Card {
+  readonly layers?: BodyKind; // 内部の層の一覧を出す天体
   readonly figures: readonly (readonly [name: string, value: string])[];
   readonly chart?: Profile;
   readonly text: string;

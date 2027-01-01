@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { BodyKind } from '../sky/bodies';
+import type { Depth } from '../sky/interiors';
 
 // 緯度と経度で読める景色。宇宙から見た惑星(mapped.ts)と、実際の地形に降りた地表(site/site.ts)が、同じ道具(ui/maptools.ts)で使える
 
@@ -13,6 +14,7 @@ export interface Views {
   spin: boolean;
   figures: boolean; // 星座
   circles: boolean; // 天球の線
+  inside: boolean;  // 切り開いて、内部を見せる
 }
 
 export interface Spot {
@@ -27,6 +29,7 @@ export interface Readout extends Spot {
   slope?: number;        // 地面の傾き(度)
   grain?: readonly [photo: number, height: number]; // 使っているデータの細かさ。写真の1画素と、標高の点の間隔(m)
   layer?: { name: string; bars: string }; // 地面がなく、雲の層に当たったときの、層の名前と気圧
+  inside?: Depth; // 切り口に当たったときの、内部の様子。緯度と経度は、中心から見た向き
 }
 
 // ある地点の標高
@@ -46,6 +49,13 @@ export interface Legend {
   note?: string;
 }
 
+// 切り口に見えている層の名前と、それを置ける所。見えている所を、先のものから選ぶ
+export interface Part {
+  title: string;
+  color: string;
+  spots: readonly ((out: THREE.Vector3) => void)[]; // 景色の中での位置を out に入れる
+}
+
 export interface Charted {
   readonly kind: BodyKind;
   readonly unit: number; // この座標での1の長さ(km)
@@ -63,6 +73,7 @@ export interface Charted {
   find(spot: Spot, eye: THREE.Vector3, out: THREE.Vector3): number;
   hides?(at: THREE.Vector3, eye: THREE.Vector3): boolean; // at が、手前の地形の陰になっているか
   aim(eye: THREE.Vector3, way: THREE.Vector3): Readout | null; // eye から way の向きに見える地点
+  parts?(eye: THREE.Vector3): readonly Part[];
   ringAt?(eye: THREE.Vector3, way: THREE.Vector3): { name: string; km: number } | null; // eye から way の向きに見える輪と、惑星の中心からの距離
   // 標高。grain(m)より細かい起伏は、ならす。標高のデータがなければ null
   sample(spot: Spot, grain: number): Sample | null;

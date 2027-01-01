@@ -8,12 +8,13 @@ import { tracksCsv } from '../sky/phenomena';
 import { loadSky, magnitudeText } from '../sky/stars';
 import type { Sky } from '../sky/stars';
 import { Labels, draw, make } from './figure';
+import { InsideChart } from './insidechart';
 import { MoonChart } from './moonchart';
 import { saveCsv } from './save';
 
 // ============================================================
 // 太陽系の地図(FR-71)。その日の惑星の並びを北から見下ろし、行き先を選ぶ。
-// 衛星の位置(FR-78、moonchart.ts)と、惑星や衛星を比べる表(FR-73)も、ここで見る
+// 衛星の位置(FR-78、moonchart.ts)、内部のつくり(FR-79、insidechart.ts)、惑星や衛星を比べる表(FR-73)も、ここで見る
 // ============================================================
 
 type Scale = 'even' | 'true' | 'inner';
@@ -31,7 +32,7 @@ const DOTS: Record<PlanetKind, number> = { mercury: 4, venus: 5, earth: 5, mars:
 const MOON_COLOR = '#cfd3da';
 
 interface Callbacks {
-  onVisit(kind: BodyKind): void;
+  onVisit(kind: BodyKind, inside: boolean): void; // inside なら、着いたら切り開いて見せる
   onShow(open: boolean): void;
 }
 
@@ -50,7 +51,8 @@ export class Chart {
   private readonly marks = new Map<PlanetKind, SVGElement>();
   private readonly labels = new Labels<PlanetKind | 'sun'>();
   private readonly moons: MoonChart;
-  private tab = 'now'; // now: 惑星の位置、moons: 衛星の位置、facts: くらべる
+  private readonly inside: InsideChart;
+  private tab = 'now'; // now: 惑星の位置、moons: 衛星の位置、inside: 内部、facts: くらべる
   private scale: Scale = 'even';
   private chosen: BodyKind = 'jupiter';
   private here: BodyKind | null = null;
@@ -69,11 +71,12 @@ export class Chart {
     press('chart-moon-facts-csv', () => saveCsv('cosmoliner-moons.csv', moonFactsCsv()));
     press('moons-csv', () => saveCsv(`cosmoliner-${this.moons.planet}-moons-${this.stamp}.csv`, tracksCsv(this.moons.planet, this.clock.date)));
     this.moons = new MoonChart(clock, (kind) => this.choose(kind), (date) => { this.clock.set(date); this.play(0); }, () => { this.listed = 0; this.drawn = NaN; });
+    this.inside = new InsideChart((kind) => this.choose(kind), (kind) => { this.show(false); this.cb.onVisit(kind, true); });
     this.go.addEventListener('click', () => {
       // 衛星の図は、光が届くまでの時間だけ前の姿。訪ねたときに同じ姿を見られるよう、時刻をそろえる
       if (this.tab === 'moons') this.clock.set(this.moons.sighting.seen);
       this.show(false);
-      this.cb.onVisit(this.chosen);
+      this.cb.onVisit(this.chosen, false);
     });
     this.day.min = new Date(FIRST_DATE).toISOString().slice(0, 10);
     this.day.max = new Date(LAST_DATE).toISOString().slice(0, 10);
@@ -118,6 +121,13 @@ export class Chart {
       this.play(0);
     }
     this.cb.onShow(open);
+  }
+
+  // kind の内部の図を開く
+  showInside(kind: BodyKind, here: BodyKind | null): void {
+    this.show(true, here);
+    this.chosen = kind;
+    this.turnTo('inside');
   }
 
   update(dt: number): void {
@@ -174,6 +184,7 @@ export class Chart {
     if (moved) this.moons.build(this.size);
     this.go.textContent = kind === this.here ? `${BODIES[kind].name}にいます` : `${BODIES[kind].name}へ行く`;
     this.go.disabled = kind === this.here;
+    if (this.tab === 'inside') this.inside.show(kind, kind === this.here);
     this.listed = 0;
     this.drawn = NaN;
   }

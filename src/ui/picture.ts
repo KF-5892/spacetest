@@ -15,6 +15,7 @@ export interface Shot {
   title: string;
   lines: readonly string[];
   legend: Legend | null;
+  keys: readonly (readonly [name: string, color: string])[]; // 色と、その意味
   section: Section | null;
   sea: boolean;             // 標高0が海面か
   credit: string;
@@ -23,6 +24,7 @@ export interface Shot {
 const PAD = 16;
 const PLOT = 116; // 断面図の高さ
 const BAR = 330;  // 凡例の帯の、いちばん長い幅
+const KEY = 18;   // 色の意味の、行の間隔
 
 // most(px)に収まる、切りのよい長さ。per は、長さ1あたりのpx
 export function rule(per: number, most: number): { long: number; px: number } {
@@ -103,6 +105,25 @@ function drawLegend(c: CanvasRenderingContext2D, { low, high, unit, colors, tick
   c.fillText(note, PAD + wide + 22, y + 8);
 }
 
+// 色の意味を並べる。戻り値は、使った行の数。draw が false なら、数えるだけ
+function drawKeys(c: CanvasRenderingContext2D, keys: Shot['keys'], top: number, across: number, draw: boolean): number {
+  c.font = font(11);
+  c.textAlign = 'left';
+  let [x, row] = [PAD, 0];
+  for (const [name, color] of keys) {
+    const wide = c.measureText(name).width;
+    if (x > PAD && x + 16 + wide > across - PAD) [x, row] = [PAD, row + 1];
+    if (draw) {
+      c.fillStyle = color;
+      c.fillRect(x, top + row * KEY, 11, 11);
+      c.fillStyle = INK.text;
+      c.fillText(name, x + 16, top + row * KEY + 9.5);
+    }
+    x += 16 + wide + 16;
+  }
+  return keys.length ? row + 1 : 0;
+}
+
 export function compose(shot: Shot): HTMLCanvasElement {
   const { scene, wide, tall } = shot;
   const ratio = scene.width / wide;
@@ -124,7 +145,8 @@ export function compose(shot: Shot): HTMLCanvasElement {
   const head = rows.length;
   if (shot.section) write(sectionNote(shot.section, stretchOf(shot.section, plot)), 11, 400, '#a9bddd', 18);
   write(shot.credit, 10, 400, '#8fa3c7', 15);
-  const middle = (shot.legend ? 34 : 0) + (shot.section ? PLOT + 8 : 0);
+  const keys = drawKeys(c, shot.keys, 0, across, false) * KEY;
+  const middle = (shot.legend ? 34 : 0) + keys + (shot.section ? PLOT + 8 : 0);
   const band = 10 + rows.reduce((sum, [, , , , step]) => sum + step, 0) + middle + 10;
 
   out.width = scene.width;
@@ -148,6 +170,8 @@ export function compose(shot: Shot): HTMLCanvasElement {
     if (i === head) {
       if (shot.legend) drawLegend(c, shot.legend, y + 6, Math.min(BAR, across - 2 * PAD - 24));
       y += shot.legend ? 34 : 0;
+      drawKeys(c, shot.keys, y + 4, across, true);
+      y += keys;
       if (shot.section) drawSection(c, shot.section, [plot[0], y, plot[2], PLOT], null, shot.sea);
       y += shot.section ? PLOT + 8 : 0;
     }

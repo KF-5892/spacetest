@@ -6,6 +6,19 @@ import type { Spot } from '../world/charted';
 const minus = (text: string) => text.replace('-', /[1-9]/.test(text) ? '−' : '');
 export const number = (value: number, digits = 0): string => minus(value.toLocaleString('ja-JP', { minimumFractionDigits: digits, maximumFractionDigits: digits }));
 export const length = (km: number): string => (km < 1 ? `${number(1000 * km)} m` : `${number(km)} km`);
+// 有効数字3桁
+export function three(value: number): string {
+  const short = Number(value.toPrecision(3));
+  return number(short, short ? Math.max(0, 2 - Math.floor(Math.log10(Math.abs(short)))) : 0);
+}
+// 天体の中の、深さや中心からの距離。小さな天体では、細かい桁まで
+export const within = (km: number, radius: number): string => `${number(km, radius < 100 ? 1 : 0)} km`;
+export const pressure = (gpa: number): string => (gpa >= 1 ? `${three(gpa)} GPa` : gpa >= 1e-3 ? `${three(1e3 * gpa)} MPa` : `${three(1e6 * gpa)} kPa`);
+export function atmospheres(gpa: number): string {
+  const short = Number(((gpa * 1e9) / 101325).toPrecision(2));
+  const [value, unit] = short >= 1e4 ? [short / 1e4, '万'] : [short, ''];
+  return `約${number(value, value < 10 && value % 1 ? 1 : 0)}${unit}気圧`;
+}
 export const about = (metres: number): string => (metres < 1000 ? `約${number(Math.max(1, metres))} m` : `約${number(metres / 1000, metres < 9950 ? 1 : 0)} km`);
 
 // 測った長さ。fine なら、短いほど細かい桁まで

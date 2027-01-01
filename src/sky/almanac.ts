@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { AU_KM, BODIES, LIGHT_SPEED, MOONS, PLANETS, density, escape, gravity, homeOf, isMoon, isSatellite, massOf, rotation } from './bodies';
 import type { BodyKind, MoonKind, PlanetKind } from './bodies';
+import { toCsv } from './csv';
+import { INSIDES, interiorOf } from './interiors';
 import { magnitudeOf } from './magnitude';
 import {
   FIRST_DATE, LAST_DATE, eccentricity, inclination, meanDistance, monthOf, obliquity, orbitOf, planetAt, satelliteAt, yearOf,
@@ -65,6 +67,7 @@ export function sightsAt(date: number): Sight[] {
 
 const comma = (x: number, digits = 0) => x.toLocaleString('ja-JP', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const plain = (x: number, digits: number) => x.toFixed(digits);
+const short = (x: number) => comma(Number(x.toPrecision(3)), Math.max(0, 2 - Math.floor(Math.log10(x)))); // 有効数字3桁
 
 // 惑星どうしや衛星どうしを比べる表。値は、表と CSV の両方に使う
 export interface Fact<K extends BodyKind = Compared> {
@@ -100,6 +103,8 @@ export const FACTS: readonly Fact[] = [
   { title: '自転の周期', unit: '時間', value: rotation, show: (x) => comma(x, 1).replace('-', '−') },
   { title: '1日(昼と夜)', unit: '時間', value: solarDay, show: (x) => comma(x, 1) },
   { title: '自転軸の傾き', unit: '度', value: tilt, show: (x) => plain(x, x < 0.1 ? 2 : 1) },
+  { title: '中心の圧力', unit: 'GPa。計算', value: (k) => interiorOf(k).look(0).pressure, show: short },
+  { title: '慣性モーメント係数', unit: '測定。小さいほど、重い物が中心に集まる', value: (k) => INSIDES[k].inertia?.[0] ?? null, show: (x) => plain(x, 3) },
   { title: '衛星の数', unit: '', value: (k) => (k === 'moon' ? null : BODIES[k].moons) },
   { title: '輪', unit: '', value: (k) => BODIES[k].ring },
   { title: '天の北極に近い星', unit: '3.5等まで', value: (k) => BODIES[k].star },
@@ -120,6 +125,8 @@ export const MOON_FACTS: readonly Fact<MoonKind>[] = [
   { title: '密度', unit: 'g/cm³', value: density, show: (x) => plain(x, 2) },
   { title: '重力', unit: 'm/s²', value: gravity, show: (x) => plain(x, x < 0.1 ? 4 : 2) },
   { title: '脱出速度', unit: 'km/s', value: escape, show: (x) => plain(x, x < 0.1 ? 4 : 2) },
+  { title: '中心の圧力', unit: 'MPa。計算', value: (k) => 1000 * interiorOf(k).look(0).pressure, show: short },
+  { title: '慣性モーメント係数', unit: '測定', value: (k) => INSIDES[k].inertia?.[0] ?? null, show: (x) => plain(x, 3) },
   { title: '反射する光の割合', unit: '', value: (k) => (k === 'moon' ? null : BODIES[k].shine), show: (x) => plain(x, 2) },
   { title: '気温', unit: '', value: (k) => BODIES[k].heat || null },
   { title: '空気', unit: '', value: (k) => BODIES[k].air || null },
@@ -129,11 +136,6 @@ export const MOON_FACTS: readonly Fact<MoonKind>[] = [
 export function factText<K extends BodyKind>(fact: Fact<K>, kind: K): string {
   const value = fact.value(kind);
   return value === null ? '─' : typeof value === 'number' ? (fact.show ? fact.show(value) : String(value)) : value;
-}
-
-// 表計算ソフトで開ける形。先頭の目印は、Excel に文字の種類を伝えるため
-export function toCsv(rows: readonly (readonly (string | number)[])[]): string {
-  return '\ufeff' + rows.map((row) => row.map((cell) => (/[",\n]/.test(String(cell)) ? `"${String(cell).replaceAll('"', '""')}"` : cell)).join(',')).join('\r\n') + '\r\n';
 }
 
 function listCsv<K extends BodyKind>(kinds: readonly K[], facts: readonly Fact<K>[]): string {

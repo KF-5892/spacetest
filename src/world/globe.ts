@@ -16,6 +16,8 @@ export interface Globe extends Planet {
   readonly spin: { angle: number };
   // 緯度と経度(度)の地点の、地球の中心から見た向き。地軸の傾きも入れる
   towards(lat: number, lon: number, out: THREE.Vector3): THREE.Vector3;
+  // 内部を見せるために、経度 lon を真ん中にして、両側へ half ずつ切り開く(度。cutaway.ts)。half が0なら閉じる
+  open(lon: number, half: number): void;
 }
 
 // 経度 lon の地点が、真上から見て向き azimuth(x 軸から z 軸へ回る角)に来るときの spin
@@ -150,6 +152,25 @@ void main() {
 }
 `;
 
+// 球の経度の幅を縮めて、経度 centre の両側を half ずつ空ける(ラジアン)。half が0なら、もとの球に戻す
+function openBall(ball: THREE.SphereGeometry, centre: number, half: number): void {
+  const { radius, widthSegments: wide, heightSegments: tall } = ball.parameters;
+  const { position, normal, uv } = ball.attributes;
+  const across = half > 0 ? { from: centre + half, step: (2 * (Math.PI - half)) / wide } : { from: -Math.PI, step: (2 * Math.PI) / wide };
+  for (let i = 0; i <= wide; i++) {
+    const lon = across.from + i * across.step;
+    const [x, z] = [Math.cos(lon), -Math.sin(lon)];
+    for (let j = 0; j <= tall; j++) {
+      const at = j * (wide + 1) + i;
+      const r = Math.sin((j * Math.PI) / tall);
+      normal.setXYZ(at, r * x, Math.cos((j * Math.PI) / tall), r * z);
+      position.setXYZ(at, radius * normal.getX(at), radius * normal.getY(at), radius * normal.getZ(at));
+      uv.setX(at, (lon + Math.PI + (j === 0 ? 0.5 : j === tall ? -0.5 : 0) * across.step) / (2 * Math.PI)); // 極では、三角形の頂点になる点を、真ん中に寄せる
+    }
+  }
+  for (const attribute of [position, normal, uv]) attribute.needsUpdate = true;
+}
+
 // detail は形の細かさ。小さく映るだけなら粗くする(1画素より小さな三角形は、同じ画素を何度も計算させて重い)
 export function createEarth(radius: number, shared: SharedUniforms, detail = 1): Globe {
   const group = new THREE.Group();
@@ -184,6 +205,7 @@ export function createEarth(radius: number, shared: SharedUniforms, detail = 1):
   group.add(surface, air);
 
   const spin = { angle: 0 };
+  let opened = [0, 0]; // いま開いている所の、真ん中と、角度の半分
   return {
     group,
     spin,
@@ -191,8 +213,14 @@ export function createEarth(radius: number, shared: SharedUniforms, detail = 1):
       const [p, l] = [THREE.MathUtils.degToRad(lat), THREE.MathUtils.degToRad(lon) + spin.angle];
       return out.set(Math.cos(p) * Math.cos(l), Math.sin(p), -Math.cos(p) * Math.sin(l)).applyQuaternion(group.quaternion);
     },
+    open(lon, half) {
+      if (half === opened[1] && (lon === opened[0] || !half)) return;
+      opened = [lon, half];
+      for (const { geometry } of [surface, air]) openBall(geometry, THREE.MathUtils.degToRad(lon), THREE.MathUtils.degToRad(half));
+    },
     update() {
       surface.rotation.y = spin.angle;
+      if (opened[1]) air.rotation.y = spin.angle;
     },
   };
 }

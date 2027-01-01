@@ -889,6 +889,8 @@ body.free-mode #free-info { display: flex; }
 .ro-place { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: #ffe6b8; }
 .ro-place:empty, .ro-ground:empty, #grain:empty { display: none; }
 .ro-place.none { font-weight: 400; color: #a9bddd; }
+.ro-ground { white-space: pre; }
+#readout.inside .ro-place { padding-left: 7px; border-left: 10px solid; } /* 内部の層の色 */
 .ro-scale { display: flex; align-items: center; gap: 6px; font-size: 11px; }
 .ro-scale i { height: 5px; border: solid #e6f2ff; border-width: 0 1px 1px; box-shadow: 0 1px 2px #000; }
 .ro-scale b { font-weight: 400; }
@@ -1087,6 +1089,8 @@ body.choosing #ruler #ruler-pin { font-weight: 700; color: #1a1204; background: 
   white-space: nowrap;
   text-shadow: 0 0 2px #000, 0 0 4px #000, 0 0 6px #000;
 }
+/* 内部の層の名前。明るい層の上でも読めるよう、暗い地を敷く */
+#place-layer span[data-look="shell"] { padding: 2px 6px; line-height: 16px; letter-spacing: 0; text-shadow: none; background: rgba(4, 10, 22, 0.78); border-left: 5px solid transparent; }
 body:not(.free-mode) #place-layer { display: none; }
 
 /* いまいる惑星。計器盤の航路の所に、8つを並べる */
@@ -1182,7 +1186,7 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 #moons-map .ray { stroke: rgba(127, 196, 255, 0.5); stroke-dasharray: 4 4; }
 #moons-map .ray.sun { stroke: rgba(255, 215, 106, 0.6); }
 #moons-map .mark.sun { fill: #ffe6a6; }
-#chart-go {
+#chart .go {
   width: 100%;
   height: 44px;
   font: inherit;
@@ -1195,7 +1199,7 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
   border-radius: 999px;
   cursor: pointer;
 }
-#chart-go:disabled { color: #9fb4d8; background: rgba(127, 212, 255, 0.12); cursor: default; }
+#chart .go:disabled { color: #9fb4d8; background: rgba(127, 212, 255, 0.12); cursor: default; }
 #chart-kin { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
 #chart-kin:empty { display: none; }
 #chart-kin::before { content: "衛星"; margin: 0 2px; font-size: 11px; color: var(--dim); }
@@ -1228,8 +1232,48 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 #moons-events button { padding: 3px 0; font: inherit; text-align: left; color: #cfe2ff; background: none; border: none; cursor: pointer; }
 #moons-events .now button { font-weight: 700; color: #ffd27f; }
 @media (hover: hover) { #moons-events button:hover { color: #fff; text-decoration: underline; } }
-#chart[data-tab="facts"] .chart-now, #chart:not([data-tab="facts"]) .chart-compare,
+#chart:is([data-tab="facts"], [data-tab="inside"]) .chart-now, #chart:not([data-tab="facts"]) .chart-compare, #chart:not([data-tab="inside"]) .chart-inside,
 #chart:not([data-tab="now"]) .for-planets, #chart:not([data-tab="moons"]) .for-moons { display: none; }
+/* 内部のつくり(FR-79) */
+#inside-all { display: grid; grid-template-columns: repeat(14, 1fr); gap: 4px 2px; margin: 12px 0 14px; }
+#inside-all button { padding: 4px 0 3px; font: inherit; font-size: 10.5px; line-height: 1.3; white-space: nowrap; color: #cfe2ff; background: none; border: 1px solid transparent; border-radius: 8px; cursor: pointer; }
+#inside-all button[aria-pressed="true"] { color: #fff; background: rgba(255, 210, 127, 0.14); border-color: #ffd27f; }
+@media (hover: hover) { #inside-all button:not([aria-pressed="true"]):hover { border-color: rgba(207, 231, 255, 0.5); } }
+#inside-all svg { display: block; width: 42px; height: 42px; margin: 0 auto 3px; }
+.chart-inside svg .edge { stroke: rgba(4, 9, 20, 0.6); stroke-width: 0.8; }
+#inside-head { display: flex; align-items: center; gap: 16px; width: 100%; }
+#inside-head svg { flex: none; width: 122px; height: 122px; }
+#inside-head > div { flex: 1; min-width: 0; }
+#chart #inside-head h3 { margin: 0 0 4px; font-size: 15px; color: #eaf4ff; }
+#inside-head dl { margin: 0; font-size: 12px; line-height: 1.75; }
+#inside-head dl div { display: flex; justify-content: space-between; gap: 10px; }
+#inside-head dt { color: var(--dim); white-space: nowrap; }
+#inside-head dd { margin: 0; text-align: right; color: var(--cyan); }
+.inside-frame { width: 100%; min-width: 0; }
+#inside-plot { touch-action: pan-y; border-radius: 6px; cursor: crosshair; }
+#inside-plot text { font-size: 11px; font-variant-numeric: tabular-nums; fill: #a9bddd; }
+#inside-plot .end { text-anchor: end; }
+#inside-plot .start { text-anchor: start; }
+#inside-plot .grid { stroke: rgba(127, 170, 230, 0.18); }
+#inside-plot :is(.base, .tick) { stroke: rgba(127, 170, 230, 0.5); }
+#inside-plot .edge { stroke: rgba(207, 226, 255, 0.28); stroke-dasharray: 2 3; }
+#inside-plot .line { fill: none; stroke: var(--cyan); stroke-width: 2; stroke-linejoin: round; }
+#inside-plot .cross { stroke: rgba(255, 255, 255, 0.75); }
+#inside-plot .dot { fill: #ffd27f; stroke: #040914; stroke-width: 2; }
+#inside-plot:not(.pointed) :is(.cross, .dot) { visibility: hidden; }
+#inside-reading { min-height: 3.2em; margin: 0; width: 100%; font-size: 12px; line-height: 1.6; color: #cfe2ff; }
+#inside-reading b { color: #fff; }
+.chart-inside .chip { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; }
+#inside-note { margin: 10px 2px; font-size: 12px; line-height: 1.7; color: #b9cdee; }
+#inside-list tr { cursor: pointer; }
+#chart #inside-list th { white-space: normal; font-weight: 700; color: #e6f2ff; }
+#inside-list th small { display: block; margin-left: 17px; font-size: 11px; font-weight: 400; line-height: 1.45; color: #a9bddd; }
+#inside-list th small:first-of-type { color: var(--cyan); }
+.chart-inside thead small { margin-left: 4px; font-size: 10px; }
+#chart .chart-side .plain { margin: 0 4px 6px 0; }
+#inside-sources { margin: 0 2px 10px; font-size: 11px; line-height: 1.6; color: var(--dim); }
+#inside-sources a { color: #9fd0f5; }
+#inside-keys { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 11px; color: #b9cdee; }
 #chart-sizes { display: block; width: 100%; min-width: 600px; margin: 8px 0; }
 #chart-sizes text { font-size: 13px; fill: #cfe2ff; text-anchor: middle; }
 #chart-sizes .ring { fill: none; stroke: rgba(239, 217, 143, 0.45); }
@@ -1247,8 +1291,16 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
   .chart-head { gap: min(8px, 1.8vw); }
   .chart-head h2 { font-size: min(15px, 4.1vw); letter-spacing: 0.02em; }
   .chart-head .choice button { padding: 5px min(12px, 2.3vw); }
+  @media (max-width: 400px) { .chart-head h2 span { display: none; } }
   :is(.chart-view, .chart-time) .choice button { padding: 5px min(13px, 2.1vw); }
   #moons-looks span { display: none; }
+  /* 輪切りの図は2段にして、横へ送る */
+  #inside-all { grid-template: repeat(2, auto) / auto; grid-auto-flow: column; grid-auto-columns: 66px; overflow-x: auto; overscroll-behavior-x: contain; }
+  #inside-head { gap: 10px; }
+  #inside-head svg { width: 84px; height: 84px; }
+  #chart .chart-inside :is(th, td) { padding: 4px 4px; }
+  #inside-go { letter-spacing: 0.02em; }
+  @media (max-width: 340px) { #chart .chart-side :is(th, td) { padding: 4px 6px; } }
   .chart-time { gap: 6px; }
   .chart-time input, .chart-time > button { padding: 0 8px; }
 }
@@ -1293,11 +1345,35 @@ body.free-mode.card-open #card { display: block; }
 #card dl div { display: flex; justify-content: space-between; gap: 12px; }
 #card dt { color: var(--dim); }
 #card dd { margin: 0; color: var(--cyan); font-variant-numeric: tabular-nums; }
+#card-more {
+  display: block;
+  width: 100%;
+  min-height: 34px;
+  margin: 0 0 10px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #dff1ff;
+  background: rgba(127, 212, 255, 0.14);
+  border: 1px solid rgba(127, 212, 255, 0.45);
+  border-radius: 999px;
+  cursor: pointer;
+}
+#card-more.hidden { display: none; }
+@media (hover: hover) { #card-more:hover { background: rgba(127, 212, 255, 0.26); } }
 /* 大気の成分と、高さごとの気温のグラフ */
 .card-gases { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; margin-bottom: 8px; }
 .card-gases .gas-bar { grid-column: 1 / -1; height: 8px; margin-bottom: 4px; }
 .card-chart { margin: 0 0 8px; }
-.card-gases:empty, .card-chart:empty { display: none; }
+.card-gases:empty, .card-layers:empty, .card-chart:empty { display: none; }
+/* 内部の層の一覧 */
+.card-layers { margin-bottom: 8px; line-height: 1.45; }
+.card-layers > small { display: block; text-align: right; font-size: 11px; color: var(--dim); }
+.card-layers div { display: grid; grid-template-columns: 12px 1fr auto; gap: 0 8px; align-items: center; padding: 2px 0; }
+.card-layers i { grid-row: 1 / 3; align-self: stretch; min-height: 30px; border-radius: 2px; }
+.card-layers b { font-weight: 700; color: #e6f2ff; }
+.card-layers span { color: var(--cyan); font-variant-numeric: tabular-nums; }
+.card-layers div small { grid-column: 2 / 4; font-size: 11px; color: #a9bddd; }
 .card-chart figcaption { display: flex; flex-wrap: wrap; font-size: 12px; color: #a9bddd; font-variant-numeric: tabular-nums; }
 .card-chart svg { display: block; width: 100%; cursor: crosshair; }
 .card-chart line { stroke: rgba(127, 212, 255, 0.16); }
@@ -1740,6 +1816,8 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   .footnote { margin-top: 4px; letter-spacing: 0.04em; }
 }
 @media (max-width: 640px) and (orientation: portrait) {
+  /* 切り開いている間は、降りる場所の列をしまって、切り口を広く見せる */
+  body:has([data-view="inside"][aria-pressed="true"]) #landings { display: none; }
   /* 測る道具は、照準にかからないよう上に出す。断面図を広げている間は下へ移す */
   body.measuring .fi-target { display: none; }
   body.measuring #ruler { order: -1; margin-top: 0; }
@@ -1756,7 +1834,8 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
 }
 /* 小さめのスマホでは、読み取りが4行になり、降りる場所の列もあるときは、操作の案内をしまう */
 @media (max-height: 620px) and (max-width: 640px) and (orientation: portrait) {
-  body.touch #free-info:has(#landings:not(.hidden)):has(.ro-ground:not(:empty)) .fi-touch { position: absolute; visibility: hidden; }
+  body.touch #free-info:has(#landings:not(.hidden)):has(.ro-ground:not(:empty)) .fi-touch,
+  body.touch #free-info:has(#readout.inside) .fi-touch { position: absolute; visibility: hidden; }
 }
 /* とくに小さなスマホでは、行き先とボタンが操縦装置に重ならないよう、装置を小さくする */
 @media (max-height: 480px) and (orientation: portrait) {
@@ -1779,16 +1858,18 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
     font-size: 12px;
   }
   .fi-target { margin-bottom: 13px; } /* 続きを、上のボタンの列より下へ */
-  /* 地表では、見どころの名前と重ならないよう、読み取りを左上へ寄せる */
-  body.touch #free-info:not(:has(#landings:not(.hidden))) #readout {
+  /* 地表では見どころの名前と、切り開いた天体では切り口と重ならないよう、読み取りを左上へ寄せる */
+  body.touch :is(#free-info:not(:has(#landings:not(.hidden))) #readout, #readout.inside) {
     position: fixed;
     top: calc(var(--arch) + 56px);
     left: calc(var(--left) + 12px);
     align-items: flex-start;
+    text-align: left;
   }
   body.touch #free-info:not(:has(#landings:not(.hidden))) #readout.off { width: 10.5em; white-space: normal; text-align: left; }
   body.profiling #readout, body.measuring .fi-actions { display: none; }
   #chart .chart-side :is(th, td) { padding: 4px 5px; }
+  #chart .chart-inside :is(th, td) { padding: 4px 3px; }
   /* 長い名前は、左右のボタンの間に収める。「全画面」のある端末では、その間の中央へ寄せる */
   .fi-target { max-width: calc(100vw - var(--left) - var(--right) - 317px); }
   body:has(#full-btn) .fi-target { position: relative; left: 42px; max-width: calc(100vw - var(--left) - var(--right) - 389px); }

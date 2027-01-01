@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { BODIES, KM_PER_UNIT, radiusOf } from '../sky/bodies';
 import type { BodyKind } from '../sky/bodies';
 import { Figure } from '../sky/geodesy';
-import type { Charted, Layer, Legend, Readout, Sample, Spot, Views } from './charted';
+import type { Charted, Layer, Legend, Part, Readout, Sample, Spot, Views } from './charted';
+import { Cutaway, SPREAD } from './cutaway';
 import { bandAt, createRings } from './rings';
 
 // ============================================================
@@ -194,9 +195,11 @@ const VERT = /* glsl */ `
 uniform vec3 uShape;   // 楕円体の、3つの軸の長さ(赤道半径を1とする)
 varying vec3 vAt;      // 惑星に固定した座標での位置(赤道半径を1とする)
 varying vec3 vNormalB; // 同じ座標での、表面に垂直な向き
+${SPREAD}
 void main() {
-  vAt = position * uShape;
-  vNormalB = position / uShape;
+  vec3 at = spread(position, uv.x);
+  vAt = at * uShape;
+  vNormalB = at / uShape;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(vAt, 1.0);
 }
 `;
@@ -330,6 +333,7 @@ export class MappedGlobe implements Charted {
   private slopes: [THREE.Texture, THREE.Texture] | null = null;
   private heights: Int16Array | null = null;
   private readonly rings: ReturnType<typeof createRings> | null;
+  private readonly cutaway: Cutaway;
   private readonly turn = new THREE.Matrix4();
   private readonly up = new THREE.Vector3();
   private closed = false;
@@ -343,11 +347,13 @@ export class MappedGlobe implements Charted {
     const { legend = HEIGHT_LEGEND, sphere, hill = 5, bright, dusty, graphic } = this.spec;
     this.rings = kind === 'saturn' || kind === 'uranus' || kind === 'neptune' ? createRings(kind, bright) : null;
     const blank = textureOf(null, THREE.RGBAFormat);
+    const shape = new THREE.Vector3(1, this.figure.flat, this.figure.wide);
+    this.cutaway = new Cutaway(kind, shape);
     this.material = new THREE.ShaderMaterial({
       defines: { RISE: sphere ? 'g' : 'r', ...(kind === 'saturn' ? { RINGS: '' } : {}) },
       uniforms: {
         uMap: { value: blank }, uEast: { value: blank }, uNorth: { value: blank }, uHeight: { value: blank }, uRamp: { value: rampOf(legend.colors) },
-        uShape: { value: new THREE.Vector3(1, this.figure.flat, this.figure.wide) }, uRange: { value: new THREE.Vector2(legend.low, legend.high) },
+        ...this.cutaway.uniforms, uShape: { value: shape }, uRange: { value: new THREE.Vector2(legend.low, legend.high) },
         uSpan: { value: (4 * Math.PI * mean) / HIGH.wide }, uHill: { value: hill }, uShades: { value: this.shades }, uSunSize: { value: 0.005 },
         uSun: { value: new THREE.Vector3(1, 0, 0) }, uEye: { value: new THREE.Vector3() }, uFlat: { value: new THREE.Color().setStyle(FLAT[kind], THREE.LinearSRGBColorSpace) },
         uShown: { value: 0 }, uLayer: { value: 0 }, uSteep: { value: 0 }, uBright: { value: bright },
@@ -358,7 +364,7 @@ export class MappedGlobe implements Charted {
       fragmentShader: FRAG,
     });
     this.globe = new THREE.Mesh(ball(16), this.material);
-    this.group.add(this.globe);
+    this.group.add(this.globe, this.cutaway.mesh);
     if (this.rings) this.group.add(this.rings.group);
     this.group.scale.setScalar(this.radius);
   }
@@ -373,7 +379,7 @@ export class MappedGlobe implements Charted {
 
   // 地球は降りる場所に合わせて回るので、自転を早送りできない
   get views(): readonly (keyof Views)[] {
-    return this.kind === 'earth' ? ['names', 'grid', 'plain'] : ['names', 'grid', 'plain', 'spin'];
+    return this.kind === 'earth' ? ['names', 'grid', 'plain', 'inside'] : ['names', 'grid', 'plain', 'spin', 'inside'];
   }
 
   get legend(): Legend | null {
@@ -387,6 +393,37 @@ export class MappedGlobe implements Charted {
   // 夜の側も照らして見せる地図か
   get lit(): boolean {
     return SHINY.includes(this.layer);
+  }
+
+  // 表面の地図を隠す。雲や夜の光まで描いた地球に、切り口だけを重ねるとき
+  set bare(on: boolean) {
+    this.globe.visible = !on;
+  }
+
+  // 切り開いて取り除いた所の、真ん中の地点。閉じているときは null
+  get facing(): Spot | null {
+    return this.cutaway.open ? this.figure.spot(this.up.copy(this.cutaway.way).multiply(this.material.uniforms.uShape.value)) : null;
+  }
+
+  // 開いている所の、真ん中の経度と、角度の半分(度)。閉じかけている間も
+  get gap(): [lon: number, half: number] {
+    const { way: { x, z }, half } = this.cutaway;
+    return [THREE.MathUtils.radToDeg(Math.atan2(-z, x)), THREE.MathUtils.radToDeg(half)];
+  }
+
+  // 内部が見えるように切り開く。true なら、いま機体のいる側へ、地点なら、そこへ向ける。null なら閉じる
+  slice(to: Spot | true | null): void {
+    if (!to) { this.cutaway.face(null); return; }
+    const { uEye, uShape } = this.material.uniforms;
+    const way = to === true ? this.up.copy(uEye.value) : this.figure.place(to, this.up);
+    way.divide(uShape.value);
+    if (this.kind === 'earth') way.y = 0; // 雲や夜の光まで描いた地球(globe.ts)は、経度に沿ってだけ開ける
+    this.cutaway.face(way.normalize());
+  }
+
+  // その地点が、切り開いて取り除いた所にあるか
+  gone(spot: Spot): boolean {
+    return this.cutaway.half > 0 && this.cutaway.gone(this.figure.place(spot, this.up).divide(this.material.uniforms.uShape.value));
   }
 
   // 画面いっぱいに広がるときの、中心から外側の端までの長さ。輪のある惑星では輪の端
@@ -479,7 +516,9 @@ export class MappedGlobe implements Charted {
     if (map) u.uMap.value = map.texture;
     if (this.slopes) [u.uEast.value, u.uNorth.value, u.uSteep.value] = [this.slopes[0], this.slopes[1], flat ? 0 : this.spec.steep];
     const far = this.radius < COARSE * eye.distanceTo(this.group.position);
-    this.globe.geometry = ball(far ? 16 : this.small ? 48 : 80);
+    const rows = far ? 16 : this.small ? 48 : 80;
+    this.globe.geometry = ball(rows);
+    this.cutaway.update(dt, rows);
     u.uSunSize.value = size;
     this.shown = Math.min(1, this.shown + (this.ready ? dt * 1.6 : 0));
     u.uShown.value = flat ? 0 : this.shown;
@@ -496,9 +535,10 @@ export class MappedGlobe implements Charted {
 
   find(spot: Spot, eye: THREE.Vector3, out: THREE.Vector3): number {
     const { matrixWorld } = this.group;
+    const lost = this.gone(spot);
     this.up.copy(this.figure.place(spot, out)).transformDirection(matrixWorld);
     out.applyMatrix4(matrixWorld);
-    return (this.up.dot(eye) - this.up.dot(out)) / eye.distanceTo(out);
+    return lost ? -1 : (this.up.dot(eye) - this.up.dot(out)) / eye.distanceTo(out);
   }
 
   aim(eye: THREE.Vector3, way: THREE.Vector3): Readout | null {
@@ -512,8 +552,34 @@ export class MappedGlobe implements Charted {
     const steps = (-b - Math.sqrt(root)) / a;
     if (steps < 0) return null;
     const at = from.addScaledVector(dir, steps);
+    if (this.cutaway.half > 0 && this.cutaway.gone(at.clone().divide(shape))) {
+      const inside = this.cutaway.hit(o, d, steps);
+      if (!inside) return null; // 取り除いた所を、通り抜ける
+      at.copy(o).multiply(shape);
+      return { ...this.figure.spot(at), height: null, at: at.applyMatrix4(this.group.matrixWorld), inside };
+    }
     const spot = this.figure.spot(at);
     return { ...spot, height: this.heightAt(spot.lat, spot.lon), at: at.clone().applyMatrix4(this.group.matrixWorld) };
+  }
+
+  // 照準の先の層を明るくする
+  pick(at: Readout | null): void {
+    this.cutaway.pick(at?.inside?.shell ?? null);
+  }
+
+  // 切り口に見えている層。名前を置く所は、手前に何もなく、切り口が見えている所だけ
+  parts(eye: THREE.Vector3): readonly Part[] {
+    if (!this.cutaway.half) return [];
+    const shape = this.material.uniforms.uShape.value as THREE.Vector3;
+    const { matrixWorld } = this.group;
+    return this.cutaway.labels().map(({ title, color, spots }) => ({
+      title, color,
+      spots: spots.map((spot) => spot.multiply(shape)).filter((spot) => {
+        const to = spot.clone().applyMatrix4(matrixWorld);
+        const seen = this.aim(eye, to.clone().sub(eye).normalize());
+        return seen?.inside && seen.at.distanceTo(to) < 0.02 * this.radius;
+      }).map((spot) => (out: THREE.Vector3) => { out.copy(spot).applyMatrix4(matrixWorld); }),
+    }));
   }
 
   // 土星だけ。ほかの惑星の輪は細く、間から向こうの星が見える
@@ -557,6 +623,7 @@ export class MappedGlobe implements Charted {
     this.slopes?.forEach((texture) => texture.dispose());
     (this.material.uniforms.uHeight.value as THREE.Texture).dispose();
     this.material.dispose();
+    this.cutaway.close();
     this.rings?.close();
     this.group.removeFromParent();
   }

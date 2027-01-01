@@ -1,8 +1,9 @@
+import { INSIDES, STUFF } from '../sky/interiors';
 import type { Named, Place } from '../sky/names';
 import type { Charted, Layer, Legend, Readout, Views } from '../world/charted';
 import { rule } from './picture';
 import type { Find, Sight } from './skyguide';
-import { about, length, number, spotText } from './words';
+import { about, atmospheres, length, number, pressure, spotText, three, within } from './words';
 
 // 惑星と地表の地図の欄(FR-72): 照準の先の読み取り、地図の種類と重ねるものの切り替え、地名の検索、色の凡例。
 // 照準が空に向いているときは、星を読む(FR-77)
@@ -49,7 +50,7 @@ function put(node: Element, text: string): void {
 }
 
 export class MapTools {
-  readonly views: Views = { names: true, grid: false, plain: false, spin: false, figures: false, circles: false };
+  readonly views: Views = { names: true, grid: false, plain: false, spin: false, figures: false, circles: false, inside: false };
   private readonly panel = document.getElementById('map')!;
   private readonly button = document.getElementById('map-btn') as HTMLButtonElement;
   private readonly layers = document.getElementById('layers')!;
@@ -214,21 +215,24 @@ export class MapTools {
   // 照準の先の地点。perKm は、そこでの1kmの長さ(px)で、north は、画面での北の向き(真上から右へ回る角度、ラジアン)
   read(at: Readout | null, named: Named | null, perKm: number, north: number): void {
     this.readout.classList.toggle('off', !at);
+    this.readout.classList.toggle('inside', !!at?.inside);
     if (!at) {
       this.now.style.display = 'none';
       put(this.grain, '');
       return put(this.line.at, this.chart ? AIM : AIM_SKY);
     }
-    const { height, slope, grain, layer } = at;
-    put(this.line.place, layer?.name ?? (named ? titleOf(named) : this.places.length ? NAMELESS : ''));
-    this.line.place.classList.toggle('none', !named && !layer);
+    const { height, slope, grain, layer, inside } = at;
+    const shell = inside && INSIDES[this.chart!.kind].shells[inside.shell];
+    put(this.line.place, shell?.name ?? layer?.name ?? (named ? titleOf(named) : this.places.length ? NAMELESS : ''));
+    this.line.place.classList.toggle('none', !named && !layer && !shell);
+    if (shell) this.line.place.style.borderColor = STUFF[shell.stuff].color;
     const landed = this.chart!.unit < 1;
     const digits = layer ? 2 : landed ? 4 : 1;
     const high = height === null ? '' : `標高 ${landed ? `${number(height)} m` : `${number(height / 1000, 1)} km`}`;
     const spot = spotText(at, digits);
-    put(this.line.at, landed || !high ? spot : `${spot} ${high}`);
-    put(this.line.ground, layer?.bars ?? (landed ? `${high}${slope === undefined ? '' : ` 傾き ${number(slope)}°`}` : ''));
-    put(this.grain, grain ? `細かさ: ${this.chart!.nameOf('look')} ${about(grain[0])}、標高 ${about(grain[1])}` : '');
+    put(this.line.at, inside ? `深さ ${within(inside.depth, inside.depth + inside.r)} 中心から ${within(inside.r, inside.depth + inside.r)}` : landed || !high ? spot : `${spot} ${high}`);
+    put(this.line.ground, inside ? `圧力 ${pressure(inside.pressure)}(${atmospheres(inside.pressure)})\n密度 ${three(inside.density)} g/cm³ 重力 ${three(inside.gravity)} m/s²` : layer?.bars ?? (landed ? `${high}${slope === undefined ? '' : ` 傾き ${number(slope)}°`}` : ''));
+    put(this.grain, shell ? `${shell.what}${shell.heat ? `。温度 ${shell.heat}` : ''}` : grain ? `細かさ: ${this.chart!.nameOf('look')} ${about(grain[0])}、標高 ${about(grain[1])}` : '');
     const { long, px } = rule(perKm, 110);
     this.measure(length(long), px, north);
     this.line.scale.classList.remove('none');
@@ -239,7 +243,7 @@ export class MapTools {
 
   // 照準の先の、空の様子。perDegree は、そこでの1度の長さ(px)
   readSky({ title, facts, spot, note }: Sight, perDegree: number, north: number): void {
-    this.readout.classList.remove('off');
+    this.readout.classList.remove('off', 'inside');
     put(this.line.place, title);
     this.line.place.classList.remove('none');
     put(this.line.at, facts || spot);

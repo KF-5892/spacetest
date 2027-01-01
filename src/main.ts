@@ -17,12 +17,13 @@ import type { Shot } from './ui/picture';
 import { save } from './ui/save';
 import { SkyGuide, STAR_CREDIT, sunDisc } from './ui/skyguide';
 import type { Disc, Find, Sight } from './ui/skyguide';
-import { length, number, spotText } from './ui/words';
+import { atmospheres, length, number, pressure, spotText, three, within } from './ui/words';
 import { decode, encode, LINKED } from './link';
 import type { Link } from './link';
 import { hull, marsAir, MARS_AU, MARS_EDGE, MARS_FLOOR } from './atmosphere';
 import type { Outside } from './atmosphere';
 import { CARDS } from './cards';
+import { insideTitle } from './insidecards';
 import { Pace } from './pace';
 import { Sound } from './audio/sound';
 import type { MoodName } from './audio/score';
@@ -52,6 +53,7 @@ import { Clock, distanceText, solarDay } from './sky/almanac';
 import { AU_KM, BODIES, KM_PER_UNIT, LIGHT_SPEED, homeOf } from './sky/bodies';
 import type { BodyKind } from './sky/bodies';
 import { compass } from './sky/geodesy';
+import { BASES, INSIDES, STUFF } from './sky/interiors';
 import { moonAt } from './sky/orbits';
 import { placeAt, placesOf } from './sky/names';
 import type { Named, Place } from './sky/names';
@@ -192,7 +194,7 @@ class App {
   private readonly awake = new Awake();
   private readonly sound = new Sound();
   private readonly soundPanel = new SoundPanel(this.sound);
-  private readonly card = new InfoCard();
+  private readonly card = new InfoCard((kind, graph) => (graph ? this.chart.showInside(kind, this.here) : this.visit(kind, true)));
   private readonly gauges = new Gauges(() => this.card.toggleAir());
   private readonly shared: SharedUniforms = {
     uTime: { value: 0 },
@@ -362,13 +364,13 @@ class App {
     });
     this.controls = new Controls(canvas, {
       onLook: (dx, dy) => (this.mode === 'free' ? this.free : this.rig).addLook(dx, dy),
-      onTap: (x, y) => { if (this.ruler.choosing) this.ruler.pin(this.spotAt(x, y)); },
+      onTap: (x, y) => { if (this.ruler.choosing) this.ruler.pin(this.groundAt(x, y)); },
       onDoubleTap: () => { if (this.mode === 'tour') this.rig.recenter(); },
       onStick: (x, y) => this.free.setStick(x, y),
       onHold: (code, down) => this.free.setKey(code, down),
     });
     this.chart = new Chart(this.clock, {
-      onVisit: (kind) => this.visit(kind),
+      onVisit: (kind, inside) => this.visit(kind, inside),
       onShow: () => this.letGo(),
     });
     this.tools = new MapTools({
@@ -549,14 +551,16 @@ class App {
     return THREE.MathUtils.degToRad(31); // ふだんの視野の半分
   }
 
-  // 天体へ向かう。同じ宇宙にあれば飛んで行き、ほかの惑星へはワープする
-  private visit(kind: BodyKind): void {
+  // 天体へ向かう。同じ宇宙にあれば飛んで行き、ほかの惑星へはワープする。
+  // inside なら、切り開いて内部を見せる。もう見渡せる所にいれば、動かずに開く
+  private visit(kind: BodyKind, inside = false): void {
+    if (inside && !this.tools.views.inside) this.tools.flip('inside');
     if (this.mode !== 'free') {
       this.hud.showStart(false);
       this.beginFree(kind);
       return;
     }
-    if (this.voyage || this.transition || !this.region) return;
+    if (this.voyage || this.transition || !this.region || (inside && this.seen === this.region.globe(kind))) return;
     const near = this.body(kind);
     if (near) {
       if (this.free.surface) {
@@ -628,6 +632,7 @@ class App {
   private goTo(place: Place): void {
     const { surface } = this.free;
     if (!this.seen || this.transition || this.voyage) return;
+    this.seal();
     if (!surface) {
       this.flyOver(this.seen.kind, place.title, place, (1.6 * place.reach) / KM_PER_UNIT);
       return;
@@ -666,18 +671,25 @@ class App {
     return this.seen?.aim(camera.position, camera.getWorldDirection(this.camFwd)) ?? null;
   }
 
-  // 画面の (x, y) に見える地点
-  private spotAt(x: number, y: number): Readout | null {
+  // 画面の (x, y) に見える地点。切り口の中は、地面ではないので null
+  private groundAt(x: number, y: number): Readout | null {
     const { camera } = this.rig;
     const way = new THREE.Vector3((2 * x) / this.view.x - 1, 1 - (2 * y) / this.view.y, 0.5).unproject(camera).sub(camera.position).normalize();
-    return this.seen?.aim(camera.position, way) ?? null;
+    const at = this.seen?.aim(camera.position, way);
+    return at && !at.inside ? at : null;
+  }
+
+  // 内部を見せる切り口を閉じる。表面の地形へ向かうとき、行き先を取り除いてしまわないように
+  private seal(): void {
+    if (this.tools.views.inside) this.tools.flip('inside');
   }
 
   // 照準の先での、1kmの長さ(px)と、画面での北の向き(真上から右へ回る角度、ラジアン)
   private scaleAt(at: Readout): { perKm: number; north: number } {
     const { camera } = this.rig;
     const [up, way] = [new THREE.Vector3(), new THREE.Vector3()];
-    this.seen!.axes(at, up, way);
+    if (at.inside) way.set(0, 1, 0).applyQuaternion(this.region!.globe(this.near)!.group.quaternion); // 切り口の上では、自転の軸の向き
+    else this.seen!.axes(at, up, way);
     way.transformDirection(camera.matrixWorldInverse);
     return {
       perKm: this.view.y / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * at.at.distanceTo(camera.position) * this.seen!.unit),
@@ -699,6 +711,9 @@ class App {
     region.update(dt, this.free.pos, this.halfView, camera.aspect, Math.max(1, this.view.y), views);
     const { surface } = this.free;
     const close = !this.voyage && this.free.pos.distanceTo(body.pos) < TOOL_RANGE * body.view;
+    // 近づいている間と、天体の向きが大きく変わる間は、切り口をこちらへ向け続ける
+    const turning = this.chart.open || views.spin || (!this.free.gazing && this.free.approaching === body.name);
+    region.slice(views.inside && close && !surface ? body.kind : null, turning);
     const dark = close && !surface && region.eclipsed(body.kind);
     if (dark && !this.dark) this.tell(`${body.name}は、${BODIES[region.kind].name}の影に入っています(食)`);
     this.dark = dark;
@@ -712,6 +727,8 @@ class App {
     const { heavens, tools, ruler, rig: { camera } } = this;
     const { views } = tools;
     const at = this.aimed();
+    const ground = at?.inside ? null : at;
+    if (!this.free.surface) this.region!.globe(this.near)?.pick(at);
     const sight = at ? null : this.aimedSky();
     if (sight) tools.readSky(sight, this.perDegree, this.guide.north(this.camFwd, camera));
     else {
@@ -722,12 +739,12 @@ class App {
     const starry = heavens.group.visible && !this.voyage;
     heavens.highlight(starry && views.figures && !at && !this.veiled(this.camFwd, discs) ? this.guide.constellation(this.camFwd) : null);
     heavens.draw(starry && views.figures, starry && views.circles);
-    this.labels.update(dt, camera, this.view, views.names && !this.chart.open, starry && (views.figures || views.circles) && !this.chart.open ? () => ({
+    this.labels.update(dt, camera, this.view, views.names && !this.chart.open, views.inside && !this.chart.open, starry && (views.figures || views.circles) && !this.chart.open ? () => ({
       names: this.guide.names(views.figures, views.circles, this.free.surface !== null, discs, heavens.chosen),
       hides: (way) => this.veiled(way, discs),
     }) : null);
     ruler.use(this.seen);
-    ruler.update(dt, camera, this.view, at, ruler.choosing && this.pointer ? this.spotAt(this.pointer.x, this.pointer.y) : at);
+    ruler.update(dt, camera, this.view, ground, ruler.choosing && this.pointer ? this.groundAt(this.pointer.x, this.pointer.y) : ground);
   }
 
   // ---- 星空(FR-77) ------------------------------------------------------
@@ -807,6 +824,7 @@ class App {
   }
 
   private nameAt(at: Readout): Named | null {
+    if (at.inside) return null;
     const { mean } = BODIES[this.seen!.kind];
     return placeAt(this.places, at, mean, this.free.surface ? 0.03 : Math.min(4, 0.05 * mean));
   }
@@ -877,9 +895,10 @@ class App {
       ...this.standing(),
       date: this.clock.date,
       layer: this.seen && this.seen.layer !== 'look' ? this.seen.layer : undefined,
-      views: this.seen || this.heavens.group.visible ? LINKED.filter((view) => views[view]) : undefined,
+      views: this.seen || this.heavens.group.visible ? LINKED.filter((view) => views[view] && !(view === 'inside' && surface)) : undefined,
       line: this.ruler.line,
       site: landing === this.firstLanding(this.near) ? undefined : landing?.surface.id,
+      cut: surface ? null : this.region!.globe(this.near)!.facing,
     });
   }
 
@@ -911,10 +930,11 @@ class App {
     }
   }
 
-  // リンクの地図の種類と、測った線を出す
-  private restore({ layer, line }: Link): void {
+  // リンクの地図の種類と、切り口の向きと、測った線を出す
+  private restore({ layer, line, cut, views }: Link): void {
     const { below } = this;
     if (!below) return;
+    if (cut && views?.includes('inside') && !this.free.surface) this.region!.globe(this.near)!.slice(cut);
     if (layer && (below.layers as readonly string[]).includes(layer)) below.setLayer(layer as Layer);
     if (!line) return;
     this.ruler.use(below);
@@ -949,7 +969,12 @@ class App {
     const { at: [lat, lon, high], look: [heading, tilt] } = this.standing();
     const fine = surface ? 4 : 1;
     const lines: string[] = [];
-    if (at) {
+    const cut = !surface && this.region!.globe(near)!.facing ? INSIDES[near] : null;
+    if (at?.inside) {
+      const { shell, depth, r, pressure: press, density, gravity } = at.inside;
+      const { name, what } = INSIDES[near].shells[shell];
+      lines.push(`画像の中央: ${name}(${what})、深さ ${within(depth, depth + r)}、圧力 ${pressure(press)}(${atmospheres(press)})、密度 ${three(density)} g/cm³、重力 ${three(gravity)} m/s²。縮尺と北の向きは、ここでの値`);
+    } else if (at) {
       const name = this.nameAt(at);
       const height = at.height === null ? '' : ` 標高 ${surface ? `${number(at.height)} m` : `${number(at.height / 1000, 1)} km`}`;
       lines.push(`画像の中央: ${name ? `${titleOf(name)}、` : ''}${spotText(at, fine)}${height}${at.layer ? `、${at.layer.name} ${at.layer.bars}` : ''}。縮尺と北の向きは、ここでの値`);
@@ -961,6 +986,7 @@ class App {
       const lit = seen?.lit ? '' : this.tools.views.plain ? '。夜の側も照らして描いた' : '。日ざしの向きは、この日時のもの';
       lines.push(`日時: ${timeText(this.clock.date)}${lit}`);
     }
+    if (cut) lines.push(`内部: ${BASES[cut.basis]}。層の厚さは、実際と同じ比。色は、物の種類を表す印。圧力と重力は、密度からの計算`);
     if (this.skyTime) lines.push(`空: ${this.skyTime}`);
     if (surface?.room) lines.push('雲の細かな形と厚さ、下の層の色は、想像で描いたもの');
     if (ruler.line) lines.push(`AからB: ${ruler.values.join('、')}${ruler.profile ? '' : `。${ruler.lack}`}`);
@@ -976,8 +1002,9 @@ class App {
       },
       scale: this.scaleShown(at, sight),
       title: sight?.spot ? `${place}から見た空` : `${place}${layer}`,
-      lines, legend: seen?.legend ?? null, section: ruler.profile, sea: body === BODIES.earth.name,
-      credit: `${credit}${this.heavens.group.visible ? `。${STAR_CREDIT}` : ''}。コスモライナー(${location.origin}${location.pathname})で作成`,
+      lines, legend: seen?.legend ?? null, section: ruler.profile,
+      keys: cut ? cut.shells.map(({ name, stuff }) => [name, STUFF[stuff].color] as const).reverse() : [], sea: body === BODIES.earth.name,
+      credit: `${credit}${cut ? `。内部: ${cut.sources.map(([name, url]) => `${name} ${url}`).join('、')}` : ''}${this.heavens.group.visible ? `。${STAR_CREDIT}` : ''}。コスモライナー(${location.origin}${location.pathname})で作成`,
     });
     this.pixelRatio = 0; // もとの大きさに戻して、描き直す
     this.fitCanvas();
@@ -1116,6 +1143,7 @@ class App {
   // 降りる場所を選んで、その上空へ向かう。地球では、そこが昼の側へ来るように地球が回る
   private choose(landing: Landing): void {
     if (this.free.surface || this.transition || this.voyage) return;
+    this.seal();
     this.pick(landing);
     const { surface: { kind }, name, spot } = landing;
     if (kind === 'earth') this.free.hover(name, this.above(landing), kind);
@@ -1148,6 +1176,7 @@ class App {
     if (this.mode !== 'free' || this.free.surface || this.transition || this.voyage) return;
     const surface = this.surfaceInRange();
     if (!surface) return;
+    this.seal();
     this.transition = { surface, down: true, cover: 0, swapped: false, waited: 0 };
     this.free.dive(this.body(surface.kind)!);
   }
@@ -1281,7 +1310,7 @@ class App {
         if (e.code === 'KeyH') { if (!e.repeat && this.seen) this.measure(); return; }
         if (e.code === 'KeyC') { if (!e.repeat) this.copyLink(); return; }
         if (e.code === 'KeyP') { if (!e.repeat) this.takePicture(); return; }
-        const view = ({ KeyK: 'names', KeyX: 'grid', KeyZ: 'plain', KeyO: 'figures', KeyE: 'circles' } as const)[e.code as 'KeyK'];
+        const view = ({ KeyK: 'names', KeyX: 'grid', KeyZ: 'plain', KeyO: 'figures', KeyE: 'circles', KeyU: 'inside' } as const)[e.code as 'KeyK'];
         if (view) { if (!e.repeat && this.tools.usable(view)) this.tools.flip(view); return; }
         if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
         this.free.setKey(e.code, true);
@@ -1409,11 +1438,12 @@ class App {
     this.soundFree(tele, surface, outside.hpa, charge, warp);
   }
 
-  // 解説を出す場所。宇宙では見渡せる距離にある天体、地表では、見渡せる所まで近づいた見どころ。星座を出している間は、星空
+  // 解説を出す場所。宇宙では見渡せる距離にある天体、地表では、見渡せる所まで近づいた見どころ。星座を出している間は、星空。切り開いている間は、その天体の内部
   private placeNearby(surface: Surface | null): string | null {
     if (this.tools.views.figures && this.heavens.group.visible) return '星空';
     if (!surface) {
       const { name, pos, view } = this.body(this.near)!;
+      if (this.region!.globe(this.near)!.facing) return insideTitle(this.near);
       return this.free.pos.distanceTo(pos) < CARD_RANGE * view ? name : null;
     }
     const { pos: eye, approaching, gazing } = this.free;
@@ -1499,7 +1529,7 @@ class App {
       if (kind === 'earth') {
         const up = this.globe.towards(spot.lat, spot.lon, new THREE.Vector3());
         pos.copy(up).multiplyScalar(radius).add(centre);
-        facing = this.projV.copy(eye).sub(pos).dot(up) - 0.12 * radius;
+        facing = region.globe(kind)!.gone(spot) ? -1 : this.projV.copy(eye).sub(pos).dot(up) - 0.12 * radius;
       } else facing = region.globe(kind)!.find(spot, eye, pos) - 0.1;
       return facing < 0 ? null : { name: landing.name, pos, dist: '', far: eye.distanceTo(pos), pick: () => this.choose(landing) };
     }), ...others];

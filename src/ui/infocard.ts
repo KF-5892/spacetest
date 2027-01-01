@@ -4,11 +4,29 @@ import { GASES } from '../atmosphere';
 import type { Outside, Zone } from '../atmosphere';
 import { AIR_CARDS, CARDS } from '../cards';
 import type { Card } from '../cards';
+import { insideCard } from '../insidecards';
+import { BODIES } from '../sky/bodies';
+import type { BodyKind } from '../sky/bodies';
+import { STUFF, WITHIN, interiorOf } from '../sky/interiors';
+import { make } from './figure';
 import { gasBar, gasName } from './gauges';
 import { ProfileChart } from './profile';
+import { number } from './words';
 
 // 空白は数字と単位の間にしかない。そこで行が変わらないようにする
 const joined = (words: string) => words.replaceAll(' ', '\u00a0');
+
+// 内部の層の一覧。浅い層から並べ、表面からの深さを添える
+function layerList(kind: NonNullable<Card['layers']>): HTMLElement[] {
+  const { radius, shells } = interiorOf(kind);
+  return shells.map(({ name, what, stuff, top }, i) => {
+    const row = make('div');
+    const chip = make('i');
+    chip.style.background = STUFF[stuff].color;
+    row.append(chip, make('b', name), make('span', joined(`${number(radius - top)}〜${number(radius - (i ? shells[i - 1].top : 0))} km`)), make('small', joined(what)));
+    return row;
+  }).reverse();
+}
 
 export class InfoCard {
   private readonly panel = document.getElementById('card')!;
@@ -20,8 +38,12 @@ export class InfoCard {
   // 開くか閉じるかは、次の場所へ行っても引き継ぐ。スマホでは景色が隠れるので、ボタンを押すまで開かない
   private wanted = window.matchMedia('(min-width: 641px) and (min-height: 481px)').matches;
   private airing = false; // 大気の解説を開いているか。開いている間は、場所の解説に代えて出す
+  private readonly more = document.getElementById('card-more') as HTMLButtonElement; // 天体の内部へ進むボタン
+  private about: BodyKind | undefined;
 
-  constructor() {
+  // onMore は、内部へ進むときに呼ぶ。graph なら、グラフとほかの天体との比較を、でなければ、切り開いた姿を見せる
+  constructor(onMore: (kind: BodyKind, graph: boolean) => void) {
+    this.more.addEventListener('click', () => { this.more.blur(); onMore(this.about!, this.shown?.layers !== undefined); });
     this.button.addEventListener('click', () => { this.button.blur(); this.toggle(); });
     document.getElementById('card-close')!.addEventListener('click', () => {
       if (this.airing) this.airing = false;
@@ -67,7 +89,7 @@ export class InfoCard {
   }
 
   private get card(): Card | undefined {
-    return this.place === null ? undefined : CARDS[this.place];
+    return this.place === null ? undefined : CARDS[this.place] ?? insideCard(this.place);
   }
 
   private refresh(): void {
@@ -82,10 +104,11 @@ export class InfoCard {
   }
 
   private fill(name: string, card: Card, gases: (typeof GASES)[Zone]): void {
-    const [title, air, figures, text, note, sources] =
-      this.panel.querySelectorAll<HTMLElement>('h2, .card-gases, dl, .card-text, .card-note, .card-sources');
+    const [title, air, layers, figures, text, note, sources] =
+      this.panel.querySelectorAll<HTMLElement>('h2, .card-gases, .card-layers, dl, .card-text, .card-note, .card-sources');
     title.textContent = name;
     air.replaceChildren(...(gases ? [gasBar(gases), ...gases.map((gas) => gasName(gas))] : []));
+    layers.replaceChildren(...(card.layers ? [make('small', '表面からの深さ'), ...layerList(card.layers)] : []));
     figures.replaceChildren(...card.figures.map((pair) => {
       const row = document.createElement('div');
       row.append(...pair.map((words, i) => {
@@ -95,6 +118,9 @@ export class InfoCard {
       }));
       return row;
     }));
+    this.about = card.layers ?? WITHIN.find((kind) => BODIES[kind].name === name);
+    this.more.textContent = card.layers ? 'グラフを見る・ほかの天体と比べる' : '切り開いて、内部を見る';
+    this.more.classList.toggle('hidden', !this.about);
     this.chart.draw(card.chart);
     text.textContent = joined(card.text);
     note.textContent = joined(card.note ?? '');

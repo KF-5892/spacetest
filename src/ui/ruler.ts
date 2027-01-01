@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { toCsv } from '../sky/almanac';
 import { BODIES, isSatellite } from '../sky/bodies';
 import type { BodyKind } from '../sky/bodies';
+import { toCsv } from '../sky/csv';
 import { compass, figureOf, Path } from '../sky/geodesy';
 import type { Charted, Spot } from '../world/charted';
 import { saveCsv } from './save';

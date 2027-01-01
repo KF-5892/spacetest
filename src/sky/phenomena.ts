@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { toCsv } from './almanac';
 import { AU_KM, BODIES, LIGHT_SPEED, SYSTEMS } from './bodies';
 import type { SatelliteKind } from './bodies';
+import { toCsv } from './csv';
 import { equatorial, monthOf, planetAt, poleAt, satelliteAt } from './orbits';
 
 // ============================================================

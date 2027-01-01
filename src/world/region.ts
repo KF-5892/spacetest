@@ -159,11 +159,20 @@ export class Region {
         this.earth.group.visible = !mapped;
         this.earth.group.position.copy(globe.group.position);
         this.earth.group.scale.setScalar(near);
-        for (const part of globe.group.children) part.visible = mapped;
+        globe.bare = !mapped;
       }
       if (i && body.radius > LOOK * far) globe.request(false);
       this.shade(i);
       globe.update(dt, this.sun, eye, this.sunSize, views.plain, views.grid);
+      if (body.kind === 'earth') this.earth.open(...globe.gap);
+    }
+  }
+
+  // kind の天体だけを切り開いて、内部を見せる。切り口は、開くときに機体のいる側へ向け、turning なら向け続ける
+  slice(kind: BodyKind | null, turning: boolean): void {
+    for (const globe of this.globes) {
+      if (globe.kind !== kind) globe.slice(null);
+      else if (turning || !globe.facing) globe.slice(true);
     }
   }
 
