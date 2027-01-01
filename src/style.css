@@ -1261,7 +1261,7 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 #inside-plot .cross { stroke: rgba(255, 255, 255, 0.75); }
 #inside-plot .dot { fill: #ffd27f; stroke: #040914; stroke-width: 2; }
 #inside-plot:not(.pointed) :is(.cross, .dot) { visibility: hidden; }
-#inside-reading { min-height: 3.2em; margin: 0; width: 100%; font-size: 12px; line-height: 1.6; color: #cfe2ff; }
+#inside-reading { min-height: 3.2em; margin: 0; width: 100%; font-size: 12px; line-height: 1.6; color: #cfe2ff; word-break: keep-all; }
 #inside-reading b { color: #fff; }
 .chart-inside .chip { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; }
 #inside-note { margin: 10px 2px; font-size: 12px; line-height: 1.7; color: #b9cdee; }
@@ -1816,8 +1816,9 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   .footnote { margin-top: 4px; letter-spacing: 0.04em; }
 }
 @media (max-width: 640px) and (orientation: portrait) {
-  /* 切り開いている間は、降りる場所の列をしまって、切り口を広く見せる */
+  /* 切り開いている間は、降りる場所の列と操作の案内をしまって、切り口を広く見せる */
   body:has([data-view="inside"][aria-pressed="true"]) #landings { display: none; }
+  body.touch #free-info:has(#readout.inside) .fi-touch { position: absolute; visibility: hidden; }
   /* 測る道具は、照準にかからないよう上に出す。断面図を広げている間は下へ移す */
   body.measuring .fi-target { display: none; }
   body.measuring #ruler { order: -1; margin-top: 0; }
@@ -1834,8 +1835,7 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
 }
 /* 小さめのスマホでは、読み取りが4行になり、降りる場所の列もあるときは、操作の案内をしまう */
 @media (max-height: 620px) and (max-width: 640px) and (orientation: portrait) {
-  body.touch #free-info:has(#landings:not(.hidden)):has(.ro-ground:not(:empty)) .fi-touch,
-  body.touch #free-info:has(#readout.inside) .fi-touch { position: absolute; visibility: hidden; }
+  body.touch #free-info:has(#landings:not(.hidden)):has(.ro-ground:not(:empty)) .fi-touch { position: absolute; visibility: hidden; }
 }
 /* とくに小さなスマホでは、行き先とボタンが操縦装置に重ならないよう、装置を小さくする */
 @media (max-height: 480px) and (orientation: portrait) {
