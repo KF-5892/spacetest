@@ -334,7 +334,7 @@ export class MappedGlobe implements Charted {
   }
 
   // 地図の画像。まだなければ取り寄せて、届くまでは null を返す
-  sheet(layer: 'look' | 'radar'): THREE.Texture | null {
+  sheet(layer: 'look' | 'radar' | 'deep'): THREE.Texture | null {
     const large = !this.small && this.spec.large.includes(layer);
     this.once(large ? `${layer}-large` : layer, () => this.loadMap(layer, large));
     const map = this.maps.get(layer);

@@ -171,15 +171,15 @@ export class MapTools {
   read(at: Readout | null, named: Named | null, perKm: number, north: number): void {
     this.readout.classList.toggle('off', !at);
     if (!at) return put(this.line.at, AIM);
-    put(this.line.place, named ? titleOf(named) : this.places.length ? NAMELESS : '');
-    this.line.place.classList.toggle('none', !named);
-    const { height, slope, grain } = at;
+    const { height, slope, grain, layer } = at;
+    put(this.line.place, layer?.name ?? (named ? titleOf(named) : this.places.length ? NAMELESS : ''));
+    this.line.place.classList.toggle('none', !named && !layer);
     const landed = this.chart!.unit < 1;
-    const digits = landed ? 4 : 1;
+    const digits = layer ? 2 : landed ? 4 : 1;
     const high = height === null ? '' : `標高 ${landed ? `${number(height)} m` : `${number(height / 1000, 1)} km`}`;
     const spot = spotText(at, digits);
     put(this.line.at, landed || !high ? spot : `${spot} ${high}`);
-    put(this.line.ground, landed ? `${high}${slope === undefined ? '' : ` 傾き ${number(slope)}°`}` : '');
+    put(this.line.ground, layer?.bars ?? (landed ? `${high}${slope === undefined ? '' : ` 傾き ${number(slope)}°`}` : ''));
     put(this.grain, grain ? `細かさ: ${this.chart!.nameOf('look')} ${about(grain[0])}、標高 ${about(grain[1])}` : '');
     const { km, px } = rule(perKm, 110);
     this.line.scale.querySelector('i')!.style.width = `${px.toFixed(0)}px`;

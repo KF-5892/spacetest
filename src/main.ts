@@ -38,6 +38,8 @@ import { SHORT_RANGE } from './world/surface';
 import type { Detail, LandKind, Pose, Surface } from './world/surface';
 import { createCity } from './world/city/city';
 import { CITY_PLACES } from './world/city/places';
+import { createGiant } from './world/giant/giant';
+import { GIANT_PLACES } from './world/giant/places';
 import { createSite } from './world/site/site';
 import { SITE_PLACES } from './world/site/places';
 import { FreeFlight, orbitSpawn } from './freeflight';
@@ -68,8 +70,9 @@ const SUN_AZIMUTH = Math.atan2(LIGHT_DIR.z, LIGHT_DIR.x);
 const SAMPLE = '見本の地形';
 const SEA_SPOT = { name: '海', lat: 27.25, lon: 140.87 }; // 海へ降りる所。手本にした西之島の位置
 
-// 降下できる距離(表面からの距離の半径比)。自動接近が止まる位置を含む広さにしてある
+// 降下できる距離(表面からの距離の半径比)。縦長の画面では、土星の輪まで入るように遠くで止まるので、見渡す距離の ARRIVE_RANGE 倍までは降りられるようにする
 const DESCEND_RANGE = 4.7;
+const ARRIVE_RANGE = 1.3;
 const PREPARE_RANGE = 2.6; // 街の地図を取り寄せ始める距離。降りる場所を選んだら、もっと遠くからでも始める
 const PREPARE_SITE = 1.2;  // 惑星の地形では、近くから眺めるだけのことも多いので、もっと寄ってから
 const HOVER_RANGE = 0.9;   // 惑星で降りる場所を選んだときに、見下ろす高さ(半径比)
@@ -86,7 +89,7 @@ const SMALL_MAPS = Math.min(window.screen.width, window.screen.height) < 500; //
 
 // 外の空気の濃さ。音にだけ使う。同じ物の音が、火星では地球より約20dB(10分の1)小さく聞こえるが、
 // そのままでは機内の音に埋もれるので、差を半分ほどに縮めてある
-const AIR: Record<LandKind, number> = { earth: 1, moon: 0, mars: 0.35, mercury: 0, venus: 1 };
+const AIR: Record<LandKind, number> = { earth: 1, moon: 0, mars: 0.35, mercury: 0, venus: 1, jupiter: 1, saturn: 1, uranus: 1, neptune: 1 };
 
 const LANDMARK_NEAR = 70; // 見どころにこれより近づいたら、名前を消す
 const CARD_KEEP = 1.3;    // 解説を出したら、出した距離のこの倍率まで離れても、出したままにする
@@ -127,7 +130,7 @@ interface Landing {
   spot?: Spot; // 実在の場所だけが持つ
 }
 
-const inKm = (metres: number) => (metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toFixed(1)} km`);
+const inKm = (metres: number) => (metres < 1000 ? `${Math.round(metres)} m` : metres < 1e6 ? `${(metres / 1000).toFixed(1)} km` : distanceText(metres / 1000));
 
 // 画面に出す目印
 interface Mark {
@@ -227,6 +230,7 @@ class App {
   private home = HOME_REACH; // そこからこの距離までは、降りた場所そのものの解説を出す
   private transition: Transition | null = null;
   private deep = false; // 深い海のBGMにしているか
+  private bottomed = false; // 巨大惑星の、降りられるいちばん深い所にいるか
   private place: string | null = null; // 解説を出している見どころ
 
   // 惑星めぐり(FR-70)
@@ -310,11 +314,17 @@ class App {
       surface: createSite(this.renderer, place, () => this.region?.globe(place.body), this.shared, () => this.detail),
       name: place.short, spot: place.centre,
     }));
-    this.surfaces.push(...cities, ...sites.map(({ surface }) => surface));
+    // 木星から海王星までは、大気に降りる(FR-76)
+    const skies = GIANT_PLACES.map((place) => ({
+      surface: createGiant(this.renderer, place, () => this.region?.globe(place.body), () => this.clock.date, () => this.detail),
+      name: place.short, spot: place.centre,
+    }));
+    this.surfaces.push(...cities, ...[...sites, ...skies].map(({ surface }) => surface));
     this.landings = [
       ...cities.map((surface) => ({ surface, name: surface.label, spot: surface.place })),
       { surface: this.sea, name: SEA_SPOT.name, spot: SEA_SPOT },
       ...sites,
+      ...skies,
       { surface: this.moon, name: SAMPLE },
       { surface: this.mars, name: SAMPLE },
     ];
@@ -809,15 +819,16 @@ class App {
     if (at) {
       const name = this.nameAt(at);
       const height = at.height === null ? '' : ` 標高 ${surface ? `${number(at.height)} m` : `${number(at.height / 1000, 1)} km`}`;
-      lines.push(`画像の中央: ${name ? `${titleOf(name)}、` : ''}${spotText(at, fine)}${height}。縮尺と北の向きは、ここでの値`);
+      lines.push(`画像の中央: ${name ? `${titleOf(name)}、` : ''}${spotText(at, fine)}${height}${at.layer ? `、${at.layer.name} ${at.layer.bars}` : ''}。縮尺と北の向きは、ここでの値`);
     }
-    const tall = surface ? `${surface.sea ? '海面' : '地面'}からの高さ ${inKm(pos.y - (surface.sea ? 0 : surface.heightAt(pos.x, pos.z)))}` : `高さ ${distanceText(high)}`;
+    const tall = surface?.room ? `${this.levelText()}(${number(surface.sense(pos).hpa)} hPa)` : surface ? `${surface.sea ? '海面' : '地面'}からの高さ ${inKm(pos.y - (surface.sea ? 0 : surface.heightAt(pos.x, pos.z)))}` : `高さ ${distanceText(high)}`;
     const way = surface?.chart ? `、${compass(heading)}(${number(heading)}°)の向き` : '';
     lines.push(`視点: ${this.below ? `${spotText({ lat, lon }, fine)}、` : ''}${tall}${way}${surface ? `、水平から${number(Math.abs(tilt))}°${tilt < 0 ? '下' : '上'}を見る` : ''}`);
     if (!surface && near !== 'earth') {
       const lit = seen && (seen.layer === 'height' || seen.layer === 'radar') ? '' : this.tools.views.plain ? '。夜の側も照らして描いた' : '。日ざしの向きは、この日時のもの';
       lines.push(`日時: ${new Date(this.clock.date).toLocaleString('ja-JP', { timeZone: 'UTC', dateStyle: 'long', timeStyle: 'short' })}(世界時)${lit}`);
     }
+    if (surface?.room) lines.push('雲の細かな形と厚さ、下の層の色は、想像で描いたもの');
     if (ruler.line) lines.push(`AからB: ${ruler.values.join('、')}${ruler.profile ? '' : `。${ruler.lack}`}`);
     const layer = seen && seen.layers.length > 1 ? `(${seen.nameOf(seen.layer)})` : '';
     const body = BODIES[surface?.kind ?? near].name;
@@ -837,6 +848,12 @@ class App {
     this.fitCanvas();
     renderer.render(this.scene, this.rig.camera);
     return shot;
+  }
+
+  // 地面のない惑星での、機体の高さ
+  private levelText(): string {
+    const { y } = this.free.pos;
+    return `1,000 hPaの面から ${y < 0 ? '−' : '+'}${inKm(Math.abs(y))}`;
   }
 
   private takePicture(): void {
@@ -907,7 +924,7 @@ class App {
 
   // 降りられる距離にある天体の地表
   private surfaceInRange(): Surface | null {
-    const body = this.region?.bodies.find(({ pos, radius }) => this.free.pos.distanceTo(pos) < radius * (1 + DESCEND_RANGE));
+    const body = this.region?.bodies.find(({ pos, radius, view }) => this.free.pos.distanceTo(pos) < Math.max(radius * (1 + DESCEND_RANGE), ARRIVE_RANGE * view));
     return (body && this.surfaceOf(body.kind)) ?? null;
   }
 
@@ -994,13 +1011,13 @@ class App {
         if (tr.down) {
           const { surface, link } = tr;
           const start = surface.spawn();
-          const high = start.pos.y - surface.heightAt(start.pos.x, start.pos.z);
+          const high = surface.room?.(start.pos) ?? start.pos.y - surface.heightAt(start.pos.x, start.pos.z);
           if (link) {
             this.stand(link, surface);
             this.restore(link);
           } else this.free.reset(start, surface, surface.wide ? 0.1 * high : surface.cruise ? 60 : 140);
           this.touchdown.copy(start.pos);
-          this.home = Math.max(HOME_REACH, surface.wide ? 3 * high : 0);
+          this.home = surface.room ? high : Math.max(HOME_REACH, surface.wide ? 3 * high : 0); // 雲の層の間では、近くの層の解説を先に出す
         } else this.leaveFor(tr.surface);
       } else if (tr.cover === 1) tr.waited += dt;
     }
@@ -1158,6 +1175,11 @@ class App {
       prompt = '上昇して軌道へ';
       // 高く昇りすぎたときや、描ける範囲の果てまで来たときは、自動で離脱
       if (tele.altitude > surface.ceiling || surface.strayed?.(this.free.pos)) this.tryAscend();
+      if (surface.bottom) {
+        const least = surface.clearance!(this.free.pos.x, this.free.pos.z);
+        if (!this.bottomed && tele.altitude < 1.02 * least) this.tell(surface.bottom);
+        this.bottomed = tele.altitude < (this.bottomed ? 2 : 1.02) * least;
+      }
     } else {
       // 近づいていく天体の地形を、着く前に用意しておく
       const next = this.surfaceOf(tele.body.kind);
@@ -1184,10 +1206,11 @@ class App {
     this.hud.setFreeHud({
       speedText: trip && warp > 0 ? Math.round((trip.au * AU_KM) / LIGHT_SPEED / (WARP_OUT - WARP_IN)).toLocaleString('ja-JP')
         : surface ? (tele.speed < 1000 ? `${Math.round(tele.speed * 3.6)}` : (tele.speed / 1000).toFixed(1)) : speed < 10000 ? Math.round(speed).toLocaleString('ja-JP') : (speed / 10000).toFixed(1),
-      speedUnit: trip && warp > 0 ? 'c(光速比)' : diving ? 'km/h' : surface ? (tele.speed < 1000 ? 'km/h(対地)' : 'km/s(対地)') : speed < 10000 ? 'km/s' : '万km/s',
+      speedUnit: trip && warp > 0 ? 'c(光速比)' : diving ? 'km/h' : surface ? `${tele.speed < 1000 ? 'km/h' : 'km/s'}${surface.room ? '(対気)' : '(対地)'}` : speed < 10000 ? 'km/s' : '万km/s',
       targetName: trip ? `${BODIES[trip.kind].name}へワープ` : surface ? surface.label : tele.body.name,
       targetDist: trip ? distanceText(trip.au * AU_KM)
         : diving ? `水深 ${Math.round(tele.depth)} m`
+        : surface?.room ? this.levelText()
         : surface ? `${surface.sea ? '高度' : '対地高度'} ${tele.altitude < 10000 ? `${Math.round(tele.altitude)} m` : inKm(tele.altitude)}`
         : `${tele.bodyDist < tele.body.radius * 60 ? '高度' : '距離'} ${distanceText(tele.bodyDist * KM_PER_UNIT)}`,
       boosting: tele.boosting,
@@ -1197,7 +1220,7 @@ class App {
     if (trip) this.hud.setWarp(warp > 0 ? 1 : charge, warp > 0 ? 'JUMP' : 'CHARGE', warp > 0 ? 'warp' : 'charge');
     else {
       this.hud.setStatusText(
-        tele.approaching ? 'AUTO' : tele.boosting ? 'BOOST' : diving ? 'DIVE' : surface ? 'TERRAIN' : 'FREE',
+        tele.approaching ? 'AUTO' : tele.boosting ? 'BOOST' : diving ? 'DIVE' : surface?.room ? 'CLOUDS' : surface ? 'TERRAIN' : 'FREE',
         !surface && speed > 0.01 * LIGHT_SPEED ? `光速の${Math.round((100 * speed) / LIGHT_SPEED)}%` : '',
       );
     }
@@ -1208,8 +1231,8 @@ class App {
     const { pos } = this.free;
     const outside = surface ? surface.sense(pos) : hullAt(pos, region.bodies, region.au, region.sun);
     this.gauges.show(outside, dt);
-    this.card.feel(outside, diving ? tele.depth : outside.km ?? pos.y / 1000);
-    this.soundFree(tele, surface, charge, warp);
+    this.card.feel(outside, diving ? tele.depth : outside.at ?? pos.y / 1000);
+    this.soundFree(tele, surface, outside.hpa, charge, warp);
   }
 
   // 解説を出す場所。宇宙では見渡せる距離にある天体、地表では、見渡せる所まで近づいた見どころ
@@ -1226,21 +1249,22 @@ class App {
       const share = eye.distanceTo(this.touchdown) / this.home;
       if (share < nearest) [place, nearest] = [surface.label, share];
     }
-    for (const { name, pos, from } of surface.landmarks) {
-      if ((bound !== null && bound !== name) || !(name in CARDS)) continue;
-      const reach = Math.max(LANDMARK_NEAR, 1.15 * pos.distanceTo(from)) * (name === this.place ? CARD_KEEP : 1);
+    for (const { name, card = name, pos, from } of surface.landmarks) {
+      if ((bound !== null && bound !== name) || !(card in CARDS)) continue;
+      const reach = Math.max(LANDMARK_NEAR, 1.15 * pos.distanceTo(from)) * (card === this.place ? CARD_KEEP : 1);
       const share = Math.min(apart(pos), 2 * apart(from)) / reach; // 見渡せる所に着いたら、ほかの見どころのほうが近くても、そこから見渡す物の解説を出す
-      if (share < nearest) [place, nearest] = [name, share];
+      if (share < nearest) [place, nearest] = [card, share];
     }
     return this.place = place;
   }
 
-  private soundFree({ pace, thrust, altitude, depth }: FlightTelemetry, surface: Surface | null, charge: number, warp: number): void {
+  private soundFree({ pace, thrust, altitude, depth }: FlightTelemetry, surface: Surface | null, hpa: number, charge: number, warp: number): void {
     const { transition: tr } = this;
     // 海面の近くを上下しても、曲が何度も替わらないようにする
     this.deep = depth > (this.deep ? 50 : 90);
     const mood: MoodName = !surface ? 'space' : this.deep ? 'deep'
-      : ({ earth: surface.sea ? 'sea' : 'city', moon: 'moonland', mars: 'marsland', mercury: 'moonland', venus: 'marsland' } as const)[surface.kind];
+      : ({ earth: surface.sea ? 'sea' : 'city', moon: 'moonland', mars: 'marsland', mercury: 'moonland', venus: 'marsland', jupiter: 'giant', saturn: 'giant', uranus: 'giant', neptune: 'giant' } as const)[surface.kind];
+    const thin = surface?.room ? Math.min(1, Math.max(0, Math.log10(hpa) / 4)) : 1; // 巨大惑星では、降りるほど風の音を大きくする
     this.sound.update(mood, {
       flying: true,
       thrust,
@@ -1248,7 +1272,7 @@ class App {
       charge,
       warp,
       entry: tr && AIR[tr.surface.kind] ? tr.cover : 0,
-      air: surface ? AIR[surface.kind] : 0,
+      air: surface ? AIR[surface.kind] * thin : 0,
       altitude,
       depth,
       near: surface ? surface.hear(this.free.pos) : {},
@@ -1301,7 +1325,7 @@ class App {
     }), ...others];
   }
 
-  // 目印の名前と距離を、画面の上の位置に出す。重なるときは、遠い方を上へずらす
+  // 目印の名前と距離を、画面の上の位置に出す。重なるときは、遠い方を上へずらす。その先に欄があるときは、下へずらす
   private projectMarkers(surface: Surface | null): void {
     const cam = this.rig.camera;
     cam.getWorldDirection(this.camFwd);
@@ -1332,9 +1356,14 @@ class App {
     const order = shown.map((_, i) => i).filter((i) => shown[i]).sort((a, b) => this.marks[a]!.far - this.marks[b]!.far);
     order.forEach((i, n) => {
       const mark = shown[i]!;
+      const { y } = mark;
       const hit = () => order.slice(0, n).map((k) => shown[k]).find((o) => o && Math.abs(o.x - mark.x) < half(o) + half(mark) && Math.abs(o.y - mark.y) < MARKER_ROW - 1);
-      for (let o = hit(), tries = 0; o && tries < MARKER_TRIES; o = hit(), tries++) mark.y = o.y - MARKER_ROW;
-      if (under(mark)) shown[i] = null; // よけた先に、欄がある
+      const slide = (row: number) => { for (let o = hit(), tries = 0; o && tries < MARKER_TRIES; o = hit(), tries++) mark.y = o.y + row; };
+      slide(-MARKER_ROW);
+      if (!under(mark)) return;
+      mark.y = y + 2 * (this.marks[i]!.lift ?? 0); // 指している物の、反対の側
+      slide(MARKER_ROW);
+      if (under(mark) || mark.y > floor - 10) shown[i] = null;
     });
     this.hud.setMarkers(shown);
   }

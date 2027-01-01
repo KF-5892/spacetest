@@ -61,6 +61,14 @@ const CITY_TUNE: Tune['notes'] = [
   [28, 3, 'B4'],
 ];
 
+// 巨大惑星の旋律。1周(4つの和音、32拍)で歌い切る
+const GIANT_TUNE: Tune['notes'] = [
+  [0, 3, 'B4'], [3, 1, 'D5'], [4, 4, 'F#5'],
+  [8, 3, 'E5'], [11, 1, 'D5'], [12, 4, 'B4'],
+  [16, 3, 'D5'], [19, 1, 'B4'], [20, 4, 'A4'],
+  [24, 2, 'F#4'], [26, 2, 'A4'], [28, 4, 'E5'],
+];
+
 export const SCORE = {
   // ---- ロビー ----
   lobby: {
@@ -129,6 +137,12 @@ export const SCORE = {
     beat: 0.66, hold: 8, chords: CANYON_CHORDS,
     pad: 0.85, bright: 1800, bass: 0.8, pluck: { steps: 1, level: 0.7 }, bell: { chance: 0.08, level: 0.6 },
     tune: { voice: 'lead', level: 0.7, every: 2, notes: CANYON_TUNE.map(([beat, length, pitch]) => [beat * 2, length * 2, pitch]) },
+  },
+  // 木星から海王星までの、果ての見えない雲の間
+  giant: {
+    beat: 1.1, hold: 8, chords: ['E2 B3 D4 F#4 G4 B4', 'C2 G3 D4 E4 G4 B4', 'G1 D3 B3 D4 F#4 A4', 'D2 A3 D4 E4 F#4 A4'],
+    pad: 0.95, bright: 1400, bass: 1, pluck: { steps: 1, level: 0.4 }, bell: { chance: 0.12, level: 0.6 },
+    tune: { voice: 'lead', level: 0.6, every: 2, notes: GIANT_TUNE },
   },
   sea: {
     beat: 0.75, hold: 8, chords: ['F2 A3 C4 E4 G4', 'C2 G3 C4 D4 E4 G4', 'D2 F3 A3 C4 E4', 'A#1 F3 A3 D4 F4 C5'],

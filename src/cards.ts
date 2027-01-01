@@ -1,9 +1,11 @@
 import { along, EARTH_AIR, MARS_AIR, SEA_WATER, VENUS_AIR } from './atmosphere';
 import type { Zone } from './atmosphere';
+import { GIANT_AIR } from './giantair';
+import type { Giant } from './giantair';
 import { SITE_CARDS } from './sitecards';
-import type { Profile } from './ui/profile';
+import type { Line, Profile } from './ui/profile';
 
-// 解説カードの中身(FR-22)。天体や見どころの名前で引く。実際の地形に降りる場所のものは sitecards.ts にある。
+// 解説カードの中身(FR-22)。天体や見どころの名前で引く。実際の地形や、巨大惑星の大気に降りる場所のものは sitecards.ts にある。
 // 数値の根拠は、月・火星・海の見どころは docs/03_surface-objects.md に、街は docs/04_earth-data.md に、
 // 気温と大気は docs/05_atmosphere.md に、確認の度合いとともにまとめてある
 
@@ -406,10 +408,19 @@ export const CARDS: Readonly<Record<string, Card | undefined>> = {
   },
 };
 
-const AIR_CHART = { title: '高さごとの気温', measure: '高さ', unit: 'km', down: false, ticks: [0, 40, 80, 120], heat: [-150, -100, -50, 0, 50, 100] };
+const AIR_CHART = { title: '高さごとの気温', measure: '高さ', unit: 'km', down: false, ticks: [0, 40, 80, 120], heat: [-150, -100, -50, 0, 50, 100], names: 91 };
 const EARTH_LINE = { name: '地球', points: EARTH_AIR };
 const MARS_LINE = { name: '火星', points: MARS_AIR };
 const LOW_EARTH = { name: '地球', points: [...EARTH_AIR.filter(([km]) => km < 60), [60, along(EARTH_AIR, 60)] as const] };
+
+// 木星から海王星まで。地面がないので、高さの代わりに気圧で表す
+const DEEP_CHART = { title: '気圧ごとの気温', measure: '気圧', unit: 'hPa', down: true, log: true, ticks: [0, 1, 2, 3, 4], ends: [-0.5, 4.4] as const, names: 0.4, tall: 166 };
+const giantLine = (name: string, kind: Giant, left = false): Line => {
+  const { rows, known } = GIANT_AIR[kind];
+  return { name, left, points: rows.map(([hpa, kelvin]) => [Math.log10(hpa), kelvin - 273.15] as const), known: known < rows[rows.length - 1][0] ? Math.log10(known) : undefined };
+};
+const band = (name: string, top: number, base: number) => [name, Math.log10(top), Math.log10(base)] as const;
+const GIANT_IMAGE = '雲の形と厚さ、下の層の色は、想像です。';
 
 // 大気の解説(FR-34)。計器を押すと、今いる所のものを開く
 export const AIR_CARDS: Readonly<Record<Zone, Card & { readonly title: string }>> = {
@@ -496,5 +507,65 @@ export const AIR_CARDS: Readonly<Record<Zone, Card & { readonly title: string }>
     text: '空気がないので、気温は測れません。計器は、船体の表面の温度を示します。国際宇宙ステーションの外側も、日なたで約121℃、日かげで約−157℃になります。約90分で地球を1周するたびに、その両方を通ります。空気は急には途切れず、地球の高さ400 kmのあたりにも、ごくわずかに残っています。',
     note: '火星の近くの値は、太陽からの距離をもとにした計算です。',
     sources: [['欧州宇宙機関', 'https://www.esa.int/media/bathed-in-sunlight']],
+  },
+  jupiter: {
+    title: '木星の大気',
+    figures: [
+      ['1,000 hPaの面の気温', '−109〜−103℃'],
+      ['気温を測った深さ', '約21,700 hPaまで'],
+      ['赤道の風', '時速約540 kmにもなる'],
+    ],
+    chart: {
+      ...DEEP_CHART, heat: [-200, -100, 0, 100, 200], lines: [giantLine('木星', 'jupiter'), giantLine('土星', 'saturn', true)],
+      layers: [band('アンモニアの雲', 570, 800), band('水硫化アンモニウムの雲', 1300, 2300), band('水の雲', 5000, 6000)],
+    },
+    text: '固い地面はなく、降りるほど気圧も気温も上がり続けます。この画面では、気圧が1,000 hPaになる面を、高さ0にしました。雲は、上からアンモニアの氷、水硫化アンモニウム、水の3層と考えられています。水の雲のあたりは2〜19℃で、地球の地上と変わりません。そこから約70 km下では、150℃近くになります。',
+    note: `気温は、1979年のボイジャー1号の電波と、1995年に落ちた観測機から求められた値です。雲の高さは、大赤斑の観測と計算をもとにしました。${GIANT_IMAGE}`,
+    sources: [['木星の気温の研究(2022年)', 'https://arxiv.org/pdf/2205.12926'], ['木星の内部の研究(2016年)', 'https://arxiv.org/pdf/1608.02685'], ['大赤斑の雲の研究(2018年)', 'https://arxiv.org/pdf/1808.01402'], ['NASA', 'https://science.nasa.gov/jupiter/facts/']],
+  },
+  saturn: {
+    title: '土星の大気',
+    figures: [
+      ['1,000 hPaの面の気温', '約−136℃'],
+      ['気温を測った深さ', '約1,300 hPaまで'],
+      ['赤道の風', '秒速約500 m'],
+    ],
+    chart: {
+      ...DEEP_CHART, heat: [-200, -100, 0, 100, 200], lines: [giantLine('土星', 'saturn', true), giantLine('木星', 'jupiter')],
+      layers: [band('アンモニアの雲', 700, 1300), band('下の雲の層', 2700, 4500)],
+    },
+    text: '成分は木星と似ていますが、もっと冷たいので、同じ種類の雲が、木星より気圧の高い所にできます。観測機を落として測ったことは、まだありません。分かっているのは、探査機の電波が大気を通り抜ける様子から求めた、約1,300 hPaまでの気温です。水の雲は、約20,000 hPaの深さにあると考えられています。',
+    note: `点線は、計算した気温です。ヘリウムの割合は、まだはっきりしていません(9〜13%)。${GIANT_IMAGE}`,
+    sources: [['巨大惑星の赤外線の観測(2023年)', 'https://arxiv.org/pdf/2303.16264'], ['土星の雲の研究(2016年)', 'https://arxiv.org/pdf/1611.03775'], ['巨大惑星の成分の研究(2020年)', 'https://arxiv.org/pdf/2006.13869'], ['土星の探査の提案(2014年)', 'https://arxiv.org/pdf/1404.4811'], ['NASA', 'https://science.nasa.gov/saturn/facts/']],
+  },
+  uranus: {
+    title: '天王星の大気',
+    figures: [
+      ['1,000 hPaの面の気温', '約−197℃'],
+      ['いちばん冷たい所', '約−224℃'],
+      ['気温を測った深さ', '約2,300 hPaまで'],
+    ],
+    chart: {
+      ...DEEP_CHART, heat: [-250, -200, -150, -100, -50], lines: [giantLine('天王星', 'uranus', true), giantLine('海王星', 'neptune')],
+      layers: [band('もやの層', 1100, 1300), band('硫化水素の雲', 2000, 4000)],
+    },
+    text: 'とても冷たいので、メタンまで凍ります。メタンは、もやの粒のまわりで凍って大きくなり、すぐに雪になって落ちると考えられています。その高さに濃いもやの層があり、下には硫化水素の雲があります。惑星の中から出てくる熱は、海王星の約10分の1しかありません。',
+    note: `点線は、計算した気温です。観測した値は、1986年にボイジャー2号の電波が、南緯2〜6度の大気を通り抜ける様子から求められました。${GIANT_IMAGE}`,
+    sources: [['天王星と海王星の気温の研究(2024年)', 'https://arxiv.org/pdf/2403.13399'], ['もやの研究(2022年)', 'https://arxiv.org/pdf/2201.04516'], ['天王星の大気の研究(2021年)', 'https://arxiv.org/pdf/2105.06377'], ['天王星と海王星の内部の研究(2020年)', 'https://arxiv.org/pdf/1909.04891'], ['NASA', 'https://science.nasa.gov/uranus/facts/']],
+  },
+  neptune: {
+    title: '海王星の大気',
+    figures: [
+      ['1,000 hPaの面の気温', '約−201℃'],
+      ['気温を測った深さ', '約6,300 hPaまで'],
+      ['太陽の光', '地球の約900分の1'],
+    ],
+    chart: {
+      ...DEEP_CHART, heat: [-250, -200, -150, -100, -50], lines: [giantLine('海王星', 'neptune'), giantLine('天王星', 'uranus', true)],
+      layers: [band('メタンの氷の雲', 195, 225), band('もやの層', 1000, 1400), band('硫化水素の雲', 3000, 6000)],
+    },
+    text: '太陽からいちばん遠いのに、気温は天王星と同じくらいです。惑星の中から、天王星の約10倍の熱が出てくるためです。もやの層は、メタンが凍り始める高さにあります。そのずっと上の約200 hPaには、メタンの氷の白い雲が浮かびます。もやの下には、硫化水素の雲があると考えられています。',
+    note: `点線は、計算した気温です。観測した値は、ボイジャー2号の電波が北緯59〜62度の大気を通り抜ける様子と、2015年の研究から求められました。${GIANT_IMAGE}`,
+    sources: [['天王星と海王星の気温の研究(2024年)', 'https://arxiv.org/pdf/2403.13399'], ['もやの研究(2022年)', 'https://arxiv.org/pdf/2201.04516'], ['天王星と海王星の内部の研究(2020年)', 'https://arxiv.org/pdf/1909.04891'], ['NASA', 'https://science.nasa.gov/neptune/facts/']],
   },
 };

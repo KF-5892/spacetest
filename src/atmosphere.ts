@@ -1,14 +1,14 @@
 // 機体の外の温度と圧力(FR-34)。計器(ui/gauges.ts)と、大気の解説に使う。
 // 数値と式の根拠は、確認の度合いとともに docs/05_atmosphere.md にまとめてある
 
-export type Zone = 'space' | 'earth' | 'sea' | 'moon' | 'mars' | 'mercury' | 'venus';
+export type Zone = 'space' | 'earth' | 'sea' | 'moon' | 'mars' | 'mercury' | 'venus' | 'jupiter' | 'saturn' | 'uranus' | 'neptune';
 
 export interface Outside {
   zone: Zone;      // 計器の名前と、大気の解説の中身を決める
   celsius: number; // 気温。水の中では水温。空気のない所では、地面や船体の温度
   hpa: number;     // 気圧。水の中では水圧
   when: string;    // 温度に添える言葉。季節と時刻、または日なたか日かげか
-  km?: number;     // 大気の解説のグラフでの高さ。省くと、機体の高さ
+  at?: number;     // 大気の解説のグラフの、縦の軸での位置。省くと、機体の高さ(km)
 }
 
 // 海面の高さでの、その季節と時刻の空気
@@ -28,8 +28,11 @@ const NITROGEN = '#338ced';
 const OXYGEN = '#00a888';
 const ARGON = '#d28e05';
 const CARBON_DIOXIDE = '#e76624';
+const HYDROGEN = '#9887ef';
+const HELIUM = '#e24d8b';
+const METHANE = '#0aac23';
 
-// 乾いた空気の成分。多い順
+// 乾いた空気の成分。多い順。天王星と海王星は、メタンが凍らずに残る、深い所のもの
 export const GASES: Readonly<Partial<Record<Zone, readonly Gas[]>>> = {
   earth: [
     { name: '窒素', percent: 78.08, color: NITROGEN },
@@ -46,6 +49,26 @@ export const GASES: Readonly<Partial<Record<Zone, readonly Gas[]>>> = {
   venus: [
     { name: '二酸化炭素', percent: 96.5, color: CARBON_DIOXIDE },
     { name: '窒素', percent: 3.5, color: NITROGEN },
+  ],
+  jupiter: [
+    { name: '水素', percent: 86.2, color: HYDROGEN },
+    { name: 'ヘリウム', percent: 13.6, color: HELIUM },
+    { name: 'メタン', percent: 0.2, color: METHANE },
+  ],
+  saturn: [
+    { name: '水素', percent: 88.5, color: HYDROGEN },
+    { name: 'ヘリウム', percent: 11, color: HELIUM },
+    { name: 'メタン', percent: 0.47, color: METHANE },
+  ],
+  uranus: [
+    { name: '水素', percent: 82, color: HYDROGEN },
+    { name: 'ヘリウム', percent: 15, color: HELIUM },
+    { name: 'メタン', percent: 3, color: METHANE },
+  ],
+  neptune: [
+    { name: '水素', percent: 82, color: HYDROGEN },
+    { name: 'ヘリウム', percent: 14, color: HELIUM },
+    { name: 'メタン', percent: 4, color: METHANE },
   ],
 };
 
@@ -103,13 +126,13 @@ export function seaWater({ hpa }: Climate, depth: number): Outside {
 const logged = (rows: readonly (readonly [number, number, number])[]) => rows.map(([km, , hpa]) => [km, Math.log(hpa)]);
 const LOG_ENTRY = logged(MARS_ENTRY);
 export function marsAir(km: number): Outside {
-  return { zone: 'mars', celsius: along(MARS_ENTRY, km), hpa: Math.exp(along(LOG_ENTRY, km)), when: '午後4時ごろ', km };
+  return { zone: 'mars', celsius: along(MARS_ENTRY, km), hpa: Math.exp(along(LOG_ENTRY, km)), when: '午後4時ごろ', at: km };
 }
 export const VIKING_FLOOR = -3.62; // バイキング1号の着陸した所の標高(km)。火星の標高の地図(MOLA)から読み取った
 
 const LOG_VENUS = logged(VENUS_ENTRY);
 export function venusAir(km: number): Outside {
-  return { zone: 'venus', celsius: along(VENUS_ENTRY, km), hpa: Math.exp(along(LOG_VENUS, km)), when: '昼も夜もほぼ同じ', km };
+  return { zone: 'venus', celsius: along(VENUS_ENTRY, km), hpa: Math.exp(along(LOG_VENUS, km)), when: '昼も夜もほぼ同じ', at: km };
 }
 
 const MOON_NOON = 392;  // 真上から日の当たる、月の地面の温度(K)

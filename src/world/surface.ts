@@ -10,6 +10,7 @@ export interface Pose {
 // 地表の見どころ。自動操縦では、pos が見渡せる from まで飛ぶ
 export interface Landmark {
   name: string;
+  card?: string; // 解説カードの名前。省くと、name と同じ
   pos: THREE.Vector3;
   from: THREE.Vector3;
 }
@@ -42,7 +43,7 @@ export type Detail = 'full' | 'coarse' | 'lite';
 export const LOW_CEILING = 760;
 export const SHORT_RANGE: readonly [number, number] = [0.5, 12000];
 
-export type LandKind = 'earth' | 'moon' | 'mars' | 'mercury' | 'venus'; // 降りられる天体
+export type LandKind = 'earth' | 'moon' | 'mars' | 'mercury' | 'venus' | 'jupiter' | 'saturn' | 'uranus' | 'neptune'; // 降りられる天体
 
 // 降下して自由に飛べる地表。操縦側は地形の中身を知らず、この形だけに依存する。
 // 座標は地表ごとのローカル座標で、1単位 = 1m として表示する。
@@ -56,6 +57,7 @@ export interface Surface {
   readonly sea: boolean; // 高さ0に水面があり、もぐれる。その下にある地面の heightAt() は負になる
   readonly landmarks: Landmark[]; // 画面に名前と距離を出す場所。6つまで
   readonly ceiling: number; // これより高く昇ったら、宇宙へ戻る
+  readonly bottom?: string; // 固い地面がないのに、それより下へ行けない所に着いたとき、わけを伝える言葉
   readonly cruise: number;  // 自動操縦で遠くへ向かうときの、地面からの高さ。0なら、まっすぐ向かう
   readonly range: readonly [number, number]; // 描く範囲。カメラからの最短と最長の距離
   readonly wide?: boolean; // 高く昇るほど速く飛んで、遠くまで行ける地表か
@@ -70,6 +72,7 @@ export interface Surface {
   // 地面の標高。機体の高さ y を渡すと、その下にある屋根も地面とみなす
   heightAt(x: number, z: number, y?: number): number;
   clearance?(x: number, z: number): number; // 地面に近づける距離。省くと、操縦側の決まった値になる
+  room?(pos: THREE.Vector3): number; // 地面のない空で、いちばん近い雲までの距離。飛ぶ速さを、地面からの高さの代わりに決める
   drawn?(pos: THREE.Vector3, eye: THREE.Vector3, out: THREE.Vector3): THREE.Vector3; // 天体の丸みで沈んで見える位置
   strayed?(pos: THREE.Vector3): boolean; // 描ける範囲の果てまで来たか
   over?(pos: THREE.Vector3): Spot; // 真下の緯度と経度

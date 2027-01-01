@@ -11,10 +11,14 @@ const NAMES: Record<Zone, readonly [thermometer: string, barometer: string]> = {
   mars: ['気温', '気圧'],
   mercury: ['地面', '気圧'],
   venus: ['気温', '気圧'],
+  jupiter: ['気温', '気圧'],
+  saturn: ['気温', '気圧'],
+  uranus: ['気温', '気圧'],
+  neptune: ['気温', '気圧'],
 };
 const NO_GAS: Partial<Record<Zone, string>> = { space: '空気はほとんどない', moon: '空気はほとんどない', mercury: '空気はほとんどない', sea: '海水 ┆ 塩分 約3.5%' };
 
-const COLDEST = -200; // 気温計の目盛りの両端(℃)。外れるときは、端で止める
+const COLDEST = -230; // 気温計の目盛りの両端(℃)。外れるときは、端で止める
 const HOTTEST = 150;
 const FIERCE = 500;   // 熱い所での、目盛りの上の端。目盛りの線の間隔も変わる(style.css)
 const SETTLE = 4;     // 針の動きの速さ。大きいほど、早く落ち着く
@@ -24,7 +28,7 @@ export function degrees(celsius: number): string {
 }
 
 function pressure(hpa: number): string {
-  return hpa >= 100 ? hpa.toFixed(0) : hpa >= 0.005 ? hpa.toFixed(2) : 'ほぼ0';
+  return hpa >= 0.005 ? hpa.toFixed(hpa >= 99.95 ? 0 : hpa >= 9.995 ? 1 : 2) : 'ほぼ0';
 }
 
 // 気圧の目盛り上の位置(0..1)。0.1 hPaから16万hPaまでを、桁数で割り振る。目盛りの名前の位置は style.css にある

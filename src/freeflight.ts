@@ -159,7 +159,7 @@ export class FreeFlight {
 
   // 地表の見どころへ飛ぶ
   visit({ name, pos, from }: Landmark): void {
-    this.approach = { name, pos: from, look: pos, stop: 0, gain: this.surface?.cruise ? 0.6 : 0.9, accel: 110, brake: 260 };
+    this.approach = { name, pos: from, look: pos, stop: 0, gain: this.surface?.cruise || this.surface?.wide ? 0.6 : 0.9, accel: 110, brake: 260 };
   }
 
   // 降下の暗転に入るとき、天体へ飛び込む
@@ -182,7 +182,7 @@ export class FreeFlight {
 
   // 速さと加速の加減。街では、地面に近いほど小さくする。広い地表では、昇るほど大きくする
   private get ease(): number {
-    if (this.surface?.wide) return Math.max(this.altitude / WIDE_EASE, 0.35);
+    if (this.surface?.wide) return Math.max((this.surface.room?.(this.pos) ?? this.altitude) / WIDE_EASE, 0.35);
     return this.surface?.cruise ? THREE.MathUtils.clamp(this.altitude / 260, 0.35, 1) : 1;
   }
 
@@ -217,6 +217,7 @@ export class FreeFlight {
     this.gap = this.surface ? 0 : this.nearestBody().dist;
     if (this.approach) this.steerToward(this.approach, dt);
     else this.steerByKeys(dt, boosting);
+    const before = this.pos.y;
     this.pos.addScaledVector(this.vel, dt);
 
     this.altitude = this.surface ? this.skimGround(this.surface, dt) : 0;
@@ -227,8 +228,11 @@ export class FreeFlight {
     this.orientation(camera.quaternion);
     camera.position.copy(this.pos);
 
+    // 地面に支えられて下がれない間は、下向きの速さを数えない
+    const { x, y, z } = this.vel;
+    const speed = Math.hypot(x, this.surface && y < 0 && dt > 0 ? THREE.MathUtils.clamp((this.pos.y - before) / dt, y, 0) : y, z);
+
     // 速度に応じた軽いFOVキック(快適モードで減衰: NFR-33)
-    const speed = this.vel.length();
     const ref = this.surface ? 260 * (this.surface.wide ? this.ease : 1) : 820;
     const targetFov = 62 + (Math.min(10, (speed / ref) * 10) + this.widen) * (comfort ? 0.4 : 1);
     this.fov += (targetFov - this.fov) * Math.min(1, dt * 4);
@@ -282,7 +286,7 @@ export class FreeFlight {
     const off = this.aimTowardEased(ahead, dt, 2.4);
     dir.normalize();
     const now = this.vel.dot(dir);
-    const goal = THREE.MathUtils.clamp(left * ap.gain, 0, this.submerged ? 95 : !surface ? 620 : surface.cruise ? 420 * this.ease : 240);
+    const goal = THREE.MathUtils.clamp(left * ap.gain, 0, this.submerged ? 95 : !surface ? 620 : surface.cruise || surface.wide ? 420 * this.ease : 240);
     const next = now + THREE.MathUtils.clamp(goal - now, -ap.brake * swift * dt, ap.accel * swift * dt);
     this.thrust = goal > now ? 0.6 : 0.15;
     // 目標方向の成分だけを置き換え、横ずれは減衰させる

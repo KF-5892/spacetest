@@ -60,7 +60,8 @@ void main() {
 
 export interface Rings {
   readonly group: THREE.Group;
-  readonly veil: THREE.Texture | null; // 光をさえぎる割合。本体に落ちる輪の影に使う
+  readonly tone: THREE.Texture | null; // 輪の色と、光をさえぎる割合。本体に落ちる輪の影と、雲の上から見上げる輪に使う
+  readonly veil: THREE.Texture | null;
   readonly reach: THREE.Vector2;       // 画像の内側と外側の端
   update(sun: THREE.Vector3, eye: THREE.Vector3, plain: number): void;
   close(): void;
@@ -87,7 +88,7 @@ export function createRings(kind: 'saturn' | 'uranus' | 'neptune', bright: numbe
       shapes.push(shape);
       group.add(new THREE.LineLoop(shape, mats[(main as readonly number[]).includes(r) ? 0 : 1]));
     }
-    return { group, veil: null, reach, update() {}, close() { for (const thing of [...shapes, ...mats]) thing.dispose(); } };
+    return { group, tone: null, veil: null, reach, update() {}, close() { for (const thing of [...shapes, ...mats]) thing.dispose(); } };
   }
 
   const [tone, veil] = [strip(), strip()];
@@ -123,6 +124,7 @@ export function createRings(kind: 'saturn' | 'uranus' | 'neptune', bright: numbe
     .catch((error) => console.warn('輪の画像を読み込めませんでした', error));
   return {
     group,
+    tone,
     veil,
     reach,
     update(sun, eye, plain) {

@@ -19,6 +19,7 @@ export interface NestedGrid {
   geometry: THREE.BufferGeometry; // 材質は配列で渡すこと(描く範囲を groups で選ぶため)
   // 画面に入る方角の三角形だけを描く。closeOnly なら、中心から CORE セルまでの範囲に限る。rings は、内側から何段までを描くか
   aim(view: ViewWedge, closeOnly?: boolean, rings?: number): void;
+  twin(): NestedGrid; // 頂点は共有し、描く範囲だけを別に選べる、同じ格子
 }
 
 // 端のない地面を描くためのメッシュ。カメラを中心に、外側ほど粗い格子を入れ子にする。
@@ -71,24 +72,33 @@ export function createNestedGrid(levels: number, half: number): NestedGrid {
     index.length,
   ]);
 
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
-  geometry.setIndex(index);
-  const draw = (from: number, to: number) => {
-    if (to > from) geometry.addGroup(from, to - from, 0);
+  const first = new THREE.BufferGeometry();
+  first.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  first.setIndex(index);
+  const over = (geometry: THREE.BufferGeometry): NestedGrid => {
+    const draw = (from: number, to: number) => {
+      if (to > from) geometry.addGroup(from, to - from, 0);
+    };
+    return {
+      geometry,
+      aim(view, closeOnly = false, rings = levels) {
+        geometry.clearGroups();
+        draw(0, coreEnd);
+        if (closeOnly) return;
+        const sectors = visibleSectors(view, SECTORS, MARGIN);
+        for (const start of starts.slice(0, rings)) {
+          for (const [a, b] of sectors) draw(start[a], start[b]);
+        }
+      },
+      twin() {
+        const other = new THREE.BufferGeometry();
+        other.setAttribute('position', first.getAttribute('position'));
+        other.setIndex(first.getIndex());
+        return over(other);
+      },
+    };
   };
-  return {
-    geometry,
-    aim(view, closeOnly = false, rings = levels) {
-      geometry.clearGroups();
-      draw(0, coreEnd);
-      if (closeOnly) return;
-      const sectors = visibleSectors(view, SECTORS, MARGIN);
-      for (const start of starts.slice(0, rings)) {
-        for (const [a, b] of sectors) draw(start[a], start[b]);
-      }
-    },
-  };
+  return over(first);
 }
 
 // 段の境目で地形の形が跳ばないよう、外縁に近づくほど1段粗い格子の形へ寄せる。

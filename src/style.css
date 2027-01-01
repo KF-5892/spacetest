@@ -192,16 +192,16 @@ body.free-mode .gauge { pointer-events: auto; cursor: pointer; }
   bottom: 0;
   width: 8px;
   background:
-    linear-gradient(var(--dimmer) 0 0) 100% 14.3% / 5px 1px no-repeat,
-    linear-gradient(var(--cyan) 0 0) 100% 42.9% / 8px 1px no-repeat,
-    linear-gradient(var(--dimmer) 0 0) 100% 71.4% / 5px 1px no-repeat;
+    linear-gradient(var(--dimmer) 0 0) 100% 13.2% / 5px 1px no-repeat,
+    linear-gradient(var(--cyan) 0 0) 100% 39.5% / 8px 1px no-repeat,
+    linear-gradient(var(--dimmer) 0 0) 100% 65.8% / 5px 1px no-repeat;
 }
 /* 熱い所の目盛りは、下から 0、200、400℃ */
 .hot .tube::before {
   background:
-    linear-gradient(var(--dimmer) 0 0) 100% 14.3% / 5px 1px no-repeat,
-    linear-gradient(var(--dimmer) 0 0) 100% 42.9% / 5px 1px no-repeat,
-    linear-gradient(var(--cyan) 0 0) 100% 71.4% / 8px 1px no-repeat;
+    linear-gradient(var(--dimmer) 0 0) 100% 13.7% / 5px 1px no-repeat,
+    linear-gradient(var(--dimmer) 0 0) 100% 41.1% / 5px 1px no-repeat,
+    linear-gradient(var(--cyan) 0 0) 100% 68.5% / 8px 1px no-repeat;
 }
 .tube::after {
   content: "";
@@ -435,6 +435,20 @@ body:not(.free-mode) #gases .gas-bar { display: none; } /* 同じ所に、ツア
 /* 金星では、黄色い雲を抜けて降りる */
 #haze[data-body="venus"] {
   background: linear-gradient(rgba(243, 226, 176, 0.98), rgba(222, 168, 92, 0.98));
+}
+
+/* 木星から海王星までは、それぞれの雲の色の中を降りる */
+#haze[data-body="jupiter"] {
+  background: linear-gradient(rgba(238, 226, 206, 0.98), rgba(206, 172, 136, 0.98));
+}
+#haze[data-body="saturn"] {
+  background: linear-gradient(rgba(244, 232, 202, 0.98), rgba(214, 188, 142, 0.98));
+}
+#haze[data-body="uranus"] {
+  background: linear-gradient(rgba(208, 236, 240, 0.98), rgba(146, 200, 210, 0.98));
+}
+#haze[data-body="neptune"] {
+  background: linear-gradient(rgba(186, 216, 242, 0.98), rgba(104, 156, 214, 0.98));
 }
 
 /* 月と水星には空気がないので霞ではなく暗転にする。コックピット(z-index: 4)の奥に置き、窓の外だけを暗くする */
@@ -1237,7 +1251,7 @@ body.free-mode.card-open #card { display: block; }
 .card-gases .gas-bar { grid-column: 1 / -1; height: 8px; margin-bottom: 4px; }
 .card-chart { margin: 0 0 8px; }
 .card-gases:empty, .card-chart:empty { display: none; }
-.card-chart figcaption { display: flex; justify-content: space-between; font-size: 12px; color: #a9bddd; font-variant-numeric: tabular-nums; }
+.card-chart figcaption { display: flex; flex-wrap: wrap; font-size: 12px; color: #a9bddd; font-variant-numeric: tabular-nums; }
 .card-chart svg { display: block; width: 100%; cursor: crosshair; }
 .card-chart line { stroke: rgba(127, 212, 255, 0.16); }
 .card-chart text { font-size: 10px; fill: #a9bddd; }
@@ -1245,6 +1259,20 @@ body.free-mode.card-open #card { display: block; }
 .card-chart polyline { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .card-chart polyline.main { stroke: var(--cyan); }
 .card-chart polyline.other { stroke: var(--dimmer); }
+.card-chart polyline.guess { stroke-dasharray: 1 4; }
+.card-chart rect { fill: rgba(169, 189, 221, 0.2); }
+.card-chart figcaption > span:first-child { flex: 1; }
+.card-chart span.reading { flex: 0 0 100%; white-space: nowrap; color: var(--dim); }
+.card-chart:has(.pointed) span.reading { color: #e6f2ff; }
+.card-chart span.guessed { border-bottom: 2px dotted var(--cyan); }
+.card-chart span.guess::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  margin: 0 5px 3px 10px;
+  border-top: 2px dotted var(--cyan);
+}
+.card-chart span.here { margin-left: 10px; }
 .card-chart span.here::before {
   content: "";
   display: inline-block;
@@ -1703,6 +1731,7 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
     left: calc(var(--left) + 12px);
     align-items: flex-start;
   }
+  body.touch #free-info:not(:has(#landings:not(.hidden))) #readout.off { width: 10.5em; white-space: normal; text-align: left; }
   body.profiling #readout, body.measuring .fi-actions { display: none; }
   #chart .chart-side :is(th, td) { padding: 4px 5px; }
   /* 長い名前は、左右のボタンの間に収める。「全画面」のある端末では、その間の中央へ寄せる */
@@ -1720,6 +1749,11 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   body.map-open #map-tools { gap: 4px; padding-top: 4px; padding-bottom: 6px; }
   #card dl { display: flex; flex-wrap: wrap; gap: 0 18px; }
   #card dl div { gap: 8px; }
+}
+/* とくに背の低いスマホでは、読み取りが4行になったら、縮尺を省いて、操縦装置に重ならないようにする */
+@media (max-height: 320px) and (orientation: landscape) {
+  body.touch #readout { font-size: 11px; }
+  body.touch #readout:has(.ro-place:not(:empty)):has(.ro-ground:not(:empty)) .ro-scale { display: none; }
 }
 /* 横幅の足りないスマホでは、断面図を広げている間は、操縦装置をしまって横いっぱいに使う */
 @media (max-width: 760px) and (max-height: 480px) and (orientation: landscape) {

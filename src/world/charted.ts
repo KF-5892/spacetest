@@ -24,6 +24,7 @@ export interface Readout extends Spot {
   height: number | null; // 基準面からの高さ(m)
   slope?: number;        // 地面の傾き(度)
   grain?: readonly [photo: number, height: number]; // 使っているデータの細かさ。写真の1画素と、標高の点の間隔(m)
+  layer?: { name: string; bars: string }; // 地面がなく、雲の層に当たったときの、層の名前と気圧
 }
 
 // ある地点の標高
