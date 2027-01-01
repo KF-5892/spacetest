@@ -101,6 +101,18 @@ earth-height.bin
   U.S. Department of Commerce
 
 --------------------------------------------------------------------------------
+earth-field.bin
+
+  International Geomagnetic Reference Field, 14th generation (IGRF-14), coefficients, 1900-2030
+  https://doi.org/10.5281/zenodo.14012303
+
+mars-field.bin
+
+  Langlais, B., et al. (2019), A New Model of the Crustal Magnetic Field of Mars Using MGS and MAVEN,
+  Journal of Geophysical Research: Planets, 124(6), 1542-1569, Table S1
+  https://pmc.ncbi.nlm.nih.gov/articles/PMC8793354/
+
+--------------------------------------------------------------------------------
 *-names.json
 
   Gazetteer of Planetary Nomenclature: International Astronomical Union (IAU) Working Group for

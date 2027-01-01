@@ -88,7 +88,7 @@ export class PlaceLabels {
       if (z > 1 || x < half || x > view.x - half) return false;
       const { look, drop } = label;
       const free = (shift: number) => !taken.some(([a, b, w]) => Math.abs(a - x) < w + half && Math.abs(b - y - shift) < ROW);
-      const shift = (look === 'figure' || look === 'lit' ? [0, ROW, -ROW] : look === 'shell' ? [0, 8, -8] : [drop, -drop]).find(free);
+      const shift = (look === 'figure' || look === 'lit' ? [0, ROW, -ROW] : look === 'shell' ? [0, 8, -8, ...(drop ? [drop, -drop] : [])] : [drop, -drop]).find(free);
       if (shift === undefined) return false;
       const row = y + shift;
       if (row < 40 || row > view.y - 90) return false;
@@ -102,7 +102,7 @@ export class PlaceLabels {
     const big = view.x * view.y > 600000;
     const eye = camera.position;
     const zoom = view.y / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-    for (const { title, color, spots } of cut?.parts?.(eye) ?? []) spots.some((find) => put({ title, look: 'shell', color, drop: 0, find }, () => false));
+    for (const { title, color, spots, drop = 0 } of cut?.parts?.(eye) ?? []) spots.some((find) => put({ title, look: 'shell', color, drop, find }, () => false));
     if (chart) {
       const ranked: { place: Place; score: number }[] = [];
       for (const place of this.places) {

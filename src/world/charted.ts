@@ -1,10 +1,11 @@
 import type * as THREE from 'three';
 import type { BodyKind } from '../sky/bodies';
 import type { Depth } from '../sky/interiors';
+import type { Reading } from '../sky/magnetism';
 
 // 緯度と経度で読める景色。宇宙から見た惑星(mapped.ts)と、実際の地形に降りた地表(site/site.ts)が、同じ道具(ui/maptools.ts)で使える
 
-export type Layer = 'look' | 'strong' | 'radar' | 'infra' | 'height' | 'slope' | 'deep';
+export type Layer = 'look' | 'strong' | 'radar' | 'infra' | 'height' | 'slope' | 'deep' | 'field';
 
 // 景色に重ねるものと、その切り替え
 export interface Views {
@@ -15,6 +16,7 @@ export interface Views {
   figures: boolean; // 星座
   circles: boolean; // 天球の線
   inside: boolean;  // 切り開いて、内部を見せる
+  field: boolean;   // 磁力線
 }
 
 export interface Spot {
@@ -30,6 +32,8 @@ export interface Readout extends Spot {
   grain?: readonly [photo: number, height: number]; // 使っているデータの細かさ。写真の1画素と、標高の点の間隔(m)
   layer?: { name: string; bars: string }; // 地面がなく、雲の層に当たったときの、層の名前と気圧
   inside?: Depth; // 切り口に当たったときの、内部の様子。緯度と経度は、中心から見た向き
+  field?: Reading & { unit: 'nT' | 'µT' }; // 磁場の地図か磁力線を出しているときの、そこの磁場と、書くときの単位
+  note?: string; // 値についての断り書き
 }
 
 // ある地点の標高
@@ -49,11 +53,12 @@ export interface Legend {
   note?: string;
 }
 
-// 切り口に見えている層の名前と、それを置ける所。見えている所を、先のものから選ぶ
+// 切り口に見えている層や、磁場の軸の名前と、それを置ける所。見えている所を、先のものから選ぶ
 export interface Part {
   title: string;
   color: string;
   spots: readonly ((out: THREE.Vector3) => void)[]; // 景色の中での位置を out に入れる
+  drop?: number; // ほかの名前と重なるときに、上下へずらしてよい幅(px)
 }
 
 export interface Charted {

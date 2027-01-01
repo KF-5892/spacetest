@@ -3,6 +3,7 @@ import { AU_KM, BODIES, LIGHT_SPEED, MOONS, PLANETS, density, escape, gravity, h
 import type { BodyKind, MoonKind, PlanetKind } from './bodies';
 import { toCsv } from './csv';
 import { INSIDES, interiorOf } from './interiors';
+import { SUMS, isMagnet, pauseOf } from './magnetism';
 import { magnitudeOf } from './magnitude';
 import {
   FIRST_DATE, LAST_DATE, eccentricity, inclination, meanDistance, monthOf, obliquity, orbitOf, planetAt, satelliteAt, yearOf,
@@ -105,6 +106,10 @@ export const FACTS: readonly Fact[] = [
   { title: '自転軸の傾き', unit: '度', value: tilt, show: (x) => plain(x, x < 0.1 ? 2 : 1) },
   { title: '中心の圧力', unit: 'GPa。計算', value: (k) => interiorOf(k).look(0).pressure, show: short },
   { title: '慣性モーメント係数', unit: '測定。小さいほど、重い物が中心に集まる', value: (k) => INSIDES[k].inertia?.[0] ?? null, show: (x) => plain(x, 3) },
+  { title: '磁場の強さ(平均)', unit: 'µT。地表か、1気圧の高さ', value: (k) => (isMagnet(k) ? SUMS[k].mean / 1000 : k === 'moon' ? '岩に残るだけ' : 'なし'), show: short },
+  { title: '磁石としての大きさ', unit: '地球 = 1', value: (k) => (isMagnet(k) && SUMS[k].moment ? SUMS[k].moment / SUMS.earth.moment! : null), show: short },
+  { title: '磁場の軸の傾き', unit: '度。自転の軸から', value: (k) => (!isMagnet(k) ? null : SUMS[k].bound ? `${SUMS[k].bound}未満` : SUMS[k].tilt), show: (x) => plain(x, 1) },
+  { title: '磁気圏の端', unit: '半径 = 1。太陽の側', value: (k) => (isMagnet(k) ? pauseOf(k) : null) },
   { title: '衛星の数', unit: '', value: (k) => (k === 'moon' ? null : BODIES[k].moons) },
   { title: '輪', unit: '', value: (k) => BODIES[k].ring },
   { title: '天の北極に近い星', unit: '3.5等まで', value: (k) => BODIES[k].star },
@@ -127,6 +132,7 @@ export const MOON_FACTS: readonly Fact<MoonKind>[] = [
   { title: '脱出速度', unit: 'km/s', value: escape, show: (x) => plain(x, x < 0.1 ? 4 : 2) },
   { title: '中心の圧力', unit: 'MPa。計算', value: (k) => 1000 * interiorOf(k).look(0).pressure, show: short },
   { title: '慣性モーメント係数', unit: '測定', value: (k) => INSIDES[k].inertia?.[0] ?? null, show: (x) => plain(x, 3) },
+  { title: '自分で作る磁場', unit: 'µT。平均', value: (k) => (k === 'ganymede' ? SUMS[k].mean / 1000 : null), show: short },
   { title: '反射する光の割合', unit: '', value: (k) => (k === 'moon' ? null : BODIES[k].shine), show: (x) => plain(x, 2) },
   { title: '気温', unit: '', value: (k) => BODIES[k].heat || null },
   { title: '空気', unit: '', value: (k) => BODIES[k].air || null },

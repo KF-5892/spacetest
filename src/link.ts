@@ -40,7 +40,7 @@ export function encode({ orbit, land, at: [a, b, high], look: [heading, tilt], d
   return `#${parts.join('&')}`;
 }
 
-export const LINKED = ['names', 'grid', 'plain', 'figures', 'circles', 'inside'] as const; // リンクに入れる、景色に重ねるもの
+export const LINKED = ['names', 'grid', 'plain', 'figures', 'circles', 'inside', 'field'] as const; // リンクに入れる、景色に重ねるもの
 
 // 読めない所があれば null
 export function decode(hash: string): Link | null {

@@ -98,6 +98,7 @@ export class Region {
         body.pos.copy(tmp);
         moved?.(body.kind, by);
       }
+      this.globes[i].date = date;
       const { quaternion } = this.globes[i].group;
       if (body.kind === 'earth') quaternion.copy(this.lean(date)).multiply(this.spun.setFromAxisAngle(UP, this.earth.spin.angle));
       else frame.orient(body.kind, date, quaternion);
@@ -163,7 +164,7 @@ export class Region {
       }
       if (i && body.radius > LOOK * far) globe.request(false);
       this.shade(i);
-      globe.update(dt, this.sun, eye, this.sunSize, views.plain, views.grid);
+      globe.update(dt, this.sun, eye, this.sunSize, views, tall * aspect, tall);
       if (body.kind === 'earth') this.earth.open(...globe.gap);
     }
   }

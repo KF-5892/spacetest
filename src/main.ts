@@ -17,12 +17,13 @@ import type { Shot } from './ui/picture';
 import { save } from './ui/save';
 import { SkyGuide, STAR_CREDIT, sunDisc } from './ui/skyguide';
 import type { Disc, Find, Sight } from './ui/skyguide';
-import { atmospheres, length, number, pressure, spotText, three, within } from './ui/words';
+import { atmospheres, dipText, length, number, pressure, spotText, strength, three, turnText, within } from './ui/words';
 import { decode, encode, LINKED } from './link';
 import type { Link } from './link';
 import { hull, marsAir, MARS_AU, MARS_EDGE, MARS_FLOOR } from './atmosphere';
 import type { Outside } from './atmosphere';
 import { CARDS } from './cards';
+import { fieldTitle } from './fieldcards';
 import { insideTitle } from './insidecards';
 import { Pace } from './pace';
 import { Sound } from './audio/sound';
@@ -34,7 +35,7 @@ import { createEarth, spinFacing } from './world/globe';
 import { Heavens } from './world/heavens';
 import { createMars, createMoon } from './world/planets';
 import { Region } from './world/region';
-import type { Charted, Layer, Readout, Spot } from './world/charted';
+import type { Charted, Layer, Readout, Spot, Views } from './world/charted';
 import type { Planet, SharedUniforms } from './world/planets';
 import { buildSurfaceRailPoints, canyonCenter, createMarsSurface } from './world/terrain';
 import { createEarthSurface } from './world/earthsurface';
@@ -52,6 +53,7 @@ import type { Body, FlightTelemetry } from './freeflight';
 import { Clock, distanceText, solarDay } from './sky/almanac';
 import { AU_KM, BODIES, KM_PER_UNIT, LIGHT_SPEED, homeOf } from './sky/bodies';
 import type { BodyKind } from './sky/bodies';
+import { aboutField, hasField, isMagnet, magnetOf, yearOf } from './sky/magnetism';
 import { compass } from './sky/geodesy';
 import { BASES, INSIDES, STUFF } from './sky/interiors';
 import { moonAt } from './sky/orbits';
@@ -97,6 +99,9 @@ const SMALL_MAPS = Math.min(window.screen.width, window.screen.height) < 500; //
 // 外の空気の濃さ。音にだけ使う。同じ物の音が、火星では地球より約20dB(10分の1)小さく聞こえるが、
 // そのままでは機内の音に埋もれるので、差を半分ほどに縮めてある
 const AIR: Record<LandKind, number> = { earth: 1, moon: 0, mars: 0.35, mercury: 0, venus: 1, jupiter: 1, saturn: 1, uranus: 1, neptune: 1 };
+
+// 景色に重ねるものの切り替えのキー
+const VIEW_KEYS: Record<string, keyof Views | undefined> = { KeyK: 'names', KeyX: 'grid', KeyZ: 'plain', KeyO: 'figures', KeyE: 'circles', KeyU: 'inside', KeyJ: 'field' };
 
 const LANDMARK_NEAR = 70; // 見どころにこれより近づいたら、名前を消す
 const CARD_KEEP = 1.3;    // 解説を出したら、出した距離のこの倍率まで離れても、出したままにする
@@ -194,7 +199,7 @@ class App {
   private readonly awake = new Awake();
   private readonly sound = new Sound();
   private readonly soundPanel = new SoundPanel(this.sound);
-  private readonly card = new InfoCard((kind, graph) => (graph ? this.chart.showInside(kind, this.here) : this.visit(kind, true)));
+  private readonly card = new InfoCard((kind, graph) => (graph ? this.chart.showOn(graph, kind, this.here) : this.visit(kind, 'inside')));
   private readonly gauges = new Gauges(() => this.card.toggleAir());
   private readonly shared: SharedUniforms = {
     uTime: { value: 0 },
@@ -370,7 +375,7 @@ class App {
       onHold: (code, down) => this.free.setKey(code, down),
     });
     this.chart = new Chart(this.clock, {
-      onVisit: (kind, inside) => this.visit(kind, inside),
+      onVisit: (kind, open) => this.visit(kind, open),
       onShow: () => this.letGo(),
     });
     this.tools = new MapTools({
@@ -552,15 +557,15 @@ class App {
   }
 
   // 天体へ向かう。同じ宇宙にあれば飛んで行き、ほかの惑星へはワープする。
-  // inside なら、切り開いて内部を見せる。もう見渡せる所にいれば、動かずに開く
-  private visit(kind: BodyKind, inside = false): void {
-    if (inside && !this.tools.views.inside) this.tools.flip('inside');
+  // open が inside なら、切り開いて内部を、field なら、磁力線を見せる。もう見渡せる所にいれば、動かない
+  private visit(kind: BodyKind, open: 'inside' | 'field' | null = null): void {
+    if (open && !this.tools.views[open]) this.tools.flip(open);
     if (this.mode !== 'free') {
       this.hud.showStart(false);
       this.beginFree(kind);
       return;
     }
-    if (this.voyage || this.transition || !this.region || (inside && this.seen === this.region.globe(kind))) return;
+    if (this.voyage || this.transition || !this.region || (open && this.seen === this.region.globe(kind))) return;
     const near = this.body(kind);
     if (near) {
       if (this.free.surface) {
@@ -739,7 +744,7 @@ class App {
     const starry = heavens.group.visible && !this.voyage;
     heavens.highlight(starry && views.figures && !at && !this.veiled(this.camFwd, discs) ? this.guide.constellation(this.camFwd) : null);
     heavens.draw(starry && views.figures, starry && views.circles);
-    this.labels.update(dt, camera, this.view, views.names && !this.chart.open, views.inside && !this.chart.open, starry && (views.figures || views.circles) && !this.chart.open ? () => ({
+    this.labels.update(dt, camera, this.view, views.names && !this.chart.open, (views.inside || views.field) && !this.chart.open, starry && (views.figures || views.circles) && !this.chart.open ? () => ({
       names: this.guide.names(views.figures, views.circles, this.free.surface !== null, discs, heavens.chosen),
       hides: (way) => this.veiled(way, discs),
     }) : null);
@@ -895,7 +900,7 @@ class App {
       ...this.standing(),
       date: this.clock.date,
       layer: this.seen && this.seen.layer !== 'look' ? this.seen.layer : undefined,
-      views: this.seen || this.heavens.group.visible ? LINKED.filter((view) => views[view] && !(view === 'inside' && surface)) : undefined,
+      views: this.seen || this.heavens.group.visible ? LINKED.filter((view) => views[view] && !((view === 'inside' || view === 'field') && surface)) : undefined,
       line: this.ruler.line,
       site: landing === this.firstLanding(this.near) ? undefined : landing?.surface.id,
       cut: surface ? null : this.region!.globe(this.near)!.facing,
@@ -957,6 +962,19 @@ class App {
   }
 
   // 景色を大きく描き直し、縮尺・凡例・出典を付けた画像にする
+  // 保存する画像に添える、磁場の説明
+  private fieldText(): string[] {
+    const { near, tools: { views }, seen } = this;
+    const drawn = views.field && this.tools.usable('field');
+    const kind = isMagnet(near) ? near : homeOf(near);
+    if (!isMagnet(kind) || !(drawn || seen?.layer === 'field')) return [];
+    const { crust } = magnetOf(kind);
+    return [
+      `磁場: ${BODIES[kind].name}の中から生まれた磁場。${aboutField(kind).from}に合わせた式で計算した${kind === 'earth' ? `、${Math.floor(yearOf(this.clock.date))}年の値` : ''}。太陽風や、まわりを流れる電流の影響は入れていない`,
+      ...(drawn ? [`磁力線: 橙は上向き、青は下向き。白い直線は自転の軸${crust ? '' : '、金色の直線は磁場の軸'}`] : []),
+    ];
+  }
+
   private picture(): HTMLCanvasElement {
     const { renderer, view, seen, ruler, near } = this;
     const { surface, pos } = this.free;
@@ -977,7 +995,7 @@ class App {
     } else if (at) {
       const name = this.nameAt(at);
       const height = at.height === null ? '' : ` 標高 ${surface ? `${number(at.height)} m` : `${number(at.height / 1000, 1)} km`}`;
-      lines.push(`画像の中央: ${name ? `${titleOf(name)}、` : ''}${spotText(at, fine)}${height}${at.layer ? `、${at.layer.name} ${at.layer.bars}` : ''}。縮尺と北の向きは、ここでの値`);
+      lines.push(`画像の中央: ${name ? `${titleOf(name)}、` : ''}${spotText(at, fine)}${height}${at.layer ? `、${at.layer.name} ${at.layer.bars}` : ''}${at.field ? `、磁場 ${strength(at.field.size, at.field.unit)}(伏角 ${dipText(at.field.dip)}、偏角 ${turnText(at.field.turn)})` : ''}。縮尺と北の向きは、ここでの値`);
     } else if (sight) lines.push(`画像の中央: ${[sight.title, sight.facts, sight.spot && `${sight.spot}(2000年の座標)`].filter(Boolean).join('、')}。角度の目盛りと北の向きは、ここでの値`);
     const tall = surface?.room ? `${this.levelText()}(${number(surface.sense(pos).hpa)} hPa)` : surface ? `${surface.sea ? '海面' : '地面'}からの高さ ${inKm(pos.y - (surface.sea ? 0 : surface.heightAt(pos.x, pos.z)))}` : `高さ ${distanceText(high)}`;
     const way = surface?.chart ? `、${compass(heading)}(${number(heading)}°)の向き` : '';
@@ -987,6 +1005,7 @@ class App {
       lines.push(`日時: ${timeText(this.clock.date)}${lit}`);
     }
     if (cut) lines.push(`内部: ${BASES[cut.basis]}。層の厚さは、実際と同じ比。色は、物の種類を表す印。圧力と重力は、密度からの計算`);
+    if (!surface) lines.push(...this.fieldText());
     if (this.skyTime) lines.push(`空: ${this.skyTime}`);
     if (surface?.room) lines.push('雲の細かな形と厚さ、下の層の色は、想像で描いたもの');
     if (ruler.line) lines.push(`AからB: ${ruler.values.join('、')}${ruler.profile ? '' : `。${ruler.lack}`}`);
@@ -1310,8 +1329,13 @@ class App {
         if (e.code === 'KeyH') { if (!e.repeat && this.seen) this.measure(); return; }
         if (e.code === 'KeyC') { if (!e.repeat) this.copyLink(); return; }
         if (e.code === 'KeyP') { if (!e.repeat) this.takePicture(); return; }
-        const view = ({ KeyK: 'names', KeyX: 'grid', KeyZ: 'plain', KeyO: 'figures', KeyE: 'circles', KeyU: 'inside' } as const)[e.code as 'KeyK'];
-        if (view) { if (!e.repeat && this.tools.usable(view)) this.tools.flip(view); return; }
+        const view = VIEW_KEYS[e.code];
+        if (view) {
+          if (e.repeat) return;
+          if (this.tools.usable(view)) this.tools.flip(view);
+          else if (view === 'field' && this.seen && !this.free.surface) this.tell(`${BODIES[this.near].name}が自分で作る磁場は、見つかっていません`);
+          return;
+        }
         if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
         this.free.setKey(e.code, true);
       } else if (e.code === 'Space') { // ここから下はツアーモード
@@ -1438,13 +1462,15 @@ class App {
     this.soundFree(tele, surface, outside.hpa, charge, warp);
   }
 
-  // 解説を出す場所。宇宙では見渡せる距離にある天体、地表では、見渡せる所まで近づいた見どころ。星座を出している間は、星空。切り開いている間は、その天体の内部
+  // 解説を出す場所。宇宙では見渡せる距離にある天体、地表では、見渡せる所まで近づいた見どころ。星座を出している間は、星空。切り開いている間は、その天体の内部。磁力線や磁場の地図を出している間は、その天体の磁場
   private placeNearby(surface: Surface | null): string | null {
     if (this.tools.views.figures && this.heavens.group.visible) return '星空';
     if (!surface) {
       const { name, pos, view } = this.body(this.near)!;
-      if (this.region!.globe(this.near)!.facing) return insideTitle(this.near);
-      return this.free.pos.distanceTo(pos) < CARD_RANGE * view ? name : null;
+      const globe = this.region!.globe(this.near)!;
+      if (globe.facing) return insideTitle(this.near);
+      if (this.free.pos.distanceTo(pos) >= CARD_RANGE * view) return null;
+      return (this.tools.views.field || globe.layer === 'field') && hasField(this.near) ? fieldTitle(this.near) : name;
     }
     const { pos: eye, approaching, gazing } = this.free;
     const bound = gazing ? null : approaching; // 自動操縦の途中で通り過ぎるだけの場所は、出さない

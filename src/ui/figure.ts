@@ -27,26 +27,29 @@ interface Label {
 const SIDES: readonly ((r: number) => { x: number; y: number; anchor: string })[] = [
   (r) => ({ x: 0, y: -r - 5, anchor: 'middle' }), (r) => ({ x: r + 5, y: 4, anchor: 'start' }),
   (r) => ({ x: 0, y: r + 14, anchor: 'middle' }), (r) => ({ x: -r - 5, y: 4, anchor: 'end' }),
+  (r) => ({ x: r + 2, y: -r, anchor: 'start' }), (r) => ({ x: r + 2, y: r + 10, anchor: 'start' }),
+  (r) => ({ x: -r - 2, y: r + 10, anchor: 'end' }), (r) => ({ x: -r - 2, y: -r, anchor: 'end' }),
 ];
+const SLIDE = 4; // 左右に置いた名前を、丸のほうへ寄せてよい幅
 type Box = readonly [left: number, top: number, right: number, bottom: number];
 const shared = (a: Box, b: Box) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
 
 // 図の中の名前。丸の上・右・下・左のうち、重なりの少ない側に置く
 export class Labels<K> {
   private readonly all = new Map<K, Label>();
-  private readonly fixed: Box[] = [];
+  private readonly fixed: { text: SVGElement; at: Box }[] = [];
 
   clear(): void {
     this.all.clear();
     this.fixed.length = 0;
   }
 
-  // 名前がよける、動かない文字。描いた文字の位置を測る
+  // 名前がよける、目盛りの文字。描いた文字の位置を測る。名前か丸が重なった文字は、消す
   avoid(texts: Iterable<SVGElement>): void {
     this.fixed.length = 0;
     for (const text of texts) {
       const { x, y, width, height } = (text as SVGGraphicsElement).getBBox();
-      this.fixed.push([x, y, x + width, y + height]);
+      this.fixed.push({ text, at: [x, y, x + width, y + height] });
     }
   }
 
@@ -68,31 +71,53 @@ export class Labels<K> {
     if (label) label.r = r;
   }
 
-  // ほかの名前や丸に重なりにくい側を選ぶ。1つ動かすとほかの空きも変わるので、何度か見直す。
-  // 動いている間にちらつかないよう、今の側を優先する。half は図の半分の大きさ
-  arrange(half: number): void {
+  // ほかの名前や丸に重なりにくい側を選ぶ。1つ動かすとほかの空きも変わるので、何度か見直す。half は図の横幅の半分。
+  // 動く図では、ちらつかないよう、今の側を優先する。上下にも端がある、動かない図では、高さの半分を tall に渡す。
+  // このときは、斜めの位置も使い、始めの側を変えて何通りか試して、いちばん良いものを選ぶ
+  arrange(half: number, tall = Infinity): void {
     const labels = [...this.all.values()];
+    const still = tall < Infinity;
+    const [sides, edge, hold] = still ? [SIDES, 120, 0] : [SIDES.slice(0, 4), 20, 25];
     const dots = labels.map(({ x, y, r }): Box => [x - r - 2, y - r - 2, x + r + 2, y + r + 2]);
     const box = (label: Label, side: number): Box => {
       const { x, y, anchor } = SIDES[side](label.r);
-      const left = label.x + x - label.wide * (anchor === 'middle' ? 0.5 : anchor === 'end' ? 1 : 0);
-      return [left, label.y + y - 11, left + label.wide, label.y + y + 3];
+      let [left, top] = [label.x + x - label.wide * (anchor === 'middle' ? 0.5 : anchor === 'end' ? 1 : 0), label.y + y - 11];
+      // 図の端では、内側へずらす
+      if (anchor === 'middle') left = Math.max(3 - half, Math.min(half - 3 - label.wide, left));
+      else {
+        left = anchor === 'start' ? Math.max(left - SLIDE, Math.min(half - 3 - label.wide, left)) : Math.min(left + SLIDE, Math.max(3 - half, left));
+        top = Math.max(2 - tall, Math.min(tall - 16, top));
+      }
+      return [left, top, left + label.wide, top + 14];
     };
-    const names = labels.map((label) => box(label, label.side));
-    for (let round = 0; round < 3; round++) for (const [i, label] of labels.entries()) {
-      const cost = SIDES.map((_, side) => {
-        const at = box(label, side);
-        const outside = Math.max(0, -half - at[0], at[2] - half);
-        const covered = [...names.filter((_, n) => n !== i), ...this.fixed].reduce((sum, other) => sum + shared(at, other), 0);
-        return covered + dots.reduce((sum, dot, n) => sum + (n === i ? 0 : 1.5 * shared(at, dot)), 0) + 20 * outside + 3 * side - (side === label.side ? 25 : 0);
-      });
-      label.side = cost.indexOf(Math.min(...cost));
-      names[i] = box(label, label.side);
-    }
-    for (const label of labels) {
-      const { x, y, anchor } = SIDES[label.side](label.r);
-      label.text.setAttribute('x', String(x));
-      label.text.setAttribute('y', String(y));
+    const settle = (spots: number[]) => {
+      const names = labels.map((label, i) => box(label, spots[i]));
+      let total = 0;
+      for (let round = 0; round < 3; round++) {
+        total = 0;
+        for (const [i, label] of labels.entries()) {
+          const cost = sides.map((_, side) => {
+            const at = box(label, side);
+            const outside = Math.max(0, -half - at[0], at[2] - half) + Math.max(0, -tall - at[1], at[3] - tall);
+            const covered = names.reduce((sum, other, n) => sum + (n === i ? 0 : shared(at, other)), 0) + this.fixed.reduce((sum, other) => sum + 0.4 * shared(at, other.at), 0);
+            return covered + dots.reduce((sum, dot, n) => sum + (n === i ? 0 : 1.5 * shared(at, dot)), 0) + edge * outside + 3 * side - (side === spots[i] ? hold : 0);
+          });
+          const least = Math.min(...cost);
+          spots[i] = cost.indexOf(least);
+          names[i] = box(label, spots[i]);
+          total += least;
+        }
+      }
+      return { spots, names, total };
+    };
+    const tries = still ? sides.map((_, side) => settle(labels.map(() => side))) : [settle(labels.map(({ side }) => side))];
+    const { spots, names } = tries.reduce((best, one) => (one.total < best.total ? one : best));
+    for (const [i, label] of labels.entries()) label.side = spots[i];
+    for (const { text, at } of this.fixed) if ([...names, ...dots].some((one) => shared(one, at) > 10)) text.remove();
+    for (const [i, label] of labels.entries()) {
+      const { anchor } = SIDES[label.side](label.r);
+      label.text.setAttribute('x', String(names[i][0] + label.wide * (anchor === 'middle' ? 0.5 : anchor === 'end' ? 1 : 0) - label.x));
+      label.text.setAttribute('y', String(names[i][1] + 11 - label.y));
       label.text.style.textAnchor = anchor;
     }
   }

@@ -19,6 +19,10 @@ export function atmospheres(gpa: number): string {
   const [value, unit] = short >= 1e4 ? [short / 1e4, '万'] : [short, ''];
   return `約${number(value, value < 10 && value % 1 ? 1 : 0)}${unit}気圧`;
 }
+// 磁場の強さ(nT)と、向き。1 µT = 1,000 nT
+export const strength = (nano: number, unit: 'nT' | 'µT'): string => `${unit === 'nT' ? number(nano) : three(nano / 1000)} ${unit}`;
+export const dipText = (dip: number): string => `${dip < 0 ? '上' : '下'}へ${number(Math.abs(dip), 1)}°`;
+export const turnText = (turn: number): string => `${turn < 0 ? '西' : '東'}へ${number(Math.abs(turn), 1)}°`;
 export const about = (metres: number): string => (metres < 1000 ? `約${number(Math.max(1, metres))} m` : `約${number(metres / 1000, metres < 9950 ? 1 : 0)} km`);
 
 // 測った長さ。fine なら、短いほど細かい桁まで
