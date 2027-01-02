@@ -179,6 +179,7 @@
       <button id="card-more" class="hidden"></button>
       <button id="card-trail" class="hidden">見どころをめぐる</button>
       <button id="card-lab" class="hidden">自分で測って、確かめる(実習)</button>
+      <button id="card-seen" class="hidden">地球からの見え方を調べる</button>
       <figure class="card-chart"></figure>
       <p class="card-text"></p>
       <p class="card-note"></p>
@@ -249,13 +250,21 @@
         </div>
         <div class="chart-now">
           <div class="chart-time">
-            <input type="date" id="chart-date" aria-label="日付(世界時)" />
-            <input type="time" id="chart-hour" class="for-moons" aria-label="時刻(世界時)" />
+            <div id="chart-views" class="choice" role="group" aria-label="惑星の図">
+              <button data-view="">並び</button><button data-view="path">空での動き</button><button data-view="disc">形と大きさ</button><button data-view="night">見える時刻</button>
+            </div>
+            <input type="date" id="chart-date" aria-label="日付" />
+            <input type="time" id="chart-hour" class="for-hours" aria-label="時刻" />
             <span class="for-moons">世界時</span>
+            <select id="seen-place" class="for-sky" aria-label="見る場所と、その時刻"></select>
             <button id="chart-today">いま</button>
             <div id="chart-rates" class="choice" role="group" aria-label="時間の進め方">
-              <button data-days="0">実際の速さ</button><button data-days="0.0416667" class="for-moons">1時間/秒</button><button data-days="1">1日/秒</button><button data-days="10">10日/秒</button><button data-days="100" class="for-planets">100日/秒</button>
+              <button data-days="0">実際の速さ</button><button data-days="0.0416667" class="for-hours">1時間/秒</button><button data-days="1">1日/秒</button><button data-days="10">10日/秒</button><button data-days="100" class="for-planets">100日/秒</button>
             </div>
+          </div>
+          <!-- 地球から見た惑星(FR-88)。中身は src/ui/skychart.ts が作る -->
+          <div class="chart-sky">
+            <p class="chart-text wait"></p>
           </div>
           <div class="chart-body">
             <div class="chart-view for-planets">
@@ -559,6 +568,8 @@
           <dd>年齢の式の係数: <a href="https://github.com/ggmichael/craterstats" target="_blank" rel="noopener">Craterstats</a>(Greg Michael)に収められた、論文の値。比べる値の出典は、区画ごとの「出典」にあります。見本の印は、このアプリを作るときに付けた物です</dd>
           <dt>季節と日の当たり方</dt>
           <dd>惑星の位置と自転の軸から、このアプリで計算。太陽の光の強さと大きさ: <a href="https://arxiv.org/abs/1510.07674" target="_blank" rel="noopener">国際天文学連合 IAU の決議(2015年)</a>。解説の文は、NASA・ESA のページと論文をもとに書きました。それぞれの出典は、太陽系の地図の「季節」にあります</dd>
+          <dt>地球から見た惑星</dt>
+          <dd>惑星の位置・地図・星から、このアプリで計算。明るさ: <a href="https://arxiv.org/abs/1808.01973" target="_blank" rel="noopener">Mallama・Hilton(2018)</a>の式。都市の位置と時刻の決まり: <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a>(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)。図ごとの出典は、太陽系の地図の「惑星」にあります</dd>
           <dt>実習</dt>
           <dd>答え合わせで比べる値は、NASA・ESA のページと論文の値。題ごとの出典は、太陽系の地図の「実習」の、ノートの終わりにあります</dd>
           <dt>星空</dt>

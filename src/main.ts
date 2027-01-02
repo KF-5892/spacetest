@@ -215,7 +215,7 @@ class App {
   private readonly sound = new Sound();
   private readonly soundPanel = new SoundPanel(this.sound);
   private readonly card = new InfoCard((kind, graph) => (graph ? this.chart.showOn(graph, kind, this.here, graph === 'craft' ? this.held : null) : this.visit(kind, 'inside')), (id) => this.landAt(id),
-    (kind) => this.chart.showLab(kind, this.here), (kind) => void this.openTrail(kind));
+    (kind) => this.chart.showLab(kind, this.here), (kind) => void this.openTrail(kind), (kind) => this.chart.showSky(`${kind},path`, this.here));
   private readonly gauges = new Gauges(() => this.card.toggleAir());
   private readonly shared: SharedUniforms = {
     uTime: { value: 0 },
@@ -495,10 +495,11 @@ class App {
     };
 
     const follow = () => {
-      const [, tool, name] = /^#(lab|sight|count)=([a-z0-9.,-]*)$/.exec(location.hash) ?? []; // 実習(FR-84)か、見どころ(FR-86)か、数える画面(FR-87)を開くリンク
+      const [, tool, name] = /^#(lab|sight|count|seen)=([a-z0-9.,-]*)$/.exec(location.hash) ?? []; // 実習(FR-84)か、見どころ(FR-86)か、数える画面(FR-87)か、地球から見た姿(FR-88)を開くリンク
       if (tool === 'count') return void this.openCount(name);
       this.counter?.close();
       if (tool === 'lab') this.chart.showLab(name, this.here);
+      else if (tool === 'seen') this.chart.showSky(name, this.here);
       else if (tool) void this.openTrail(name);
       else this.openLink(decode(location.hash));
     };

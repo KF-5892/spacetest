@@ -1217,7 +1217,7 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 }
 .chart-time { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
 .chart-time span { margin: 0 4px 0 -2px; font-size: 11px; color: var(--dim); }
-.chart-time input, .chart-time > button, #chart .plain {
+.chart-time :is(input, select), .chart-time > button, #chart .plain {
   height: 32px;
   padding: 0 12px;
   font: inherit;
@@ -1305,9 +1305,10 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 #moons-events button { padding: 3px 0; font: inherit; text-align: left; color: #cfe2ff; background: none; border: none; cursor: pointer; }
 #moons-events .now button { font-weight: 700; color: #ffd27f; }
 @media (hover: hover) { #moons-events button:hover { color: #fff; text-decoration: underline; } }
-#chart:not([data-tab="now"], [data-tab="moons"]) .chart-now, #chart:not([data-tab="facts"]) .chart-compare, #chart:not([data-tab="season"]) .chart-season,
+#chart:not([data-tab="now"], [data-tab="moons"], [data-tab="sky"]) .chart-now, #chart:not([data-tab="facts"]) .chart-compare, #chart:not([data-tab="season"]) .chart-season,
 #chart:not([data-tab="inside"]) .chart-inside, #chart:not([data-tab="field"]) .chart-field, #chart:not([data-tab="craft"]) .chart-craft, #chart:not([data-tab="rock"]) .chart-rock, #chart:not([data-tab="lab"]) .chart-lab,
 .wait:empty, :is(.chart-field, .chart-craft, .chart-rock, .chart-season):not(.ready) > :not(.wait), /* 図の部品を読み込むまで */
+#chart[data-tab="sky"] .chart-now > :not(.chart-time, .chart-sky), #chart:not([data-tab="sky"]) :is(.chart-sky, .for-sky), #chart[data-tab="moons"] #chart-views, #chart[data-tab="now"] .for-hours,
 #chart:not([data-tab="now"]) .for-planets, #chart:not([data-tab="moons"]) .for-moons { display: none; }
 /* 内部のつくり(FR-79)と、磁場(FR-80) */
 .chart-all { display: grid; grid-template-columns: repeat(14, 1fr); gap: 4px 2px; margin: 12px 0 14px; }
@@ -1682,7 +1683,7 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
     #chart :is(.chart-inside, .chart-field) :is(th, td) { padding: 4px 2px; }
   }
   .chart-time { gap: 6px; }
-  .chart-time input, .chart-time > button { padding: 0 8px; }
+  .chart-time :is(input, select), .chart-time > button { padding: 0 8px; }
 }
 
 /* 今いる場所の解説。景色の中央を隠さないよう、左の端に出す */
@@ -1725,7 +1726,7 @@ body.free-mode.card-open #card { display: block; }
 #card dl div { display: flex; justify-content: space-between; gap: 12px; }
 #card dt { color: var(--dim); }
 #card dd { margin: 0; color: var(--cyan); font-variant-numeric: tabular-nums; }
-:is(#card-more, #card-land, #card-lab, #card-trail) {
+:is(#card-more, #card-land, #card-lab, #card-seen, #card-trail) {
   display: block;
   width: 100%;
   min-height: 34px;
@@ -1739,8 +1740,8 @@ body.free-mode.card-open #card { display: block; }
   border-radius: 999px;
   cursor: pointer;
 }
-:is(#card-more, #card-land, #card-lab, #card-trail).hidden { display: none; }
-@media (hover: hover) { :is(#card-more, #card-land, #card-lab, #card-trail):hover { background: rgba(127, 212, 255, 0.26); } }
+:is(#card-more, #card-land, #card-lab, #card-seen, #card-trail).hidden { display: none; }
+@media (hover: hover) { :is(#card-more, #card-land, #card-lab, #card-seen, #card-trail):hover { background: rgba(127, 212, 255, 0.26); } }
 /* 大気の成分と、高さごとの気温のグラフ */
 .card-gases { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; margin-bottom: 8px; }
 .card-gases .gas-bar { grid-column: 1 / -1; height: 8px; margin-bottom: 4px; }

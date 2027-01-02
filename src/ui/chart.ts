@@ -20,11 +20,12 @@ import type { LabChart } from './labchart';
 import type { Ground, RockChart } from './rockchart';
 import { saveCsv } from './save';
 import type { SeasonChart } from './seasonchart';
+import type { SkyChart, View } from './skychart';
 import type { Stage } from './task';
 
 // ============================================================
 // 太陽系の地図(FR-71)。その日の惑星の並びを北から見下ろし、行き先を選ぶ。
-// 衛星の位置(FR-78、moonchart.ts)、内部のつくり(FR-79、insidechart.ts)、磁場(FR-80、fieldchart.ts)、探査の歴史(FR-81、craftchart.ts)、地質(FR-82、rockchart.ts)、季節(FR-83、seasonchart.ts)、惑星や衛星を比べる表(FR-73)も、ここで見る
+// 衛星の位置(FR-78、moonchart.ts)、内部のつくり(FR-79、insidechart.ts)、磁場(FR-80、fieldchart.ts)、探査の歴史(FR-81、craftchart.ts)、地質(FR-82、rockchart.ts)、季節(FR-83、seasonchart.ts)、地球から見た姿(FR-88、skychart.ts)、惑星や衛星を比べる表(FR-73)も、ここで見る
 // ============================================================
 
 type Scale = 'even' | 'true' | 'inner';
@@ -47,9 +48,10 @@ interface Late {
   rock: RockChart;
   season: SeasonChart;
   lab: LabChart;
+  sky: SkyChart;
 }
 const LATE: Record<keyof Late, readonly [what: string, tab: string]> = {
-  field: ['磁場の図', '磁場'], craft: ['探査機の記録', '探査'], rock: ['地質の記録', '地質'], season: ['季節の図', '季節'], lab: ['実習', '実習'],
+  field: ['磁場の図', '磁場'], craft: ['探査機の記録', '探査'], rock: ['地質の記録', '地質'], season: ['季節の図', '季節'], lab: ['実習', '実習'], sky: ['空の図', '空での動き'],
 };
 
 interface Callbacks {
@@ -74,6 +76,7 @@ export class Chart {
   private readonly rates = [...document.querySelectorAll<HTMLButtonElement>('#chart-rates button')];
   private readonly scales = [...document.querySelectorAll<HTMLButtonElement>('#chart-scales button')];
   private readonly tabs = [...document.querySelectorAll<HTMLButtonElement>('#chart-tabs button')];
+  private readonly views = [...document.querySelectorAll<HTMLButtonElement>('#chart-views button')];
   private readonly marks = new Map<PlanetKind, SVGElement>();
   private readonly labels = new Labels<PlanetKind | 'sun'>();
   private readonly moons: MoonChart;
@@ -81,7 +84,9 @@ export class Chart {
   private readonly late: Partial<Late> = {};
   private one: Mission | null = null; // 開いたら選んでおく探査機
   private lab: string | null = null;  // 開いたら選んでおく実習か、その天体
-  private tab = 'now'; // now: 惑星の位置、moons: 衛星の位置、season: 季節、rock: 地質、inside: 内部、field: 磁場、craft: 探査、facts: 比較、lab: 実習
+  private tab = 'now'; // now: 惑星の位置、moons: 衛星の位置、season: 季節、rock: 地質、inside: 内部、field: 磁場、craft: 探査、facts: 比較、lab: 実習、sky: 惑星のうち、地球から見た姿
+  private view = ''; // 「惑星」の図。'' は並び。ほかは、地球から見た姿
+  private link = ''; // 開いたら従う、地球から見た姿へのリンク
   private scale: Scale = 'even';
   private chosen: BodyKind = 'jupiter';
   private aim: BodyKind = 'jupiter'; // 開いたときに選んでおく行き先
@@ -97,12 +102,12 @@ export class Chart {
   constructor(private readonly clock: Clock, private readonly cb: Callbacks) {
     const press = (id: string, run: () => void) => document.getElementById(id)!.addEventListener('click', run);
     press('chart-close', () => this.show(false));
-    press('chart-today', () => { this.clock.set(Date.now()); this.play(0); });
+    press('chart-today', () => this.jump(Date.now()));
     press('chart-sights-csv', () => saveCsv(`cosmoliner-planets-${this.stamp}.csv`, sightsCsv(this.clock.date, this.sky)));
     press('chart-facts-csv', () => saveCsv('cosmoliner-facts.csv', factsCsv()));
     press('chart-moon-facts-csv', () => saveCsv('cosmoliner-moons.csv', moonFactsCsv()));
     press('moons-csv', () => saveCsv(`cosmoliner-${this.moons.planet}-moons-${this.stamp}.csv`, tracksCsv(this.moons.planet, this.clock.date)));
-    this.moons = new MoonChart(clock, this.pick, (date) => { this.clock.set(date); this.play(0); }, () => { this.listed = 0; this.drawn = NaN; });
+    this.moons = new MoonChart(clock, this.pick, this.jump, () => { this.listed = 0; this.drawn = NaN; });
     this.inside = new InsideChart(this.pick, (kind) => this.leave(kind, 'inside'));
     this.go.addEventListener('click', () => {
       // 衛星の図は、光が届くまでの時間だけ前の姿。訪ねたときに同じ姿を見られるよう、時刻をそろえる
@@ -114,16 +119,21 @@ export class Chart {
     this.day.max = new Date(LAST_DATE).toISOString().slice(0, 10);
     for (const input of [this.day, this.hour]) input.addEventListener('change', () => {
       const at = Date.parse(`${this.day.value}T${this.hour.value || '12:00'}Z`);
-      if (Number.isFinite(at)) this.clock.set(at);
-      this.play(0);
+      this.jump(Number.isFinite(at) ? this.seen?.instant(at) ?? at : this.clock.date);
     });
     for (const button of this.rates) button.addEventListener('click', () => this.play(Number(button.dataset.days)));
     for (const button of this.scales) button.addEventListener('click', () => { this.scale = button.dataset.scale as Scale; this.build(); });
-    for (const button of this.tabs) button.addEventListener('click', () => this.turnTo(button.dataset.tab!));
+    for (const button of this.tabs) button.addEventListener('click', () => this.turnTo(this.view && button.dataset.tab === 'now' ? 'sky' : button.dataset.tab!));
+    for (const button of this.views) button.addEventListener('click', () => this.face(button.dataset.view!));
     window.addEventListener('resize', () => { if (this.open) this.build(); });
     this.compare();
     this.turnTo('now');
   }
+
+  private readonly jump = (date: number): void => {
+    this.clock.set(date);
+    this.play(0);
+  };
 
   private leave(kind: BodyKind, open: Opening, one?: Mission): void {
     this.show(false);
@@ -153,6 +163,10 @@ export class Chart {
     season: async () => {
       const { SeasonChart } = await import('./seasonchart');
       return () => { this.late.season = new SeasonChart(this.clock, this.pick, (kind, spot) => { this.show(false); this.cb.onSun(kind, spot); }); };
+    },
+    sky: async () => {
+      const { SkyChart } = await import('./skychart');
+      return () => { this.late.sky = new SkyChart(this.panel.querySelector('.chart-sky')!, this.clock, this.pick, (kind) => this.leave(kind, null), this.jump); };
     },
     lab: async () => {
       const { LabChart } = await import('./labchart');
@@ -238,6 +252,21 @@ export class Chart {
     this.turnTo('lab');
   }
 
+  // 地球から見た姿を開く。link は「天体,図,日時,場所」(skychart.ts)
+  showSky(link: string, here: BodyKind | null): void {
+    this.link = link;
+    this.show(true, here);
+    this.face(/disc|night/.exec(link)?.[0] ?? 'path');
+  }
+  private face(view: string): void {
+    this.view = view;
+    this.turnTo(view ? 'sky' : 'now');
+  }
+  // 地球から見た姿を見せているなら、その図
+  private get seen(): SkyChart | undefined {
+    return this.tab === 'sky' ? this.late.sky : undefined;
+  }
+
   // 途中の実習をやめる。記録は残る
   quit(): void {
     this.late.lab?.quit();
@@ -253,13 +282,16 @@ export class Chart {
   }
 
   private redraw(): void {
-    this.drawn = this.clock.date;
-    if (document.activeElement !== this.day) this.day.value = this.stamp;
-    if (document.activeElement !== this.hour) this.hour.value = new Date(this.clock.date).toISOString().slice(11, 16);
+    const { clock: { date }, seen } = this;
+    this.drawn = date;
+    const words = new Date(seen?.local(date) ?? date).toISOString(); // 地球から見た姿では、見る場所の時刻
+    if (document.activeElement !== this.day) this.day.value = words.slice(0, 10);
+    if (document.activeElement !== this.hour) this.hour.value = words.slice(11, 16);
     const listing = this.listed <= 0; // 表は、読めるようにゆっくり書き換える
     if (listing) this.listed = 0.2;
     this.owed = !listing;
     if (this.tab === 'now') this.place(listing);
+    seen?.place(listing);
     if (this.tab === 'moons') {
       this.moons.place(this.chosen, listing);
       if (listing) this.note.textContent = this.moons.note(this.chosen);
@@ -276,10 +308,12 @@ export class Chart {
 
   private turnTo(tab: string): void {
     this.tab = this.panel.dataset.tab = tab;
-    for (const button of this.tabs) button.setAttribute('aria-pressed', String(button.dataset.tab === tab));
+    if (tab === 'now') this.view = '';
+    for (const button of this.tabs) button.setAttribute('aria-pressed', String(button.dataset.tab === (tab === 'sky' ? 'now' : tab)));
+    for (const button of this.views) button.setAttribute('aria-pressed', String(button.dataset.view === this.view));
     if (!this.open) return;
     // 調べる図では、いまいる天体から見せる。行き先を選ぶ図では、ほかの天体を選んでおく
-    if (!this.picked && this.here) this.chosen = ['now', 'moons', 'facts'].includes(tab) ? this.aim : this.here;
+    if (!this.picked && this.here) this.chosen = ['now', 'moons', 'facts', 'sky'].includes(tab) ? this.aim : this.here;
     if (tab in LATE && !this.late[tab as keyof Late]) this.load(tab as keyof Late);
     if (this.rates.some((button) => button.getAttribute('aria-pressed') === 'true' && !button.offsetWidth)) this.play(0); // この図にはない速さだった
     this.build();
@@ -319,6 +353,11 @@ export class Chart {
     }
     if (this.tab === 'rock') rock?.show(kind, this.here);
     if (this.tab === 'season') season?.show(kind, this.here);
+    if (this.seen) {
+      const { link } = this;
+      this.link = '';
+      this.seen.show(kind, this.here, this.view as View, link);
+    }
     if (this.tab === 'lab' && lab) {
       lab.show(this.lab);
       this.lab = null;
@@ -407,7 +446,8 @@ export class Chart {
       return;
     }
     const { earth, size, apart, lit, way, magnitude } = sights.find(({ kind }) => kind === chosen)!;
-    const where = Math.abs(apart) < 15 ? '太陽に近くて見えない' : Math.abs(apart) > 150 ? 'ほぼ一晩中、空にある' : apart > 0 ? '夕方の空にある' : '明け方の空にある';
+    const gap = Math.abs(apart);
+    const where = gap < 12 ? '太陽に近くて見えない' : gap > 150 ? 'ほぼ一晩中、空にある' : `${gap < 50 ? (apart > 0 ? '夕方' : '明け方') : apart > 0 ? '夜の前半' : '夜の後半'}の空にある`;
     const bright = magnitude === null ? '' : `${magnitudeText(magnitude)}${magnitude > NAKED ? '(肉眼では見えない)' : ''}、`;
     this.note.textContent = earth === null ? '地球から見た、ほかの天体の様子を下の表に出しています。'
       : `地球から見ると${this.sky ? `${this.sky.at(way).name}にあり` : ''}、${bright}直径 ${size >= 100 ? (size / 60).toFixed(1) + '分角' : size.toFixed(1) + '秒角'}、${Math.round(lit * 100)}%が光る。太陽から ${Math.abs(apart).toFixed(0)}°${apart > 0 ? '東' : '西'}で、${where}。`;

@@ -50,11 +50,12 @@ export class InfoCard {
   private readonly land = document.getElementById('card-land') as HTMLButtonElement; // 探査機が降りた所の、地形へ降りるボタン
   private readonly lab = document.getElementById('card-lab') as HTMLButtonElement; // その天体の実習へ進むボタン
   private readonly trail = document.getElementById('card-trail') as HTMLButtonElement; // その天体の見どころをめぐるボタン
+  private readonly seen = document.getElementById('card-seen') as HTMLButtonElement; // 地球から見た姿(FR-88)へ進むボタン
   private about: BodyKind | undefined;
   private studied: BodyKind | undefined;
 
-  // onMore は、ボタンで先へ進むときに呼ぶ。graph が null でなければ、太陽系の地図の、その図を、null なら、切り開いた姿を見せる。onLand は、その地表へ降りるとき、onLab は、その天体の実習へ進むとき、onTrail は、その天体の見どころをめぐるとき
-  constructor(onMore: (kind: BodyKind, graph: Opening) => void, onLand: (id: string) => void, onLab: (kind: BodyKind) => void, onTrail: (kind: BodyKind) => void) {
+  // onMore は、ボタンで先へ進むときに呼ぶ。graph が null でなければ、太陽系の地図の、その図を、null なら、切り開いた姿を見せる。onLand は、その地表へ降りるとき、onLab は、その天体の実習へ進むとき、onTrail は、その天体の見どころをめぐるとき、onSeen は、地球から見た姿を調べるとき
+  constructor(onMore: (kind: BodyKind, graph: Opening) => void, onLand: (id: string) => void, onLab: (kind: BodyKind) => void, onTrail: (kind: BodyKind) => void, onSeen: (kind: BodyKind) => void) {
     this.more.addEventListener('click', () => {
       this.more.blur();
       const { layers, field, craft, rock, season } = this.shown!;
@@ -63,6 +64,7 @@ export class InfoCard {
     this.land.addEventListener('click', () => { this.land.blur(); onLand(this.shown!.ground!); });
     this.lab.addEventListener('click', () => { this.lab.blur(); onLab(this.studied!); });
     this.trail.addEventListener('click', () => { this.trail.blur(); onTrail(this.studied!); });
+    this.seen.addEventListener('click', () => { this.seen.blur(); onSeen(this.studied!); });
     this.button.addEventListener('click', () => { this.button.blur(); this.toggle(); });
     document.getElementById('card-close')!.addEventListener('click', () => {
       if (this.airing) this.airing = false;
@@ -144,6 +146,7 @@ export class InfoCard {
     this.studied = LABBED.find((kind) => BODIES[kind].name === name);
     this.lab.classList.toggle('hidden', !this.studied);
     this.trail.classList.toggle('hidden', !this.studied);
+    this.seen.classList.toggle('hidden', !this.studied || this.studied === 'earth');
     this.chart.draw(card.chart);
     text.textContent = joined(card.text);
     note.textContent = joined(card.note ?? '');
