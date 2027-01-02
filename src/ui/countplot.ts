@@ -9,7 +9,7 @@ import { number, three } from './words';
 // クレーターの大きさと数の図(FR-87)。研究で使われる、累積の図
 //  - 横は直径、縦は、それより大きいクレーターの、100万 km² あたりの個数。どちらも、対数の目盛り
 //  - 点は、研究と同じ刻みの直径ごと。縦の棒は、数の偶然のばらつき(±√n)
-//  - 細い線は、同じ年齢の土地の線。名前は、数えた点から遠いほうの端に置く
+//  - 細い線は、同じ年齢の土地の線。名前は、数えた点から遠いほうの端から、点と棒に重ならない所を探して置く
 // ============================================================
 
 export interface Look {
@@ -24,13 +24,16 @@ export interface Look {
 
 const AGES = [0.01, 0.03, 0.1, 0.3, 1, 2, 3, 3.5, 3.8, 4, 4.2, 4.4];
 const [LEFT, RIGHT, TOP, BOTTOM] = [44, 12, 24, 36];
-const APART = 15; // 線どうしを、これだけ離す(px)
+const APART = 18; // 線どうしを、これだけ離す(px)
 const REACH = 34; // 点の値を出す、指やマウスからの距離(px)
 const MANY: readonly (readonly [value: number, words: string])[] = [[0.1, '0.1'], [1, '1'], [10, '10'], [100, '100'], [1e3, '1,000'], [1e4, '1万'], [1e5, '10万'], [1e6, '100万'], [1e7, '1,000万']];
 
 interface Dot {
   x: number;
   y: number;
+  top: number;    // 棒の上の端と、下の端。棒がなければ y と同じ
+  bottom: number;
+  name: string;
   words: readonly [string, string];
 }
 let drawn = 0;
@@ -66,39 +69,11 @@ export function plotOf({ at, model, sizes, area, limit, options, known }: Look, 
   say(wide < 270 ? '100万 km² あたりの個数(累積)' : '100万 km² あたりの、これ以上の大きさの個数', { class: 'tick', x: 2, y: 12 });
   draw('rect', { class: 'below', x: LEFT, y: TOP, width: Math.max(0, x(limit) - LEFT), height: floor - TOP }, svg);
 
-  // 線を1本引く。名前は、線に沿わせて、始め(左上)か終わり(右下)に置く
-  const lines = draw('g', { 'clip-path': `url(#${clip})` }, svg);
-  const line = (density: (d: number) => number, name: string, words: string, atEnd: boolean) => {
-    const points = Array.from({ length: 61 }, (_, i) => from * (to / from) ** (i / 60)).map((d) => [x(d), y(1e6 * density(d))] as const);
-    draw('path', { class: name, d: `M${points.map(([a, b]) => `${a.toFixed(1)} ${b.toFixed(1)}`).join('L')}` }, lines);
-    const inside = points.filter(([, b]) => b > TOP + 8 && b < floor - 8);
-    if (inside.length < 12 || !words) return;
-    const i = atEnd ? inside.length - 2 : 1;
-    const [a, b] = [inside[i], inside[i + (atEnd ? -5 : 5)]];
-    const turn = (Math.atan2(Math.abs(b[1] - a[1]), Math.abs(b[0] - a[0])) * 180) / Math.PI;
-    say(words, { class: `name ${name}`, transform: `translate(${a[0]} ${a[1]}) rotate(${turn})`, y: -4, 'text-anchor': atEnd ? 'end' : 'start' });
-  };
-  line(fullAt, 'full', '', true);
+  // 点。数のばらつきを、縦の棒で付ける。描くのは、線のあと
   const many = count(limit);
-  const age = estimate(model, many, area, limit);
-  const taken = age.mid === null ? [] : [y(1e6 * madeBy(model, age.mid, limit))];
-  for (const t of [...AGES].reverse()) {
-    const near = y(1e6 * madeBy(model, t, limit));
-    if (taken.some((one) => Math.abs(one - near) < APART)) continue;
-    taken.push(near);
-    line((d) => madeBy(model, t, d), 'same', `${yearsText(t)}年`, age.mid !== null && t < age.mid);
-  }
-  const found = age.mid === null ? '' : `${yearsText(age.mid)}年`;
-  if (age.mid !== null) line((d) => madeBy(model, age.mid!, d), 'fit', x(limit) - LEFT > 60 ? found : '', false); // 狭いと、点に重なるので、凡例だけに書く
-
-  // 点。数のばらつきを、縦の棒で付ける
   const dots: Dot[] = [];
   const put = (d: number, density: number, error: number, name: string, words: readonly [string, string]) => {
-    const [a, b] = [x(d), y(density)];
-    if (error) draw('path', { class: `bar ${name}`, d: `M${a} ${y(density + error)}V${Math.min(floor, y(Math.max(low, density - error)))}` }, svg);
-    if (name === 'known') draw('path', { class: name, d: `M${a} ${b - 7}l7 7-7 7-7-7z` }, svg);
-    else draw('circle', { class: name, cx: a, cy: b, r: name === 'now' ? 5.5 : 4 }, svg);
-    dots.push({ x: a, y: b, words });
+    dots.push({ x: x(d), y: y(density), top: y(density + error), bottom: Math.min(floor, y(Math.max(low, density - error))), name, words });
   };
   const mine = (d: number, name: string) => {
     const n = count(d);
@@ -109,6 +84,48 @@ export function plotOf({ at, model, sizes, area, limit, options, known }: Look, 
   });
   mine(limit, 'now');
   for (const { what, text, dot } of known) if (dot) put(...dot, 'known', [what, `100万 km² あたり ${text}`]);
+
+  // 線を1本引く。名前は、線に沿わせて、始め(左上)か終わり(右下)から、点と棒に重ならない所を探して置く。なければ省く
+  const lines = draw('g', { 'clip-path': `url(#${clip})` }, svg);
+  const line = (density: (d: number) => number, name: string, words: string, atEnd: boolean) => {
+    const points = Array.from({ length: 61 }, (_, i) => from * (to / from) ** (i / 60)).map((d) => [x(d), y(1e6 * density(d))] as const);
+    draw('path', { class: name, d: `M${points.map(([a, b]) => `${a.toFixed(1)} ${b.toFixed(1)}`).join('L')}` }, lines);
+    const inside = points.filter(([, b]) => b > TOP + 8 && b < floor - 8);
+    if (inside.length < 12 || !words) return;
+    const long = [...words].reduce((sum, letter) => sum + (letter > '~' ? 11 : 6.5), 0) * (name === 'fit' ? 1.2 : 1);
+    const clear = (i: number) => {
+      const [start, end] = atEnd ? [inside[i][0] - long, inside[i][0]] : [inside[i][0], inside[i][0] + long];
+      return start >= LEFT && end <= right && !dots.some((dot) => {
+        if (dot.x < start - 5 || dot.x > end + 5) return false;
+        const level = points.reduce((best, one) => (Math.abs(one[0] - dot.x) < Math.abs(best[0] - dot.x) ? one : best))[1];
+        return dot.top - 7 < level - 2 && dot.bottom + 7 > level - 16;
+      });
+    };
+    const places = Array.from({ length: inside.length - 6 }, (_, k) => (atEnd ? inside.length - 2 - k : 1 + k));
+    const i = places.find(clear);
+    if (i === undefined) return;
+    const [a, b] = [inside[i], inside[i + (atEnd ? -5 : 5)]];
+    const turn = (Math.atan2(Math.abs(b[1] - a[1]), Math.abs(b[0] - a[0])) * 180) / Math.PI;
+    say(words, { class: `name ${name}`, transform: `translate(${a[0]} ${a[1]}) rotate(${turn})`, y: -4, 'text-anchor': atEnd ? 'end' : 'start' });
+  };
+  line(fullAt, 'full', '', true);
+  const age = estimate(model, many, area, limit);
+  const taken = age.mid === null ? [] : [y(1e6 * madeBy(model, age.mid, limit))];
+  for (const t of [...AGES].reverse()) {
+    const near = y(1e6 * madeBy(model, t, limit));
+    if (taken.some((one) => Math.abs(one - near) < APART)) continue;
+    taken.push(near);
+    line((d) => madeBy(model, t, d), 'same', `${yearsText(t)}年`, age.mid !== null && t < age.mid);
+  }
+  const found = age.mid === null ? '' : `${yearsText(age.mid)}年`;
+  if (age.mid !== null) line((d) => madeBy(model, age.mid!, d), 'fit', found, false); // 置く所がなくても、凡例には書く
+
+  // 棒を先に描いて、点の下に置く
+  for (const { x: a, top, bottom, name } of dots) if (bottom > top) draw('path', { class: `bar ${name}`, d: `M${a} ${top}V${bottom}` }, svg);
+  for (const { x: a, y: b, name } of dots) {
+    if (name === 'known') draw('path', { class: name, d: `M${a} ${b - 7}l7 7-7 7-7-7z` }, svg);
+    else draw('circle', { class: name, cx: a, cy: b, r: name === 'now' ? 5.5 : 4 }, svg);
+  }
 
   // 近くの点の値を出す
   const tip = draw('g', { class: 'tip', visibility: 'hidden' }, svg);

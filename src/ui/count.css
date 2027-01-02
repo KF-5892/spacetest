@@ -128,9 +128,9 @@ ul.count-words { padding-left: 20px; }
 .count-plot .fit { stroke: #3fa7e0; stroke-width: 2; }
 .count-plot .name { font-size: 10.5px; stroke: #071022; stroke-width: 3px; stroke-dasharray: none; paint-order: stroke; }
 .count-plot .name.fit { font-size: 12.5px; font-weight: 700; fill: #fff; }
-.count-plot .bar { stroke: #c8941a; stroke-width: 1.5; }
-.count-plot .bar.small { stroke: rgba(200, 148, 26, 0.4); }
-.count-plot .bar.known { stroke: #e8709a; }
+.count-plot path.bar { stroke: #c8941a; stroke-width: 1.5; }
+.count-plot path.bar.small { stroke: rgba(200, 148, 26, 0.5); }
+.count-plot path.bar.known { stroke: #e8709a; }
 .count-plot .dot { fill: #c8941a; stroke: #071022; stroke-width: 2; }
 .count-plot .dot.small { fill: #071022; stroke: rgba(200, 148, 26, 0.7); stroke-width: 1.5; }
 .count-plot .now { fill: #c8941a; stroke: #fff; stroke-width: 2; }
