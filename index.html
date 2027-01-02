@@ -1,0 +1,609 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#01030a" />
+    <meta name="description" content="コスモライナー — 太陽系の8惑星と主な衛星を、実際の観測から作った地図で探検できる宇宙遊覧アプリ" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='34' fill='%237fd4ff'/%3E%3Ccircle cx='38' cy='42' r='12' fill='%23dff2ff'/%3E%3C/svg%3E" />
+    <title>コスモライナー — 宇宙遊覧ツアー (PoC)</title>
+    <script type="module" crossorigin src="./assets/index-Ylj6qTB4.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DVT7Sect.css">
+  </head>
+  <body class="lobby">
+    <canvas id="gl"></canvas>
+
+    <!-- コックピット(固定参照枠: NFR-30) -->
+    <div id="cockpit">
+      <div class="vignette"></div>
+      <div class="arch"></div>
+      <div class="pillar left"></div>
+      <div class="pillar right"></div>
+      <div class="strut left"></div>
+      <div class="strut right"></div>
+      <div id="console">
+        <div class="cluster">
+          <div class="gauge-label">SPEED</div>
+          <div id="speed" class="readout">0.0</div>
+          <div id="speed-unit" class="gauge-sub">km/s</div>
+        </div>
+        <!-- 気温計と気圧計(FR-34)。押すと、大気の解説を開く -->
+        <div id="air">
+          <button id="thermometer" class="cluster gauge" title="大気の解説を開く (T)" disabled>
+            <span class="tube"><i></i></span>
+            <span class="gauge-face">
+              <span class="gauge-label"></span>
+              <span class="readout"><b></b><small>℃</small></span>
+              <span class="gauge-sub"></span>
+            </span>
+          </button>
+          <button id="barometer" class="cluster gauge" title="大気の解説を開く (T)" disabled>
+            <span class="gauge-label"></span>
+            <span class="readout"><b></b><small></small></span>
+            <span class="scale"><i></i><em>火星</em><em>地球</em><em>深海</em></span>
+          </button>
+        </div>
+        <div class="cluster wide">
+          <div id="route">
+            <span class="node" id="route-earth">地球</span><span class="leg"></span><span
+              class="node" id="route-moon">月</span><span class="leg"></span><span
+              class="node" id="route-mars">火星</span>
+          </div>
+          <!-- 自由飛行で、いまいる惑星。PCでは、押すとそこへワープする -->
+          <div id="planets" role="group" aria-label="惑星へワープする"></div>
+          <div id="progress"><div id="progress-fill"></div></div>
+          <div id="gases"></div>
+          <div id="phase-console" class="gauge-sub">--</div>
+        </div>
+        <div class="cluster" id="warp">
+          <div class="gauge-label">WARP</div>
+          <div id="warp-gauge"><div id="warp-fill"></div></div>
+          <div id="status" class="gauge-sub" data-mode="cruise">STANDBY</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="phase-label">--</div>
+    <div id="fps"></div>
+    <!-- for-keys はマウスとキーボードで、for-touch は指で操作しているときだけ出す -->
+    <div id="hint">
+      <span class="for-keys">ドラッグ: 見回す ┆ ダブルクリック/C: 視点リセット ┆ Space: 一時停止 ┆ Q: 画質 ┆ V: 音</span>
+      <span class="for-touch">画面をなぞる: 見回す ┆ 2回たたく: 正面に戻す</span>
+    </div>
+    <div id="toolbar">
+      <button id="exit-btn">▸ メニュー<span class="for-keys"> (Esc)</span></button>
+      <button id="chart-btn"><span class="for-keys">太陽系の地図 (N)</span><span class="for-touch">惑星</span></button>
+      <button id="pause-btn" class="for-touch">一時停止</button>
+      <button id="full-btn" class="for-touch">全画面</button>
+      <button id="quality-btn" class="for-touch"></button>
+    </div>
+
+    <!-- 音の入り切りと音量(FR-52)。ロビーでも飛行中でも使う -->
+    <details id="sound">
+      <summary aria-label="音の設定">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="horn" d="M3.5 9.5h4L12.5 5v14l-5-4.5h-4z" />
+          <path class="waves" d="M15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.5a7.8 7.8 0 0 1 0 11" />
+          <path class="cross" d="M15.8 9.6l4.8 4.8M20.6 9.6l-4.8 4.8" />
+        </svg>
+      </summary>
+      <div>
+        <label><input type="checkbox" id="sound-on" /> 音を鳴らす<span class="for-keys">(V)</span></label>
+        <label>音楽<input type="range" id="sound-music" min="0" max="100" step="5" /></label>
+        <label>効果音<input type="range" id="sound-effects" min="0" max="100" step="5" /></label>
+      </div>
+    </details>
+
+    <!-- フリーフライトHUD(FR-20〜23) -->
+    <div id="reticle" class="hidden" aria-hidden="true">
+      <span class="ret-dot"></span>
+      <span class="ret-ring"></span>
+    </div>
+    <div id="place-layer" aria-hidden="true"></div>
+    <svg id="ruler-layer" aria-hidden="true"></svg>
+    <div id="marker-layer" aria-hidden="true"></div>
+    <div id="free-info" class="hidden">
+      <div class="fi-target">
+        <div id="free-target-name">地球</div>
+        <div id="free-target-dist">--</div>
+      </div>
+      <div id="landings" class="hidden" role="group" aria-label="見どころと、降りる場所"></div>
+      <!-- 惑星の地図の欄(FR-72)。広い画面では右の端に出し、狭い画面では「地図」のボタンで開く -->
+      <section id="map" class="hidden" aria-label="惑星の地図">
+        <!-- 照準の先の地点の、地名・緯度・経度・標高と、そこでの長さの目安 -->
+        <div id="readout">
+          <span class="ro-place"></span>
+          <span class="ro-at"></span>
+          <span class="ro-ground"></span>
+          <span class="ro-scale"><i></i><b></b><svg viewBox="-8 -8 16 16" role="img" aria-label="北の向き"><path d="M0-7 4.5 6 0 3.5-4.5 6z" /></svg><em>北</em></span>
+        </div>
+        <div id="map-tools">
+          <button id="map-close" aria-label="地図の道具を閉じる">×</button>
+          <div id="layers" class="choice" role="group" aria-label="地図の種類"></div>
+          <div id="legend" class="legend hidden" aria-label="色の意味"></div>
+          <!-- 地質図の色の意味。押すと、そこだけを塗る(FR-82) -->
+          <div id="rock-keys" class="hidden" role="group" aria-label="色の意味"></div>
+          <!-- 日当たりの地図で、日付を季節の変わり目へ移す(FR-83) -->
+          <div id="jumps" class="hidden" role="group" aria-label="日付を、北半球の季節の変わり目へ移す"></div>
+          <p id="grain"></p>
+          <div id="views" class="choice" role="group" aria-label="地図に重ねるもの">
+            <button data-view="names">地名<span class="for-keys"> K</span></button>
+            <button data-view="grid">経緯線<span class="for-keys"> X</span></button>
+            <button data-view="plain">夜も照らす<span class="for-keys"> Z</span></button>
+            <button data-view="spin">自転を早送り</button>
+            <button data-view="year">1年を早送り</button>
+            <button data-view="inside">内部<span class="for-keys"> U</span></button>
+            <button data-view="field">磁力線<span class="for-keys"> J</span></button>
+            <button data-view="craft">探査機<span class="for-keys"> Y</span></button>
+            <button data-view="figures">星座<span class="for-keys"> O</span></button>
+            <button data-view="circles">天球の線<span class="for-keys"> E</span></button>
+          </div>
+          <p id="craft-keys" class="craft-keys hidden"></p>
+          <!-- 測る、リンクにする、画像にする(FR-75) -->
+          <div id="records" class="choice" role="group" aria-label="記録する">
+            <button id="ruler-btn">測る<span class="for-keys"> H</span></button>
+            <button id="link-btn">リンクをコピー<span class="for-keys"> C</span></button>
+            <button id="picture-btn">画像を保存<span class="for-keys"> P</span></button>
+            <button id="count-btn" hidden>クレーターを数える</button>
+          </div>
+          <form id="find"><input type="search" list="find-names" placeholder="地名をさがす" aria-label="地名をさがす" autocomplete="off" enterkeyhint="search" /><datalist id="find-names"></datalist></form>
+        </div>
+      </section>
+      <!-- 2点の間を測る道具(FR-75)。点を選ぶ間は、線がついてくる -->
+      <section id="ruler" aria-label="2点の間を測る">
+        <p></p>
+        <div class="ruler-acts">
+          <button id="ruler-pin"><span></span><span class="for-keys"> H</span></button>
+          <button id="ruler-csv" aria-label="断面をCSVで保存">CSV</button>
+          <button id="ruler-fold" aria-controls="section">断面</button>
+        </div>
+        <button id="ruler-close" aria-label="測るのをやめる">×</button>
+        <canvas id="section" role="img"></canvas>
+        <small></small>
+      </section>
+      <div class="fi-actions">
+        <button id="free-prompt" class="hidden"><span class="for-keys">G ─ </span><span id="free-prompt-text"></span></button>
+        <button id="card-btn" class="hidden" aria-controls="card"><span class="for-keys">I ─ </span>解説</button>
+        <button id="map-btn" class="hidden" aria-controls="map-tools">地図</button>
+      </div>
+      <div class="fi-touch for-touch">左の丸:&nbsp;移動 ┆ 画面をなぞる:&nbsp;向きを変える<br />名前をたたく:&nbsp;そこへ飛ぶ ┆ 気温をたたく:&nbsp;大気の解説</div>
+      <div class="fi-keys for-keys">W/S/A/D 推進 ┆ R/F 上下 ┆ Shift ブースト ┆ B ブレーキ ┆ ドラッグ 操舵 ┆ 目印クリックで接近 ┆ G 降下/上昇 ┆ 1 見どころ ┆ L 地図 ┆ U 内部 ┆ J 磁力線 ┆ Y 探査機 ┆ I 解説 ┆ T 大気 ┆ N 太陽系 ┆ V 音 ┆ Esc メニュー</div>
+    </div>
+
+    <!-- 今いる場所の解説(FR-22)と、大気の解説(FR-34)。中身は src/cards.ts -->
+    <section id="card" aria-label="解説">
+      <button id="card-close" aria-label="解説を閉じる">×</button>
+      <h2></h2>
+      <div class="card-gases"></div>
+      <div class="card-layers"></div>
+      <dl></dl>
+      <button id="card-land" class="hidden">ここへ降りて、景色を見る</button>
+      <button id="card-more" class="hidden"></button>
+      <button id="card-trail" class="hidden">見どころをめぐる</button>
+      <button id="card-lab" class="hidden">自分で測って、確かめる(実習)</button>
+      <button id="card-seen" class="hidden">地球からの見え方を調べる</button>
+      <figure class="card-chart"></figure>
+      <p class="card-text"></p>
+      <p class="card-note"></p>
+      <p class="card-sources"></p>
+    </section>
+
+    <!-- 指で使う操縦装置。ボタンは data-key のキーと同じ働きをする -->
+    <div id="stick" aria-hidden="true"><span></span></div>
+    <div id="thrusters">
+      <button data-key="ShiftLeft" data-lock>ブースト</button>
+      <button data-key="KeyR">上昇</button>
+      <button data-key="KeyF">下降</button>
+    </div>
+
+    <div id="subtitle" class="hidden"></div>
+    <div id="pause-badge" class="hidden">PAUSE ─ 一時停止</div>
+    <div id="toast" role="status"></div>
+    <div id="entry-glow"></div>
+    <div id="haze"></div>
+    <!-- 降りる先の地図を取り寄せている間だけ出す -->
+    <div id="loading" class="hidden" role="status">
+      <p></p>
+      <small></small>
+      <button class="secondary">宇宙へ戻る</button>
+    </div>
+    <div id="fade"></div>
+    <div id="flash"></div>
+
+    <!-- 出発ロビー -->
+    <div id="start-screen" class="screen">
+      <div class="panel">
+        <div class="brand">COSMO LINER</div>
+        <div class="brand-jp">コスモライナー ─ 宇宙遊覧ツアー</div>
+        <div class="route-of-day">本日の航路: 地球 → 月 → 火星(約150秒)</div>
+        <div class="menu-buttons">
+          <button id="start-btn">ツアーに搭乗する</button>
+          <button id="free-btn" class="secondary">自由に飛ぶ</button>
+          <button id="planets-btn" class="secondary">惑星を選ぶ</button>
+          <button id="labs-btn" class="secondary">実習</button>
+        </div>
+        <div class="menu-sub">「自由に飛ぶ」は手動操縦。東京の街、月や火星の実際の地形、木星などの雲の中へ降りられます</div>
+        <div class="menu-sub">「惑星を選ぶ」では、8惑星と月など20の衛星を、実際の観測から作った地図で調べられます</div>
+        <div class="menu-sub">「実習」では、「水星の1日は、何日か」などの問いに、自分で測った値で答えます</div>
+        <div class="menu-sub turn-note">横向きにすると、窓が広く見えます</div>
+        <label class="comfort"><input type="checkbox" id="comfort-check" /> 快適モード(揺れ・視野演出を抑える)</label>
+        <div class="footnote">Phase 0 技術検証ビルド ┆ 音が出ます。音量は右上のボタンで変えられます</div>
+        <button id="sources-btn">地図と画像の出典</button>
+      </div>
+    </div>
+
+    <!-- 太陽系の地図(FR-71)。ロビーからも、飛行中にも開く。中身は src/ui/chart.ts -->
+    <div id="chart" class="screen hidden" inert>
+      <div class="panel">
+        <div class="chart-head">
+          <h2>太陽系<span>の地図</span></h2>
+          <div id="chart-tabs" class="choice" role="group" aria-label="表示の切り替え">
+            <button data-tab="now">惑星</button>
+            <button data-tab="moons">衛星</button>
+            <button data-tab="season">季節</button>
+            <button data-tab="rock">地質</button>
+            <button data-tab="inside">内部</button>
+            <button data-tab="field">磁場</button>
+            <button data-tab="craft">探査</button>
+            <button data-tab="facts">比較</button>
+            <button data-tab="lab">実習</button>
+          </div>
+          <button id="chart-close" aria-label="太陽系の地図を閉じる">×</button>
+        </div>
+        <div class="chart-now">
+          <div class="chart-time">
+            <div id="chart-views" class="choice" role="group" aria-label="惑星の図">
+              <button data-view="">並び</button><button data-view="path">空での動き</button><button data-view="disc">形と大きさ</button><button data-view="night">見える時刻</button>
+            </div>
+            <input type="date" id="chart-date" aria-label="日付" />
+            <input type="time" id="chart-hour" class="for-hours" aria-label="時刻" />
+            <span class="for-moons">世界時</span>
+            <select id="seen-place" class="for-sky" aria-label="見る場所と、その時刻"></select>
+            <button id="chart-today">いま</button>
+            <div id="chart-rates" class="choice" role="group" aria-label="時間の進め方">
+              <button data-days="0">実際の速さ</button><button data-days="0.0416667" class="for-hours">1時間/秒</button><button data-days="1">1日/秒</button><button data-days="10">10日/秒</button><button data-days="100" class="for-planets">100日/秒</button>
+            </div>
+          </div>
+          <!-- 地球から見た惑星(FR-88)。中身は src/ui/skychart.ts が作る -->
+          <div class="chart-sky">
+            <p class="chart-text wait"></p>
+          </div>
+          <div class="chart-body">
+            <div class="chart-view for-planets">
+              <svg id="chart-map" role="group" aria-label="北から見た惑星の並び"></svg>
+              <div id="chart-scales" class="choice" role="group" aria-label="間隔の表し方">
+                <button data-scale="even">見やすい間隔</button><button data-scale="true">本当の間隔</button><button data-scale="inner">内側の4つ</button>
+              </div>
+            </div>
+            <div class="chart-view for-moons">
+              <div id="moons-planets" class="choice" role="group" aria-label="どの惑星の衛星か"></div>
+              <svg id="moons-map" role="group"></svg>
+              <div id="moons-looks" class="choice" role="group" aria-label="どこから見るか">
+                <button data-look="sky">地球から見る</button><button data-look="close">内側<span>を拡大</span></button><button data-look="disc">円盤<span>を拡大</span></button><button data-look="north">北から見る</button>
+              </div>
+            </div>
+            <div class="chart-side">
+              <button id="chart-go" class="go"></button>
+              <button id="chart-trail" class="go">見どころをめぐる</button>
+              <div id="chart-kin" class="for-planets" role="group" aria-label="衛星"></div>
+              <p id="chart-note"></p>
+              <table class="for-planets">
+                <thead><tr><th>天体</th><th>太陽から</th><th>地球から</th><th>光で</th></tr></thead>
+                <tbody id="chart-list"></tbody>
+              </table>
+              <button id="chart-sights-csv" class="plain for-planets">この日の値を保存 (CSV)</button>
+              <table class="for-moons">
+                <thead><tr><th>衛星</th><th>東西</th><th>南北</th><th>現象</th></tr></thead>
+                <tbody id="moons-list"></tbody>
+              </table>
+              <h3 class="for-moons">この日の現象(世界時。地球で見える時刻)</h3>
+              <ol id="moons-events" class="for-moons"></ol>
+              <button id="moons-csv" class="plain for-moons">位置の移り変わりを保存 (CSV)</button>
+            </div>
+          </div>
+          <p class="chart-foot for-moons">地球の中心から見て、上が天の北、左が東です(望遠鏡では、逆さまや裏返しになることも)。経過 = 惑星の前を通る、影の経過 = 影が惑星の上を通る、掩蔽(えんぺい) = 惑星の裏に隠れる、食 = 惑星の影に入る。位置は、NASA/JPL の衛星暦に合わせた式から計算し(1950〜2050年)、現象は衛星の中心で判定しています。時刻の誤差は、イオで約20秒、カリストで約2分、イアペトゥスで約10分までです(惑星の端をかすめるときは、もっと大きい)。衛星の丸は、実際より大きく描いています(「円盤」では、小さすぎる物だけ)。「北から見る」は、中心に近い所ほど広げています。</p>
+          <p class="chart-foot for-planets">北から見下ろした図で、右が春分点の方向です。位置は、NASA/JPL の天体暦 DE421 に合わせた軌道から計算しています(1950〜2050年)。惑星の丸は、実際より大きく描いています。</p>
+        </div>
+        <!-- 内部のつくり(FR-79)。中身は src/ui/insidechart.ts -->
+        <div class="chart-inside">
+          <div id="inside-all" class="chart-all" role="group" aria-label="内部を見る天体"></div>
+          <div class="chart-body">
+            <div class="chart-view">
+              <div id="inside-head" class="chart-top"></div>
+              <div id="inside-marks" class="choice" role="group" aria-label="グラフの種類">
+                <button data-mark="density">密度</button><button data-mark="pressure">圧力</button><button data-mark="gravity">重力</button>
+              </div>
+              <div class="inside-frame"><svg id="inside-plot" role="img" tabindex="0"></svg></div>
+              <p id="inside-reading" class="chart-reading" aria-live="polite"></p>
+            </div>
+            <div class="chart-side">
+              <button id="inside-go" class="go"></button>
+              <p id="inside-note" class="chart-text"></p>
+              <table>
+                <thead><tr><th>層と、表面からの深さ</th><th>密度<small>g/cm³</small></th><th>底の圧力</th><th>質量</th></tr></thead>
+                <tbody id="inside-list"></tbody>
+              </table>
+              <p id="inside-sources" class="chart-sources"></p>
+              <button id="inside-csv" class="plain">深さごとの値を保存 (CSV)</button>
+              <button id="inside-all-csv" class="plain">全部の天体の層を保存 (CSV)</button>
+            </div>
+          </div>
+          <div id="inside-keys"></div>
+          <p class="chart-foot">輪切りの図は、どの天体も同じ大きさにそろえています(層の厚さは、実際と同じ比)。色は物の種類を表す印で、実際の色ではありません。圧力・重力・質量の割合は、密度から計算しています(自転の影響は含みません)。層の境目と密度の確かさは、天体ごとに大きく違います。「地震の波などで測ったつくり」、「重力などの測定に合わせた模型」(ほかの組み合わせもありえます)、「大きさと質量からの仮定」の順に、不確かになります。</p>
+        </div>
+        <!-- 磁場(FR-80)。中身は src/ui/fieldchart.ts -->
+        <div class="chart-field">
+          <p class="chart-text wait"></p>
+          <div id="field-all" class="chart-all" role="group" aria-label="磁場を見る天体"></div>
+          <div class="chart-body">
+            <div class="chart-view">
+              <div id="field-head" class="chart-top"></div>
+              <div class="field-tools">
+                <div id="field-froms" class="choice" role="group" aria-label="地図の向き">
+                  <button data-from="all">全体</button><button data-from="north">北極の側</button><button data-from="south">南極の側</button>
+                </div>
+                <div id="field-marks" class="choice" role="group" aria-label="地図の色">
+                  <button data-mark="up">出入り</button><button data-mark="size">強さ</button>
+                </div>
+              </div>
+              <div id="field-map"><canvas></canvas><svg role="img" tabindex="0"></svg></div>
+              <div id="field-legend" class="legend"></div>
+              <label id="field-year"><span>1900年</span><input type="range" step="1" aria-label="年" /><span>2030年</span><output></output></label>
+              <p id="field-reading" class="chart-reading" aria-live="polite"></p>
+              <div id="field-past" class="hidden">
+                <div class="field-tools"><span>この場所の移り変わり</span>
+                  <div class="choice" role="group" aria-label="グラフの種類"><button data-line="turn">偏角</button><button data-line="dip">伏角</button><button data-line="size">強さ</button></div>
+                </div>
+                <svg role="img"></svg>
+              </div>
+            </div>
+            <div class="chart-side">
+              <button id="field-go" class="go"></button>
+              <p id="field-note" class="chart-text"></p>
+              <table>
+                <thead><tr><th>場所</th><th>強さ</th><th>伏角</th><th>偏角</th></tr></thead>
+                <tbody id="field-list"></tbody>
+              </table>
+              <p id="field-sources" class="chart-sources"></p>
+              <button id="field-csv" class="plain">表面の5°ごとの値を保存 (CSV)</button>
+              <button id="field-terms-csv" class="plain">係数を保存 (CSV)</button>
+              <button id="field-series-csv" class="plain">選んだ場所の移り変わりを保存 (CSV)</button>
+              <button id="field-poles-csv" class="plain">磁極の動きを保存 (CSV)</button>
+              <button id="field-all-csv" class="plain">全部の天体の値を保存 (CSV)</button>
+            </div>
+          </div>
+          <h3>強さの範囲と平均(目盛り1つで10倍)</h3>
+          <div><svg id="field-ranks" role="img" aria-label="天体ごとの、磁場の強さの範囲と平均"></svg></div>
+          <p class="chart-foot">伏角は、磁力線が水平から下へ傾く角度、偏角は、方位磁針が真北からずれる角度です。値は、天体の中で作られる磁場だけのもので、太陽風や、まわりを流れる電流が作る磁場は含みません。木星・土星・天王星・海王星では、気圧が1気圧の高さの値です。図の棒磁石は、磁場を1本の棒磁石で表したときの傾きと、中心のずれを表します。磁力線が出る極と入る極(地球では、地磁気北極と地磁気南極)は、その軸の端です。磁気圏の端は、太陽の側の、いつもの位置です。「棒磁石の形の割合」は、強さの2乗の平均のうち、その形の成分が占める割合です。火星の値は軌道から測ったもので、地面では何倍も違うことがあります。天王星と海王星の経度は、ボイジャー2号が通った年の値に合わせたもので、いまどの向きかは分かりません。</p>
+        </div>
+        <!-- 探査の歴史(FR-81)。中身は src/ui/craftchart.ts -->
+        <div class="chart-craft">
+          <div id="craft-all" class="chart-all" role="group" aria-label="探査の歴史を見る天体"></div>
+          <h3>年表</h3>
+          <div><svg id="craft-time" role="img" tabindex="0" aria-label="探査機が、いつ、どの天体を訪れたかの年表。左右の矢印のキーで探査機を、上下で天体を選べます"></svg></div>
+          <div id="craft-time-keys" class="craft-keys"></div>
+          <p id="craft-reading" class="chart-reading wait" aria-live="polite"></p>
+          <div class="chart-body">
+            <div class="chart-view">
+              <div id="craft-frame">
+                <div id="craft-views" class="choice" role="group" aria-label="地図の範囲">
+                  <button data-view="all">全体</button><button data-view="face">地球に向いた側</button><button data-view="close">選んだ所を拡大</button>
+                </div>
+                <svg id="craft-map" role="img" tabindex="0"></svg>
+                <div id="craft-map-keys" class="craft-keys"></div>
+              </div>
+              <div id="craft-slot"></div>
+            </div>
+            <div class="chart-side">
+              <button id="craft-go" class="go"></button>
+              <h3 id="craft-head"></h3>
+              <dl id="craft-sum"></dl>
+              <p id="craft-note" class="chart-text"></p>
+              <h3>いま向かっている探査機</h3>
+              <ul id="craft-coming"></ul>
+            </div>
+          </div>
+          <div id="craft-kinds" class="choice" role="group" aria-label="一覧に出す探査機">
+            <button data-kind="all">すべて<small></small></button><button data-kind="down">着陸など<small></small></button><button data-kind="orbit">周回<small></small></button><button data-kind="pass">通過<small></small></button><button data-kind="now">活動中<small></small></button>
+          </div>
+          <table>
+            <thead><tr><th>探査機</th><th>国や地域</th><th>したこと</th><th>着いた日</th><th>働いた期間や時間</th><th>場所</th></tr></thead>
+            <tbody id="craft-list"></tbody>
+          </table>
+          <button id="craft-csv" class="plain">この天体の一覧を保存 (CSV)</button>
+          <button id="craft-all-csv" class="plain">全部の天体の一覧を保存 (CSV)</button>
+          <p class="chart-foot">2027年1月1日までの記録です。日時は世界時(UTC)で、日本では翌日のこともあります。天体に届いた探査機と、そばを通った探査機(月では、10万 kmより近く)を載せています。打ち上げに失敗した物、着く前に連絡が途絶えた物(ベネラ3号のほか)、使い終わったロケット、中継だけの衛星は、入れていません。一緒に行った周回機・着陸機・探査車は、1機と数えます。着陸の「成功」は、地面から値か写真を送った物で、一部だけの成功も含みます。月のアポロのうち、飛行士を乗せて月を回った8号と10号は、周回に数えます。場所は、写真で見つかった物はその位置、ほかは発表された位置です。</p>
+        </div>
+        <!-- 地質(FR-82)。中身は src/ui/rockchart.ts -->
+        <div class="chart-rock">
+          <div id="rock-all" class="chart-all" role="group" aria-label="地質を見る天体"></div>
+          <p id="rock-reading" class="chart-text wait"></p>
+          <div class="chart-body">
+            <div class="chart-view">
+              <div id="rock-bys" class="choice" role="group" aria-label="地質図の塗り分け方">
+                <button data-by="rock">成り立ちで塗る</button><button data-by="era">時代で塗る</button>
+              </div>
+              <div id="rock-map"><canvas></canvas><svg role="img" tabindex="0"></svg></div>
+              <p id="rock-spot" class="chart-reading" aria-live="polite"></p>
+            </div>
+            <div class="chart-side">
+              <button id="rock-go" class="go"></button>
+              <h3 id="rock-head"></h3>
+              <div id="rock-shares" role="group" aria-label="土地の広さ。選ぶと、地図で、その土地だけを塗ります"></div>
+              <dl id="rock-facts"></dl>
+              <p id="rock-story" class="chart-text"></p>
+            </div>
+          </div>
+          <div id="rock-kin"></div>
+          <p id="rock-sources" class="chart-sources"></p>
+          <details class="of-sheet">
+            <summary id="rock-count"></summary>
+            <table>
+              <thead><tr><th>土地</th><th>成り立ち</th><th>時代</th><th>広さ</th></tr></thead>
+              <tbody id="rock-list"></tbody>
+            </table>
+          </details>
+          <button id="rock-csv" class="plain of-sheet">この天体の土地の一覧を保存 (CSV)</button>
+          <button id="rock-all-csv" class="plain">地質図のある6天体の土地の一覧を保存 (CSV)</button>
+          <h3>時代の区切りと、地面の年齢(目盛りは、何年前か)</h3>
+          <div id="rock-scales" class="choice" role="group" aria-label="年表の目盛り">
+            <button data-scale="even">同じ間隔</button><button data-scale="log">新しい時代を広げる</button>
+          </div>
+          <div>
+            <svg id="rock-time" role="img" tabindex="0" aria-label="天体ごとの、時代の区切りと、地面の年齢の見積もり。上下の矢印のキーで天体を、左右で時代や土地を選べます"></svg>
+            <div id="rock-time-keys"></div>
+            <p id="rock-told" class="chart-reading" aria-live="polite"></p>
+          </div>
+          <details>
+            <summary>時代の区切りの表</summary>
+            <table>
+              <thead><tr><th>天体</th><th>時代</th><th>始まり</th><th>決め方</th></tr></thead>
+              <tbody id="rock-periods"></tbody>
+            </table>
+          </details>
+          <details>
+            <summary>地面の年齢の見積もりの表</summary>
+            <table>
+              <thead><tr><th>天体</th><th>土地</th><th>年齢</th><th>求め方</th><th>出典</th></tr></thead>
+              <tbody id="rock-ages"></tbody>
+            </table>
+          </details>
+          <a class="plain" href="#count=">クレーターを数えて、土地の年齢を求める</a>
+          <button id="rock-periods-csv" class="plain">時代の区切りを保存 (CSV)</button>
+          <button id="rock-ages-csv" class="plain">年齢の見積もりを保存 (CSV)</button>
+          <p class="chart-foot">時代は、土地の重なり方(あとからできた物が、前からある物をおおう)と、クレーターの多さ(古い土地ほど多い)から決めた、順番です。何億年前かは、クレーターの数から見積もります。小天体がどれだけ降ってきたかの考え方で、値が大きく変わるので、研究ごとの値を、混ぜずに並べています。採った場所の分かっている岩を、実験室で測れたのは、地球と月だけで、月の値は、ほかの天体の目盛りのもとになっています。土地の広さは、地質図を4096×2048の升目に直して数えた、天体の全表面に占める割合です。土地や時代の日本語の名前は、このアプリでの呼び方です。</p>
+        </div>
+        <!-- 季節(FR-83)。中身は src/ui/seasonchart.ts -->
+        <div class="chart-season">
+          <p class="chart-text wait"></p>
+          <div id="season-all" class="chart-all" role="group" aria-label="季節を見る天体"></div>
+          <p class="season-note">点は北極、矢印は自転の向き、数字は軸の傾き</p>
+          <div class="chart-body">
+            <div class="chart-view">
+              <svg id="season-orbit" role="img"></svg>
+              <p id="season-orbit-note" class="season-note"></p>
+            </div>
+            <div class="chart-side">
+              <button id="season-go" class="go"></button>
+              <h3 id="season-head"></h3>
+              <p id="season-story" class="chart-text"></p>
+              <table>
+                <thead><tr><th>できごと</th><th>日付</th><th>長さ、距離</th><th>光<small>W/m²</small></th></tr></thead>
+                <tbody id="season-list"></tbody>
+              </table>
+              <p id="season-sources" class="chart-sources"></p>
+              <button id="season-csv" class="plain">1950〜2050年の日付を保存 (CSV)</button>
+            </div>
+          </div>
+          <h3 id="season-map-head"></h3>
+          <div class="season-tools">
+            <div id="season-marks" class="choice" role="group" aria-label="図の色">
+              <button data-mark="sun">1日の平均の日光</button><button data-mark="day">昼の長さ</button>
+            </div>
+            <button id="season-today" class="plain">いまの日時に戻す</button>
+          </div>
+          <div><div id="season-map"><canvas></canvas><svg role="img" tabindex="0"></svg></div></div>
+          <div id="season-legend" class="legend"></div>
+          <div id="season-keys"></div>
+          <p id="season-reading" class="chart-reading" aria-live="polite"></p>
+          <h3 id="season-trend-head"></h3>
+          <svg id="season-trend" role="img" tabindex="0" aria-label="選んだ緯度の移り変わり。左右の矢印のキーで日付を、上下で緯度を選べます"></svg>
+          <button id="season-map-csv" class="plain">図の値を保存 (CSV)</button>
+          <h3>惑星の季節の長さくらべ(北半球の季節。どの惑星も、1年を同じ幅にそろえてあります。▼は、選んである日付)</h3>
+          <div><svg id="season-bars" role="img" aria-label="惑星ごとの、北半球の春・夏・秋・冬の長さ"></svg></div>
+          <details>
+            <summary>全部の天体の表</summary>
+            <div class="scroll"><table>
+              <thead><tr><th>天体</th><th>軸の傾き</th><th>1年</th><th>昼と夜の1回り</th><th>北半球の春</th><th>夏</th><th>秋</th><th>冬</th><th>近いときの光</th><th>遠いときの光</th><th>赤道の平均</th><th>極の平均</th></tr></thead>
+              <tbody id="season-table"></tbody>
+            </table></div>
+            <p class="chart-foot">光の単位は W/m²です。「近いとき」「遠いとき」は、太陽にいちばん近い日と遠い日に、太陽に向いた面が受ける光、「平均」は、水平な地面が受ける光の、1年の平均です。</p>
+          </details>
+          <button id="season-all-csv" class="plain">全部の天体の値を保存 (CSV)</button>
+          <p class="chart-foot">日付は世界時です。春分・夏至・秋分・冬至は、その天体の北半球での呼び名で、太陽が赤道の真上に来る日と、いちばん北や南に寄る日です。Ls は、北半球の春分を0°として、太陽のまわりを進んだ角度です。衛星の1年は、惑星の1年とほぼ同じです。光の強さは、大気の上での値で、雲や塵で弱まる分と、山や輪の影は、入れていません。衛星が惑星の影に入る分(食)は、天体の上の「日当たり」の地図には入れてあり、ここの図と表には入れていません。昼は、太陽の上の端が、平らな地平線から出ている間です(地球では、空気で34′浮き上がって見える分も入れています)。緯度は、その天体の地図と同じ決め方で、つぶれた形による地面の傾きも入れて計算しています。細長いフォボスとダイモスでは、同じ緯度でも、経度によって少し違います(ここでは、ならした形で計算)。位置は、NASA/JPL の天体暦 DE421 に合わせた軌道から計算しています(1950〜2050年)。遠い惑星の、この範囲の外の日付は目安なので、月か年までで書いています。</p>
+        </div>
+        <div class="chart-lab">
+          <p class="chart-text wait"></p>
+        </div>
+        <div class="chart-compare">
+          <div class="scroll"><svg id="chart-sizes" role="img" aria-label="惑星と月の大きさくらべ"></svg></div>
+          <div class="scroll"><table id="chart-facts"></table></div>
+          <button id="chart-facts-csv" class="plain">惑星の表を保存 (CSV)</button>
+          <h3>主な衛星</h3>
+          <div class="scroll"><table id="chart-moon-facts"></table></div>
+          <button id="chart-moon-facts-csv" class="plain">衛星の表を保存 (CSV)</button>
+          <p class="chart-foot">大きさくらべの図は、どれも同じ縮尺です。重力は赤道での値で、自転で軽くなる分は含みません。木星より外側の質量は、衛星を含みます(違いは0.03%以下)。月の「太陽から」は地球と同じとみなし、公転・離心率・軌道の傾きは、地球のまわりの値です。自転の周期の「−」と、90度を超える軸の傾きは、逆向きの自転を表します。衛星の数は、2026年の時点です。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 地図と画像の出典。ロビーの上に重ねて開く -->
+    <div id="sources" class="screen hidden" inert>
+      <div class="panel">
+        <div class="brand-jp">地図と画像の出典</div>
+        <dl>
+          <dt>宇宙から見た地球</dt>
+          <dd>昼と夜の地表: <a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/" target="_blank" rel="noopener">NASA Earth Observatory</a>(Blue Marble: Next Generation / Night Lights 2012)</dd>
+          <dd>雲: <a href="https://registry.opendata.aws/noaa-gmgsi/" target="_blank" rel="noopener">NOAA</a>(静止気象衛星の全球合成画像。2026年10月3日 03時、世界時)</dd>
+          <dd>標高の地図: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain Tiles</a>(SRTM and GMTED2010 data courtesy of the U.S. Geological Survey / ETOPO1: DOC/NOAA/NESDIS/NCEI)。グリーンランドと南極は、<a href="https://copernicus-dem-90m.s3.amazonaws.com/readme.html" target="_blank" rel="noopener">Copernicus DEM</a>: produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved</dd>
+          <dt>惑星と月</dt>
+          <dd>水星・金星・月・火星の地図と標高: <a href="https://astrogeology.usgs.gov/search" target="_blank" rel="noopener">USGS Astrogeology Science Center</a> / NASA(メッセンジャー、マゼラン、クレメンタイン、ルナー・リコネサンス・オービター、マーズ・グローバル・サーベイヤー、バイキング、マーズ・オデッセイ)、アリゾナ州立大学、ESA/DLR/FU Berlin(マーズ・エクスプレス)。<a href="./planets/LICENSE.txt" target="_blank" rel="noopener">地図ごとの出典の全文</a></dd>
+          <dd>水星・金星・月・火星に降りた先の写真と標高: USGS が公開している、次のデータを加工して作成。火星 = NASA/JPL/MSSS(CTX)、<a href="https://www.uahirise.org/" target="_blank" rel="noopener">NASA/JPL/University of Arizona</a>(HiRISE)、ESA/DLR/FU Berlin(HRSC)、NASA/GSFC(MOLA)。月 = NASA/GSFC/Arizona State University(LROC)、NASA/GSFC(LOLA)、<a href="https://registry.opendata.aws/jaxa-usgs-nasa-kaguya-tc-dtms/" target="_blank" rel="noopener">JAXA/USGS/NASA</a>(かぐや)。水星 = NASA/Johns Hopkins APL/Carnegie Institution(メッセンジャー)。金星 = NASA/JPL(マゼラン)</dd>
+          <dd>木星・土星・天王星・海王星の地図と土星の輪、火星の色: <a href="https://archive.stsci.edu/hlsp/opal" target="_blank" rel="noopener">NASA/ESA ハッブル宇宙望遠鏡</a>(2018〜2026年の観測)の画像を加工して作成</dd>
+          <dd>地形の名前: <a href="https://planetarynames.wr.usgs.gov/" target="_blank" rel="noopener">Gazetteer of Planetary Nomenclature</a>(国際天文学連合 IAU、USGS、NASA)</dd>
+          <dd>惑星の位置と質量: NASA/JPL の天体暦 DE421。大きさと自転: IAU の作業部会の値(2015年)。惑星の明るさと色: <a href="https://arxiv.org/abs/1609.05048" target="_blank" rel="noopener">Mallama ほか(2017)</a></dd>
+          <dt>衛星</dt>
+          <dd>地図: <a href="https://astrogeology.usgs.gov/search" target="_blank" rel="noopener">USGS Astrogeology Science Center</a> が公開している地図を加工して作成。フォボス = NASA(バイキング)、P. Stooke(西オンタリオ大学)。木星の衛星 = NASA/JPL(ガリレオ、ボイジャー)。土星の衛星 = NASA/JPL/SSI/DLR(カッシーニ、ボイジャー)。トリトン = NASA/JPL(ボイジャー2号)</dd>
+          <dd>標高: フォボス = ESA/DLR/FU Berlin(マーズ・エクスプレス)。エンケラドス = <a href="https://doi.org/10.5194/isprs-annals-V-3-2020-579-2020" target="_blank" rel="noopener">Bland ほか(2020)</a></dd>
+          <dd>位置と質量: NASA/JPL の衛星の天体暦。大きさと自転: IAU の作業部会の値(2015年)。色: 木星の衛星 = <a href="https://arxiv.org/abs/2009.05467" target="_blank" rel="noopener">Mayorga ほか(2020)</a>、土星の衛星 = <a href="https://arxiv.org/abs/2111.15541" target="_blank" rel="noopener">Filacchione ほか(2022)</a>、フォボス = <a href="https://arxiv.org/abs/2403.12156" target="_blank" rel="noopener">Fornasier ほか(2024)</a></dd>
+          <dt>内部のつくり</dt>
+          <dd>層の境目と密度: 天体ごとの論文の値。「太陽系の地図」の「内部」と、切り開いたときの解説に、天体ごとの出典を出しています。圧力・重力・質量の割合・慣性モーメント係数(模型)は、その密度から、このアプリで計算</dd>
+          <dt>磁場</dt>
+          <dd>地球: <a href="https://doi.org/10.5281/zenodo.14012303" target="_blank" rel="noopener">国際標準地球磁場 IGRF-14</a>。火星: <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8793354/" target="_blank" rel="noopener">Langlais ほか(2019)</a>。ほかの天体は、論文の表の値から計算しています。木星 = <a href="https://doi.org/10.1029/2021JE007055" target="_blank" rel="noopener">JRM33</a>、土星 = <a href="https://arxiv.org/abs/1911.06952" target="_blank" rel="noopener">カッシーニの測定(2020年)</a>、天王星 = <a href="https://doi.org/10.1029/2009JA014394" target="_blank" rel="noopener">AH5</a>、海王星 = <a href="https://doi.org/10.1029/91JA01165" target="_blank" rel="noopener">O8</a>。それぞれの出典は、太陽系の地図の「磁場」にあります</dd>
+          <dt>探査の歴史</dt>
+          <dd>2000年までの記録: <a href="https://science.nasa.gov/wp-content/uploads/2023/09/DSC_monograph24.pdf" target="_blank" rel="noopener">NASA の深宇宙探査の年代記</a>。それより後の記録: NASA と ESA の、探査機ごとのページ。月の着陸地点: 月を回る探査機 LRO の写真のページ(<a href="https://www.lroc.im-ldi.com/images/938" target="_blank" rel="noopener">LROC</a>)。火星の着陸地点: <a href="https://www.uahirise.org/" target="_blank" rel="noopener">HiRISE</a> の写真のページと、論文。記録ごとの出典は、太陽系の地図の「探査」にあります</dd>
+          <dt>地質</dt>
+          <dd>次の地質図のデータを加工して作成。月 = <a href="https://www.hou.usra.edu/meetings/lpsc2020/pdf/2760.pdf" target="_blank" rel="noopener">Fortezzo・Spudis・Harrel(2020)</a>、火星 = <a href="https://pubs.usgs.gov/sim/3292/" target="_blank" rel="noopener">Tanaka ほか(2014)</a>、イオ = <a href="https://pubs.usgs.gov/sim/3168/" target="_blank" rel="noopener">Williams ほか(2011)</a>、エウロパ = <a href="https://pubs.usgs.gov/sim/3513/" target="_blank" rel="noopener">Leonard・Patthoff・Senske(2024)</a>、ガニメデ = <a href="https://pubs.usgs.gov/sim/3237/" target="_blank" rel="noopener">Collins ほか(2013)</a>。水星 = USGS の9枚の図(1980〜1990年)。<a href="./planets/LICENSE.txt" target="_blank" rel="noopener">図ごとの出典の全文</a></dd>
+          <dd>土地の種類と時代の日本語の名前は、このアプリでの呼び方です。土地の年齢と歴史は、論文と、NASA・USGS のページをもとに書きました。それぞれの出典は、太陽系の地図の「地質」にあります</dd>
+          <dt>クレーターを数える</dt>
+          <dd>写真と高さ: USGS が公開している、次のデータを加工して作成。月 = NASA/GSFC/Arizona State University(LRO)、NASA/GSFC(LOLA)、JAXA(かぐや)。水星 = NASA/Johns Hopkins APL/Carnegie Institution(メッセンジャー)。火星 = NASA/JPL/Arizona State University(THEMIS)、NASA/JPL/MSSS(CTX)、ESA/DLR/FU Berlin(HRSC)、NASA/GSFC(MOLA)</dd>
+          <dd>年齢の式の係数: <a href="https://github.com/ggmichael/craterstats" target="_blank" rel="noopener">Craterstats</a>(Greg Michael)に収められた、論文の値。比べる値の出典は、区画ごとの「出典」にあります。見本の印は、このアプリを作るときに付けた物です</dd>
+          <dt>季節と日の当たり方</dt>
+          <dd>惑星の位置と自転の軸から、このアプリで計算。太陽の光の強さと大きさ: <a href="https://arxiv.org/abs/1510.07674" target="_blank" rel="noopener">国際天文学連合 IAU の決議(2015年)</a>。解説の文は、NASA・ESA のページと論文をもとに書きました。それぞれの出典は、太陽系の地図の「季節」にあります</dd>
+          <dt>地球から見た惑星</dt>
+          <dd>惑星の位置・地図・星から、このアプリで計算。明るさ: <a href="https://arxiv.org/abs/1808.01973" target="_blank" rel="noopener">Mallama・Hilton(2018)</a>の式。都市の位置と時刻の決まり: <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a>(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)。図ごとの出典は、太陽系の地図の「惑星」にあります</dd>
+          <dt>実習</dt>
+          <dd>答え合わせで比べる値は、NASA・ESA のページと論文の値。題ごとの出典は、太陽系の地図の「実習」の、ノートの終わりにあります</dd>
+          <dt>星空</dt>
+          <dd>星: <a href="https://heasarc.gsfc.nasa.gov/W3Browse/star-catalog/bsc5p.html" target="_blank" rel="noopener">輝星カタログ 第5版</a>(Hoffleit・Warren 1991、NASA HEASARC)。距離 = van Altena ほか(1995)の視差と、論文の値。名前 = <a href="https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt" target="_blank" rel="noopener">国際天文学連合 IAU の一覧</a>(CC BY)。惑星の明るさ = <a href="https://arxiv.org/abs/1808.01973" target="_blank" rel="noopener">Mallama・Hilton(2018)</a>の式</dd>
+          <dd>星座: 線と、名前の位置 = <a href="https://github.com/ofrohn/d3-celestial" target="_blank" rel="noopener">d3-celestial</a>(© 2015 Olaf Frohn、BSD 3-Clause)、境界 = Delporte(1930)と Roman(1987)、日本語の名前 = 国立天文台。This app makes use of data from the <a href="https://doi.org/10.26093/cds/vizier" target="_blank" rel="noopener">VizieR</a> catalogue access tool, CDS, Strasbourg, France</dd>
+          <dd>天の川: SAO 星表(スミソニアン天体物理観測所)と、IRAS(NASA/IPAC)・COBE(NASA)の観測から計算された明るさ</dd>
+          <dd>星・名前・境界・天の川は、<a href="https://github.com/johnmorrisdotca/hoshi-stars" target="_blank" rel="noopener">hoshi-stars</a>(© 2026 John Morris、MIT License)に収められた物を加工して使用。<a href="./sky/LICENSE.txt" target="_blank" rel="noopener">利用条件の全文</a></dd>
+          <dt>東京・ニューヨーク・パリ</dt>
+          <dd>建物・道路・水面・木: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>, <a href="https://docs.overturemaps.org/attribution" target="_blank" rel="noopener">Overture Maps Foundation</a>。建物の一部は Microsoft ML Buildings と、<a href="https://doi.org/10.5281/zenodo.8174931" target="_blank" rel="noopener">Shi ほか(2023)の東アジアの建物データ</a>(CC BY 4.0)。加工した建物と道路のデータは、<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a> で使えます</dd>
+          <dd>東京の建物の高さ・形・使い道と地面の高さ: <a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">国土交通省 PLATEAU</a> の3D都市モデル(東京23区・川崎市)を加工して作成。<a href="https://source.coop/pacificspatial/flateau" target="_blank" rel="noopener">FLATEAU</a>(Pacific Spatial Solutions株式会社 作成)と <a href="https://github.com/indigo-lab/plateau-lod2-mvt" target="_blank" rel="noopener">indigo-lab/plateau-lod2-mvt</a> を通して使用(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)</dd>
+          <dd>パリの建物の高さ: <a href="https://geoservices.ign.fr/bdtopo" target="_blank" rel="noopener">IGN(フランス国土地理院)BD TOPO</a>(2021年12月15日版)を加工して作成。<a href="https://eubucco.com/" target="_blank" rel="noopener">EUBUCCO</a> v0.2 を通して使用(<a href="https://www.data.gouv.fr/pages/legal/licences/etalab-2.0" target="_blank" rel="noopener">Licence Ouverte</a>)</dd>
+          <dd>衛星写真・土地の種類: <a href="https://worldcover2021.esa.int/download" target="_blank" rel="noopener">© ESA WorldCover project</a> / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)</dd>
+          <dd>標高: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain Tiles</a>(3DEP, SRTM and GMTED2010 data courtesy of the U.S. Geological Survey / Produced using Copernicus data and information funded by the European Union - EU-DEM layers / ETOPO1: DOC/NOAA/NESDIS/NCEI)</dd>
+          <dd>東京の標高の一部と、建物の高さの推定: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved</dd>
+        </dl>
+        <p>いずれも、色や形を加工して使っています。提供元が、このアプリを推奨しているわけではありません。Copernicus の運営機関は、この利用について責任を負いません。</p>
+        <p>建物の高さと外壁には推定が混じり、街の中心から7 kmより外の家並みは架空です。</p>
+        <button id="sources-close" class="secondary">閉じる</button>
+      </div>
+    </div>
+
+    <!-- 帰投ロビー -->
+    <div id="end-screen" class="screen hidden" inert>
+      <div class="panel">
+        <div class="brand-jp">ツアー終了</div>
+        <p>本日は 地球─月─火星 ツアーへのご搭乗、<br />ありがとうございました。</p>
+        <div class="menu-buttons">
+          <button id="replay-btn">もう一度乗る</button>
+          <button id="menu-btn" class="secondary">メニューへ</button>
+        </div>
+      </div>
+    </div>
+
+  </body>
+</html>

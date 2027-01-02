@@ -1,0 +1,65 @@
+東京・ニューヨーク・パリの地図データについて / About the map data in this folder
+================================================================================
+
+tokyo/, newyork/, paris/ の tiles.bin・tall.bin・city.json は、Overture Maps(2026-12-16.0)から
+作った派生データベースです(東京は国土交通省 PLATEAU の3D都市モデル、パリはフランス国土地理院の
+BD TOPO も合わせています)。
+Overture Maps の元になった OpenStreetMap などのデータの条件に従い、
+Open Database License (ODbL) 1.0 で提供します。作り方は docs/04_earth-data.md と tools/earth/ にあります。
+
+The files tiles.bin, tall.bin and city.json in tokyo/, newyork/ and paris/ are a Derivative Database
+made from Overture Maps (release 2026-12-16.0). They are made available under the
+Open Database License (ODbL) 1.0: https://opendatacommons.org/licenses/odbl/1-0/
+Any rights in individual contents of the database are licensed under the
+Database Contents License: https://opendatacommons.org/licenses/dbcl/1-0/
+
+  (c) OpenStreetMap contributors, Overture Maps Foundation
+  https://www.openstreetmap.org/copyright
+  https://docs.overturemaps.org/attribution
+  Buildings also include Microsoft ML Buildings (ODbL) and, in Tokyo,
+  Shi et al. (2023), https://doi.org/10.5281/zenodo.8174931 (CC BY 4.0)
+
+  東京の建物の高さ・形・使い道: 出典 国土交通省 PLATEAU(https://www.mlit.go.jp/plateau/)
+  「3D都市モデル(Project PLATEAU)東京都23区」「同 川崎市」を加工して作成
+  The heights, shapes and uses of the buildings in Tokyo also come from the 3D city model of
+  Project PLATEAU, Ministry of Land, Infrastructure, Transport and Tourism of Japan
+  (CC BY 4.0, modified), by way of
+    FLATEAU, Pacific Spatial Solutions Inc.  https://source.coop/pacificspatial/flateau (CC BY 4.0)
+    indigo-lab/plateau-lod2-mvt  https://github.com/indigo-lab/plateau-lod2-mvt (CC BY 4.0)
+
+  パリの建物の高さ: 出典 IGN - BD TOPO(2021年12月15日版)を加工して作成
+  The heights of the buildings in Paris also come from BD TOPO (15 December 2021),
+  Institut national de l'information geographique et forestiere (IGN)
+  https://geoservices.ign.fr/bdtopo
+  (Licence Ouverte / Open Licence, https://www.data.gouv.fr/pages/legal/licences/etalab-2.0, modified),
+  by way of EUBUCCO v0.2, https://eubucco.com/
+
+--------------------------------------------------------------------------------
+ground0.webp, ground1.webp, ground2.webp, cover.webp, cover-wide.webp  (CC BY 4.0, modified)
+
+  (c) ESA WorldCover project / Contains modified Copernicus Sentinel data (2021)
+  processed by ESA WorldCover consortium
+  https://worldcover2021.esa.int/download
+  https://creativecommons.org/licenses/by/4.0/
+
+--------------------------------------------------------------------------------
+land.bin  (modified)
+
+  Terrain Tiles: https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+  3DEP data courtesy of the U.S. Geological Survey
+  SRTM data courtesy of the U.S. Geological Survey
+  GMTED2010 data courtesy of the U.S. Geological Survey
+  Produced using Copernicus data and information funded by the European Union - EU-DEM layers.
+  ETOPO1: DOC/NOAA/NESDIS/NCEI > National Centers for Environmental Information, NESDIS, NOAA,
+  U.S. Department of Commerce
+
+  The ground of Tokyo is fitted to the ground heights in the 3D city model of Project PLATEAU
+  (see above).  Part of it, and the estimated building heights in all three cities, were
+  produced using Copernicus WorldDEM-30 (c) DLR e.V. 2010-2014 and (c) Airbus Defence and
+  Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+  The organisations in charge of the Copernicus programme by law or by delegation do not incur any
+  liability for any use of the Copernicus WorldDEM-30.
+
+--------------------------------------------------------------------------------
+day.webp, night.webp   NASA Earth Observatory (modified)
+cloud.webp, cloud-small.webp   NOAA GMGSI (modified)
