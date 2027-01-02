@@ -23,7 +23,7 @@ export const MINUTE = 60000;
 export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 const J2000 = Date.UTC(2000, 0, 1, 12);
-const { PI, abs, asin, atan2, ceil, cos, floor, hypot, min, sin, tan } = Math;
+const { PI, abs, asin, atan2, ceil, cos, floor, hypot, min, round, sin, tan } = Math;
 const RAD = PI / 180;
 const ARC = RAD / 3600; // 1秒角
 const TILT = 84381.448 * ARC; // J2000 での、赤道に対する黄道の傾き
@@ -141,10 +141,12 @@ export interface SkyEvent {
 
 type Curve = (date: number) => number;
 
-// f の符号が変わる日時を、1分まで絞る
+const SHARP = 2000; // 日時を絞る細かさ(ミリ秒)
+
+// f の符号が変わる日時
 export function crossing(f: Curve, from: number, to: number): number {
   const after = f(to) > 0;
-  while (to - from > MINUTE) {
+  while (to - from > SHARP) {
     const mid = (from + to) / 2;
     if (f(mid) > 0 === after) to = mid;
     else from = mid;
@@ -152,31 +154,43 @@ export function crossing(f: Curve, from: number, to: number): number {
   return (from + to) / 2;
 }
 
-// f がいちばん小さくなる日時
+// f がいちばん小さくなる日時。黄金比で分けると、1回ごとに、新しく調べるのは1か所で済む
 export function lowest(f: Curve, from: number, to: number): number {
-  while (to - from > 2 * MINUTE) {
-    const [a, b] = [from + 0.382 * (to - from), from + 0.618 * (to - from)];
-    if (f(a) < f(b)) to = b;
-    else from = a;
+  const part = (Math.sqrt(5) - 1) / 2;
+  let [a, b] = [to - part * (to - from), from + part * (to - from)];
+  let [low, high] = [f(a), f(b)];
+  while (to - from > SHARP) {
+    if (low < high) {
+      [to, b, high] = [b, a, low];
+      a = to - part * (to - from);
+      low = f(a);
+    } else {
+      [from, a, low] = [a, b, high];
+      b = from + part * (to - from);
+      high = f(b);
+    }
   }
   return (from + to) / 2;
 }
 
-// from から to までを step ごとに調べて、符号が変わる所か、谷の底を、すべて探す。角度の折り返し(大きな飛び)は数えない
+// from から to までを step ごとに調べて、符号が変わる所か、谷の底を、すべて探す。角度の折り返し(大きな飛び)は数えない。
+// 調べる日時は、いつも step の倍数にそろえる。同じ現象なら、どの期間から探しても、同じ日時になる
 function changes(f: Curve, from: number, to: number, step: number, leap = Infinity): number[] {
   const found: number[] = [];
-  let [last, value] = [from, f(from)];
-  for (let at = from + step; last < to; at += step) {
+  let last = floor(from / step) * step;
+  let value = f(last);
+  for (let at = last + step; last < to; at += step) {
     const next = f(at);
     if (next > 0 !== value > 0 && abs(next - value) < leap) found.push(crossing(f, last, at));
     [last, value] = [at, next];
   }
-  return found.filter((date) => date < to);
+  return found.filter((date) => date >= from && date < to);
 }
 function valleys(f: Curve, from: number, to: number, step: number): number[] {
   const found: number[] = [];
-  let [a, b] = [f(from - step), f(from)];
-  for (let at = from; at < to + step; at += step) {
+  const first = floor(from / step) * step;
+  let [a, b] = [f(first - step), f(first)];
+  for (let at = first; at < to + step; at += step) {
     const c = f(at + step);
     if (b < a && b <= c) found.push(lowest(f, at - step, at + step));
     [a, b] = [b, c];
@@ -198,14 +212,14 @@ export function stationsOf(kind: Planet, from: number, to: number): { date: numb
   return changes(drift, from, to, STRIDE[kind] * DAY).map((date) => ({ date, back: drift(date + DAY) < 0 }));
 }
 
-// from から to までの、kind の現象。早い順。pairs でなければ、惑星どうしが並ぶ日は調べない
+// from から to までの、kind の現象。早い順。日時は、分に丸める。pairs でなければ、惑星どうしが並ぶ日は調べない
 export function eventsOf(kind: Seen, from: number, to: number, pairs = true): SkyEvent[] {
   const step = STRIDE[kind] * DAY;
   const found: SkyEvent[] = [];
   const add = (name: Happening, dates: readonly number[], more: (date: number) => Partial<SkyEvent> | null = () => ({})) => {
     for (const date of dates) {
       const rest = more(date);
-      if (rest) found.push({ kind, name, date, ...rest });
+      if (rest) found.push({ kind, name, ...rest, date: round((rest.date ?? date) / MINUTE) * MINUTE });
     }
   };
   const meet = (names: readonly (readonly [Happening, number])[]) => { for (const [name, angle] of names) add(name, meetingsOf(kind, angle, from, to)); };

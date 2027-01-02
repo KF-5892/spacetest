@@ -4,7 +4,7 @@ import { AU_KM, BODIES, homeOf } from '../sky/bodies';
 import type { BodyKind } from '../sky/bodies';
 import { LEAST, instantOf, localOf } from '../sky/nights';
 import { compass } from '../sky/geodesy';
-import { DAY, GLARE, Ground, PLACES, SEEN, apartOf, apparent, brightOf, isInner, isSeen, leadOf, lifted, litOf, meetingsOf, openOf, sizeOf } from '../sky/seen';
+import { DAY, GLARE, Ground, MINUTE, PLACES, SEEN, apartOf, apparent, brightOf, isInner, isSeen, leadOf, lifted, litOf, meetingsOf, openOf, sizeOf } from '../sky/seen';
 import type { Seen, SkyEvent } from '../sky/seen';
 import { MEANINGS, around, daysCsv, happeningText, happeningsCsv, isVague, retroOf } from '../sky/seentables';
 import type { Retro } from '../sky/seentables';
@@ -279,7 +279,7 @@ export class SkyChart {
     const { place, kind } = this.scene;
     const { noon, sun, watches } = this.views.night!.tonight(date);
     const ground = new Ground(place, noon);
-    const at = (time: number | null) => (time === null ? '─' : timeAt(place, time));
+    const at = (time: number | null) => (time === null ? '─' : timeAt(place, time + MINUTE / 2));
     this.nightHead.textContent = `${monthDay(place, noon)}の夜に、${place.name}で見える時間(日の入り ${at(sun.set)}、日の出 ${at(sun.rise)})`;
     const head = make('tr');
     head.append(...['天体', '見える時間', '見やすい時'].map((words) => make('th', words)));

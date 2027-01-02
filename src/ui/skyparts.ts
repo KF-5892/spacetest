@@ -24,7 +24,7 @@ export interface Scene {
 // ---- 日付と時刻。見る場所の時刻で書く ------------------------------------------
 
 export const dateAt = (place: Place, date: number): string => slashed(localOf(place.zone, date));
-export const timeAt = (place: Place, date: number): string => new Date(localOf(place.zone, date) + 30000).toISOString().slice(11, 16).replace(/^0/, '');
+export const timeAt = (place: Place, date: number): string => new Date(localOf(place.zone, date)).toISOString().slice(11, 16).replace(/^0/, '');
 export const monthDay = (place: Place, date: number): string => dateAt(place, date).replace(/^\d+\//, '');
 // 時刻の名前。日本の中では、どこでも同じ
 export const zoneText = ({ name, zone }: Place): string => (zone === 'Asia/Tokyo' ? '日本時間' : `${name}の時刻`);

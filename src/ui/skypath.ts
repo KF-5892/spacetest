@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BODIES } from '../sky/bodies';
 import { instantOf, localOf } from '../sky/nights';
 import { equatorial, orbitPath, toEquatorial } from '../sky/orbits';
-import { DAY, GLARE, NORTH, SEEN, apartOf, apparent, brightOf, earthAt, eventsOf, leadOf, litOf, spanOf, stationsOf } from '../sky/seen';
+import { DAY, GLARE, HOUR, NORTH, SEEN, apartOf, apparent, brightOf, earthAt, eventsOf, leadOf, litOf, spanOf, stationsOf } from '../sky/seen';
 import type { Seen, Span } from '../sky/seen';
 import { magnitudeText, starName } from '../sky/stars';
 import { COLORS, draw, make, wideOf } from './figure';
@@ -198,8 +198,8 @@ export class PathView {
       else draw('circle', { class: 'tick', cx: x.toFixed(1), cy: y.toFixed(1), r: icon }, map);
       tags.dot(x, y, icon + 1);
     }
-    // 節目の印。衝や留の名前を、日付より先に置く
-    const events = eventsOf(kind, from, to, false).filter((event) => !['最接近', '輪が真横', '日面通過', '最大光度'].includes(event.name));
+    // 節目の印。衝や留の名前を、日付より先に置く。天王星と海王星の両端(合)も入るように、1時間ずつ広く探す
+    const events = eventsOf(kind, from - HOUR, to + HOUR, false).filter((event) => !['最接近', '輪が真横', '日面通過', '最大光度'].includes(event.name));
     const spots = events.map((event) => put({ ...this.stop(event.date, turns), words: `${event.name}${kind === 'moon' ? '' : ` ${monthDay(place, event.date)}`}` }));
     for (const { x, y } of spots) {
       draw('circle', { class: 'event', cx: x.toFixed(1), cy: y.toFixed(1), r: kind === 'moon' ? 10 : 5 }, map);
