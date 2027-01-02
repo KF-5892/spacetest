@@ -814,7 +814,7 @@ body.free-mode #free-info { display: flex; }
   background: rgba(6, 12, 24, 0.6);
   border: 1px solid rgba(127, 212, 255, 0.3);
   border-radius: 18px;
-  mask-image: linear-gradient(90deg, transparent, #000 var(--behind, 0px), #000 calc(100% - var(--ahead, 0px)), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - var(--ahead, 0px)), transparent);
 }
 #landings button {
   flex: none;
@@ -830,6 +830,7 @@ body.free-mode #free-info { display: flex; }
   pointer-events: auto;
 }
 #landings button[aria-pressed="true"] { color: #1a1204; background: #ffd27f; }
+#landings button:first-child { position: sticky; left: 0; z-index: 1; color: #ffd27f; background: #14202f; } /* 見どころ(FR-86)の入口は、列を送っても残す */
 @media (hover: hover) { #landings button:not([aria-pressed="true"]):hover { background: rgba(127, 212, 255, 0.18); } }
 .fi-actions :is(#card-btn, #map-btn) {
   color: #cfe7ff;
@@ -1269,6 +1270,9 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
   cursor: pointer;
 }
 #chart .go:disabled { color: #9fb4d8; background: rgba(127, 212, 255, 0.12); cursor: default; }
+#chart-trail { margin-top: 8px; }
+#chart #chart-trail { color: #1a1204; background: #ffd27f; }
+#chart-trail.hidden { display: none; }
 :is(#chart-kin, #rock-kin) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
 :is(#chart-kin, #rock-kin):empty { display: none; }
 :is(#chart-kin, #rock-kin)::before { content: "衛星"; margin: 0 2px; font-size: 11px; color: var(--dim); }
@@ -1720,7 +1724,7 @@ body.free-mode.card-open #card { display: block; }
 #card dl div { display: flex; justify-content: space-between; gap: 12px; }
 #card dt { color: var(--dim); }
 #card dd { margin: 0; color: var(--cyan); font-variant-numeric: tabular-nums; }
-:is(#card-more, #card-land, #card-lab) {
+:is(#card-more, #card-land, #card-lab, #card-trail) {
   display: block;
   width: 100%;
   min-height: 34px;
@@ -1734,8 +1738,8 @@ body.free-mode.card-open #card { display: block; }
   border-radius: 999px;
   cursor: pointer;
 }
-:is(#card-more, #card-land, #card-lab).hidden { display: none; }
-@media (hover: hover) { :is(#card-more, #card-land, #card-lab):hover { background: rgba(127, 212, 255, 0.26); } }
+:is(#card-more, #card-land, #card-lab, #card-trail).hidden { display: none; }
+@media (hover: hover) { :is(#card-more, #card-land, #card-lab, #card-trail):hover { background: rgba(127, 212, 255, 0.26); } }
 /* 大気の成分と、高さごとの気温のグラフ */
 .card-gases { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; margin-bottom: 8px; }
 .card-gases .gas-bar { grid-column: 1 / -1; height: 8px; margin-bottom: 4px; }
@@ -1893,6 +1897,9 @@ body.lobby #sound { z-index: 21; }
 /* 降りる場所の列が、左の解説と右の地図の道具にかかる幅では、どちらも列の下へ */
 @media (min-width: 901px) and (max-width: 1132px) and (min-height: 481px) {
   body:not(.touch):has(#landings:not(.hidden)) #map { --down: 108px; }
+}
+@media (min-width: 901px) and (max-width: 960px) and (min-height: 481px) { body:not(.touch) .fi-actions { translate: -24px; } } /* 右の欄の下の端をよける */
+@media (min-width: 901px) and (max-width: 1240px) and (min-height: 481px) {
   body:not(.touch):has(#landings:not(.hidden)) #card {
     top: calc(var(--arch) + 108px);
     max-height: calc(100vh - var(--arch) - var(--console) - 206px);
@@ -1913,7 +1920,7 @@ body.lobby #sound { z-index: 21; }
 @media (min-width: 641px) and (max-width: 890px) and (min-height: 481px) {
   body:not(.touch):has(#landings:not(.hidden)) #card {
     top: calc(var(--arch) + 146px);
-    max-height: calc(100vh - var(--arch) - var(--console) - 244px);
+    max-height: calc(100vh - var(--arch) - var(--console) - 262px);
   }
 }
 
@@ -2084,10 +2091,11 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   }
 }
 /* 横向きの小さなタブレットでは、降りる場所の列を、左の解説と右の地図の道具の間に収める */
-@media (orientation: landscape) and (min-width: 901px) and (max-width: 1140px) and (min-height: 481px) {
+@media (orientation: landscape) and (min-width: 901px) and (max-width: 1260px) and (min-height: 481px) {
   body.touch #landings { max-width: calc(100vw - 596px); }
-  body.touch.card-open #landings { max-width: calc(100vw - 656px); translate: 26px; }
+  body.touch.card-open :is(#landings, .fi-touch) { max-width: calc(100vw - 656px); translate: 26px; }
 }
+@media (orientation: portrait) and (min-width: 901px) { body.touch #landings { max-width: calc(100vw - 596px); } }
 @media (orientation: landscape) and (min-width: 641px) and (max-width: 900px) and (min-height: 481px) {
   body.touch.card-open :is(#landings, #readout, .fi-touch) { max-width: calc(100vw - 372px); translate: 156px; }
 }

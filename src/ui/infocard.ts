@@ -2,7 +2,7 @@
 
 import { GASES } from '../atmosphere';
 import type { Outside, Zone } from '../atmosphere';
-import { AIR_CARDS, CARDS } from '../cards';
+import { AIR_CARDS, CARDS, LATE_CARDS } from '../cards';
 import type { Card } from '../cards';
 import { craftCard } from '../craftcards';
 import { fieldCard } from '../fieldcards';
@@ -34,7 +34,7 @@ function layerList(kind: NonNullable<Card['layers']>): HTMLElement[] {
   }).reverse();
 }
 
-const LABBED: readonly BodyKind[] = [...PLANETS, 'moon']; // 実習(FR-84)のある天体
+const LABBED: readonly BodyKind[] = [...PLANETS, 'moon']; // 実習(FR-84)と、見どころ(FR-86)のある天体
 
 export class InfoCard {
   private readonly panel = document.getElementById('card')!;
@@ -49,11 +49,12 @@ export class InfoCard {
   private readonly more = document.getElementById('card-more') as HTMLButtonElement; // 太陽系の地図の、内部・磁場・探査・地質・季節の図へ進むボタン
   private readonly land = document.getElementById('card-land') as HTMLButtonElement; // 探査機が降りた所の、地形へ降りるボタン
   private readonly lab = document.getElementById('card-lab') as HTMLButtonElement; // その天体の実習へ進むボタン
+  private readonly trail = document.getElementById('card-trail') as HTMLButtonElement; // その天体の見どころをめぐるボタン
   private about: BodyKind | undefined;
   private studied: BodyKind | undefined;
 
-  // onMore は、ボタンで先へ進むときに呼ぶ。graph が null でなければ、太陽系の地図の、その図を、null なら、切り開いた姿を見せる。onLand は、その地表へ降りるとき、onLab は、その天体の実習へ進むとき
-  constructor(onMore: (kind: BodyKind, graph: Opening) => void, onLand: (id: string) => void, onLab: (kind: BodyKind) => void) {
+  // onMore は、ボタンで先へ進むときに呼ぶ。graph が null でなければ、太陽系の地図の、その図を、null なら、切り開いた姿を見せる。onLand は、その地表へ降りるとき、onLab は、その天体の実習へ進むとき、onTrail は、その天体の見どころをめぐるとき
+  constructor(onMore: (kind: BodyKind, graph: Opening) => void, onLand: (id: string) => void, onLab: (kind: BodyKind) => void, onTrail: (kind: BodyKind) => void) {
     this.more.addEventListener('click', () => {
       this.more.blur();
       const { layers, field, craft, rock, season } = this.shown!;
@@ -61,6 +62,7 @@ export class InfoCard {
     });
     this.land.addEventListener('click', () => { this.land.blur(); onLand(this.shown!.ground!); });
     this.lab.addEventListener('click', () => { this.lab.blur(); onLab(this.studied!); });
+    this.trail.addEventListener('click', () => { this.trail.blur(); onTrail(this.studied!); });
     this.button.addEventListener('click', () => { this.button.blur(); this.toggle(); });
     document.getElementById('card-close')!.addEventListener('click', () => {
       if (this.airing) this.airing = false;
@@ -106,7 +108,7 @@ export class InfoCard {
   }
 
   private get card(): Card | undefined {
-    return this.place === null ? undefined : CARDS[this.place] ?? insideCard(this.place) ?? fieldCard(this.place) ?? craftCard(this.place) ?? rockCard(this.place) ?? seasonCard(this.place);
+    return this.place === null ? undefined : LATE_CARDS[this.place] ?? CARDS[this.place] ?? insideCard(this.place) ?? fieldCard(this.place) ?? craftCard(this.place) ?? rockCard(this.place) ?? seasonCard(this.place);
   }
 
   private refresh(): void {
@@ -117,7 +119,7 @@ export class InfoCard {
     document.body.classList.toggle('card-open', open !== undefined);
     if (!open || open === this.shown) return;
     this.shown = open;
-    this.fill(airing ? AIR_CARDS[this.zone].title : this.place!, open, airing ? GASES[this.zone] : undefined);
+    this.fill(open.title ?? this.place!, open, airing ? GASES[this.zone] : undefined);
   }
 
   private fill(name: string, card: Card, gases: (typeof GASES)[Zone]): void {
@@ -141,6 +143,7 @@ export class InfoCard {
     this.more.classList.toggle('hidden', !this.about);
     this.studied = LABBED.find((kind) => BODIES[kind].name === name);
     this.lab.classList.toggle('hidden', !this.studied);
+    this.trail.classList.toggle('hidden', !this.studied);
     this.chart.draw(card.chart);
     text.textContent = joined(card.text);
     note.textContent = joined(card.note ?? '');

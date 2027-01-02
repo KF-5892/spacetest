@@ -14,6 +14,7 @@ import type { Line, Profile } from './ui/profile';
 // 気温と大気は docs/05_atmosphere.md に、確認の度合いとともにまとめてある
 
 export interface Card {
+  readonly title?: string; // 見出し。引く名前と違うときだけ書く
   readonly layers?: BodyKind; // 内部の層の一覧を出す天体
   readonly field?: BodyKind; // 磁場の解説なら、その天体
   readonly craft?: BodyKind; // 探査機の解説なら、行き先の天体
@@ -45,6 +46,8 @@ function moon(kind: SatelliteKind, text: string, links: readonly (readonly [name
   return { figures, text, note, sources: links };
 }
 const UNMAPPED = '近くまで行った探査機は、1986年のボイジャー2号だけで、全体を写した地図がありません。大きさと色だけを合わせています。';
+
+export const LATE_CARDS: Record<string, Card | undefined> = {}; // あとから読み込む、惑星の見どころ(FR-86)の解説。ui/trail.ts が入れる
 
 export const CARDS: Readonly<Record<string, Card | undefined>> = {
   ...SITE_CARDS,

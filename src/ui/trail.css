@@ -1,0 +1,184 @@
+/* ============================================================
+   惑星の見どころをめぐる帯(FR-86)。初めて開いたときに、ui/trail.ts と一緒に読み込む
+   ============================================================ */
+
+/* 一覧か、いま見ている所の案内。飛行画面の上のほうに出す */
+#trail {
+  display: grid;
+  grid-template: "head tools" auto "say say" auto "kinds kinds" auto "list list" minmax(0, 1fr) "acts acts" auto / minmax(0, 1fr) auto;
+  flex: 0 1 auto;
+  min-height: 0;
+  box-sizing: border-box;
+  width: min(600px, 100%);
+  padding: 7px 8px 9px 14px;
+  text-align: left;
+  color: #dfeaff;
+  background: rgba(4, 10, 22, 0.86);
+  border: 1px solid rgba(255, 210, 127, 0.5);
+  border-radius: 12px;
+  pointer-events: auto;
+}
+#trail.hidden, #trail [hidden], #trail :empty { display: none; }
+.trail-head { display: flex; align-items: center; gap: 8px; min-width: 0; grid-area: head; }
+.trail-head small { flex: none; padding: 1px 8px; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; color: #1a1204; background: #ffd27f; border-radius: 999px; }
+.trail-head b { min-width: 0; overflow: hidden; font-size: 14px; white-space: nowrap; text-overflow: ellipsis; color: #fff; }
+.trail-tags { display: flex; flex: none; gap: 3px; }
+.trail-tools { display: flex; gap: 4px; margin-left: 6px; grid-area: tools; }
+#trail p { margin: 4px 6px 0 0; grid-area: say; font-size: 12.5px; line-height: 1.65; }
+#trail button {
+  min-height: 30px;
+  padding: 0 11px;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  color: #cfe7ff;
+  background: rgba(127, 212, 255, 0.14);
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#trail .trail-tags button { min-height: 22px; padding: 0 8px; font-size: 11px; color: #ffe6b8; background: rgba(255, 210, 127, 0.16); border-radius: 999px; }
+#trail .trail-tags button:disabled { background: none; cursor: default; }
+#trail .trail-close { padding: 0 10px; font-size: 18px; line-height: 1; background: none; }
+.trail-kinds { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 6px 0 0; grid-area: kinds; }
+#trail .trail-kinds button[aria-pressed="true"] { color: #1a1204; background: #ffd27f; }
+.trail-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(244px, 100%), 1fr));
+  gap: 4px;
+  max-height: min(40vh, 330px);
+  margin: 7px 6px 0 0;
+  grid-area: list;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#trail .trail-list button { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 0 9px 0 6px; text-align: left; touch-action: pan-y; }
+.trail-list i, .marker.numbered .marker-dot { flex: none; width: 19px; height: 19px; font: 700 11px/19px system-ui, sans-serif; text-align: center; letter-spacing: 0; color: #1a1204; background: #ffd27f; border-radius: 50%; box-shadow: none; }
+.trail-list .done i { color: #ffd27f; background: rgba(255, 210, 127, 0.2); } /* 見た所 */
+.trail-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.trail-list small { flex: none; font-size: 11px; color: #a9bddd; }
+.trail-acts { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 6px 0 0; grid-area: acts; }
+#trail .trail-main { flex: 1 1 150px; min-width: 0; overflow: hidden; font-size: 13px; font-weight: 700; text-overflow: ellipsis; color: #1a1204; background: #ffd27f; }
+@media (hover: hover) {
+  #trail button:not(:disabled):hover { background: rgba(127, 212, 255, 0.28); }
+  #trail :is(.trail-main, .trail-kinds button[aria-pressed="true"]):hover { background: #ffe2a8; }
+}
+body.touch #trail button { min-height: 38px; }
+body.touch #trail .trail-tags button { min-height: 30px; }
+
+/* めぐる間は、帯の言葉と「ここへ降りる」が、案内になる */
+body.trailing :is(.fi-touch, #free-prompt, #card-trail) { display: none; }
+/* 見どころの、番号のついた印 */
+.marker.numbered { padding-left: 4px; border-color: rgba(255, 210, 127, 0.45); }
+.marker.numbered :empty { display: none; }
+body.trailing #marker-layer { clip-path: inset(var(--arch) 0 0 0); } /* 屋根の裏にある印は、隠す */
+
+/* 左の解説と右の地図の欄に並ばない幅では、左へ寄せて、解説をその下に出す。キーの案内と、一覧の間の解説は、しまう */
+@media (min-width: 901px) and (max-width: 1279px) and (min-height: 481px) {
+  #free-info > #trail { align-self: flex-start; max-width: calc(92vw - 290px); }
+  @media (orientation: landscape) { /* 左の操縦装置の上まで使う。一覧の間は、操縦装置をしまう */
+    body.touch #free-info > #trail { margin-left: calc(-10px - var(--stick)); }
+    body.touch.listing.free-mode :is(#stick, #thrusters) { display: none; }
+  }
+}
+@media (min-width: 641px) and (max-width: 1279px) and (min-height: 481px) {
+  body.trailing #card { top: calc(var(--trail) + 8px); max-height: calc(100dvh - var(--trail) - var(--console) - var(--below, 40px)); }
+  body.touch.trailing { --below: calc(var(--stick) + 34px); } /* 操縦装置の上まで */
+  body.free-mode.listing #card, body.listing #card-btn, body.trailing .fi-keys { display: none; }
+}
+/* 解説を、下のボタンの行や、読み取りにかけない */
+@media (min-width: 641px) and (max-width: 900px) and (min-height: 481px) { body.trailing { --below: 62px; } }
+@media (orientation: portrait) and (min-width: 641px) {
+  body.touch.trailing { --below: calc(var(--stick) + 90px); }
+  body.touch.trailing.card-open #readout { align-self: flex-end; max-width: calc(100vw - 372px); }
+}
+/* 背の低いタブレットでは、操縦装置をしまって、解説の場所を取る */
+@media (orientation: landscape) and (min-width: 641px) and (min-height: 481px) and (max-height: 640px) {
+  body.touch.trailing { --below: 40px; }
+  body.touch.trailing.free-mode :is(#stick, #thrusters) { display: none; }
+}
+@media (max-width: 900px), (max-height: 480px) { body.map-open #free-info > #trail { display: none; } }
+
+/* 小さな画面では、めぐる間、ほかの案内をしまって、照準にかからないように置く。読み取りは、長さの目安と、北の向きだけを残す。
+   照準が輪の上にあるときは、長さの目安の代わりに、輪の名前と、惑星からの距離を出す */
+@media (max-width: 640px), (max-height: 480px) {
+  body.trailing :is(.fi-target, #readout:not(:has(.ro-scale.none)) > :not(.ro-scale)) { display: none; }
+  #trail { padding: 3px 4px 6px 11px; }
+  #trail p { margin-top: 1px; font-size: 12px; line-height: 1.45; }
+  .trail-head { gap: 6px; }
+  .trail-head b { font-size: 13px; }
+  .trail-list { max-height: none; margin: 4px 4px 0 0; }
+  .trail-acts { gap: 4px; margin: 4px 4px 0 0; }
+  #trail button { padding: 0 min(10px, 2.5vw); }
+  body.touch #trail button { min-height: 36px; }
+  body.touch #trail .trail-tools button { min-height: 34px; }
+  body.touch #trail .trail-tags button { min-height: 26px; padding: 0 7px; }
+  /* 一覧を出す間は、操縦装置もしまって、その場所まで使う */
+  body.listing :is(.fi-actions, #readout), body.touch.listing.free-mode :is(#stick, #thrusters) { display: none; }
+  body.touch.listing #free-info { bottom: calc(var(--console) + 12px); }
+}
+@media (max-width: 640px) and (orientation: portrait) {
+  /* 線を引く間は、操縦装置とボタンの行をしまって、測る道具を下へ移す。線は、その間に入れる */
+  body.trailing.measuring #ruler { order: 1; margin-top: auto; }
+  body.trailing.measuring :is(#trail .trail-acts, .fi-actions) { display: none; }
+  body.touch.trailing.measuring.free-mode :is(#stick, #thrusters) { display: none; }
+  body.touch.trailing.measuring #free-info { bottom: calc(var(--console) + 12px); }
+}
+@media (max-width: 640px) and (max-height: 620px) and (orientation: portrait) {
+  /* 背の低い画面では、操縦装置をしまい、ボタンを下へ分けて、見ている所を真ん中に出す */
+  body.touch.trailing.free-mode :is(#stick, #thrusters) { display: none; }
+  body.touch.trailing #free-info { bottom: calc(var(--console) + 12px); }
+  #trail.at .trail-acts {
+    position: fixed;
+    right: 3.3vw;
+    bottom: calc(var(--console) + 10px);
+    left: 3.3vw;
+    margin: 0;
+    padding: 6px;
+    background: rgba(4, 10, 22, 0.86);
+    border: 1px solid rgba(255, 210, 127, 0.5);
+    border-radius: 12px;
+  }
+  body.trailing:not(.listing) .fi-actions { margin-bottom: 92px; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  /* 横向きでは、上の端に低く置く */
+  body.trailing :is(#chart-btn, #full-btn, #quality-btn, #sound) { visibility: hidden; }
+  #free-info > #trail {
+    position: fixed;
+    top: calc(var(--arch) + 5px);
+    left: calc(var(--left) + 104px);
+    right: calc(var(--right) + 8px);
+    width: auto;
+    max-height: calc(100dvh - var(--arch) - var(--console) - 15px);
+  }
+  body.touch #trail button { min-height: 34px; }
+  #trail .trail-main { flex-basis: 84px; }
+  body.touch.trailing #free-info:not(:has(#landings:not(.hidden))) #readout { top: calc(var(--trail) + 5px); left: calc(var(--left) + var(--stick) + 24px); }
+}
+/* 背の低い画面では、線を引いたあとは、操縦装置とボタンの行をしまい、帯を左に、断面を右に置く。線は、帯の下に入れる */
+@media (max-height: 480px) and (orientation: landscape), (min-width: 641px) and (min-height: 481px) and (max-height: 640px) {
+  body.trailing.measuring:not(.choosing) { --plot: max(43vw, 280px); }
+  body.touch.trailing.measuring:not(.choosing).free-mode :is(#stick, #thrusters), body.measuring:not(.choosing) #trail :is(.trail-acts, .trail-tags) { display: none; }
+  body.trailing.measuring:not(.choosing) #free-info > #trail { right: calc(var(--right) + var(--plot) + 16px); }
+  body.trailing.measuring:not(.choosing) #free-info > #ruler {
+    position: fixed;
+    top: calc(var(--arch) + 5px);
+    right: calc(var(--right) + 8px);
+    grid-template: "words close" auto "plot plot" auto "note note" auto "acts acts" auto / 1fr auto;
+    box-sizing: border-box;
+    width: var(--plot);
+    max-width: none;
+    margin: 0;
+  }
+}
+@media (min-width: 641px) and (min-height: 481px) and (max-height: 640px) {
+  /* 上のボタンの下に並べる。地図の欄は、しまう */
+  body.trailing.measuring:not(.choosing) :is(#map, #card) { display: none; }
+  body.trailing.measuring:not(.choosing) #free-info > #trail { position: fixed; left: calc(var(--left) + 8px); width: auto; max-width: none; margin: 0; }
+  body.trailing.measuring:not(.choosing) #free-info > :is(#trail, #ruler) { top: calc(var(--arch) + 56px); }
+  @media (max-width: 860px) { body.trailing.measuring:not(.choosing) .fi-target { display: none; } } /* この幅では、行き先の名前がボタンの下に来る */
+}

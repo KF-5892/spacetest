@@ -1,8 +1,8 @@
 # 惑星と衛星を調べる — 評価の基準・データ・精度
 
-- 版数: 1.12(近づくほど細かく見える地図を加え、地球の極の近くの標高を直した)
+- 版数: 1.13(惑星の見どころめぐりを加えた)
 - 作成日: 2026-12-31 / 最終更新: 2027-01-02
-- 関連文書: [02_requirements.md(要件定義書)](./02_requirements.md) の FR-70〜85
+- 関連文書: [02_requirements.md(要件定義書)](./02_requirements.md) の FR-70〜86
 
 ## 1. 目的
 
@@ -12,7 +12,7 @@
 
 - 学習や研究の入口として役立つかを判断する基準と、点検の結果(2章)
 - これからの改善の順番(3章)
-- 地図・標高・地名・位置、降りる場所の地形、星空、内部のつくり、磁場、探査の歴史、地質、季節、実習、近づいた所の細かい地図に使ったデータと作り方(4章)、確かめた精度(5章)、実際と違う点(6章)
+- 地図・標高・地名・位置、降りる場所の地形、星空、内部のつくり、磁場、探査の歴史、地質、季節、実習、近づいた所の細かい地図、見どころめぐりに使ったデータと作り方(4章)、確かめた精度(5章)、実際と違う点(6章)
 
 論文に載せる図や計算には、このアプリではなく、4章の元のデータを使ってほしい。
 
@@ -40,6 +40,7 @@
 | ⑫ | 季節と、日の当たり方が分かる | × | ○ | 8惑星と20の衛星で、いまの季節、春分や夏至の日付、昼の長さ、太陽の高さ、地面に届く日光の1日の平均を、どこでも読める。1年の移り変わりは、緯度と日付の図でたどれ、天体どうしで季節の長さを比べられる。日光の値は、空気や雲で弱まる前のもの。気温や気圧が季節でどう変わるかは、解説の文で触れるだけで、計算はしていない |
 | ⑬ | 問いから始めて、自分で測って確かめられる | × | ○ | 8惑星と月に、合わせて10の実習がある。問いに予想を立て、地図・測る道具・計器で測り、計算して、公表値と比べる。測り終えるまでは、答えを伏せておく。ずれの主な原因と、測った値が何から作られた物かも示す。先生は、題ごとのリンクを渡せる。衛星を主題にした実習と、観測の写真から自分で数えたり測ったりする実習は、まだない |
 | ⑭ | 近づくほど、細かい所まで調べられる | × | ○ | 水星・金星・月・火星では、宇宙から近づくと、その場所だけ、写真と標高が、全球の地図の4〜8倍細かくなる。いちばん細かい月では、1画素が約670m。地球でも、標高が細かくなる。照準の先の標高と断面にも同じ値を使い、いまの細かさを画面に出す。地球と火星の見た目の色、衛星の地図は、全球の地図のままで、近づくとぼやける。数百mより細かい地形を見られるのは、降りられる13か所だけ |
+| ⑮ | どこを見ればよいかが分かる | × | ○ | 8惑星と月の、代表的な67か所を、順にめぐれる。何が見えるか、どうしてできたと考えられているかを、出典つきで読める。50か所では、用意した線で測って、公表値と比べられる。衝突・火山・地殻変動などの種類ごとに、天体をまたいで見くらべられる。衛星の見どころは、まだない |
 
 ⑧は、5回目の点検(2027-01-01)で加えた。表面と大気は調べられるのに、その下がどうなっているかは、解説カードにも表にもなかった。惑星の重さ、磁場、火山、氷の下の海を学ぶときの土台になるので、いちばん大きな不足と考えた。
 
@@ -54,6 +55,8 @@
 ⑬は、10回目の点検(2027-01-02)で加えた。調べるためのデータと道具は、①〜⑫でそろった。ところが、最初の画面にも飛行中の画面にも、何を調べられるのか、どこから始めればよいのかの手引きがなかった。値を読むだけなら、本や表でも足りる。自分で測り、計算し、公表値と比べると、その値がどうやって決まるのかが分かる。授業で使うときにも、問いと手順がいる。そこで、残っている中で、いちばん大きな不足と考えた。
 
 ⑭は、11回目の点検(2027-01-02)で加えた。道具がそろったので、水星から順に、気になる場所へ近づいてみた。降りられる13か所のほかでは、近づいても、ぼやけた色の広がりにしか見えなかった。月へは高さ約210kmまで、火星へは約410kmまで近づけるのに、地図の1画素は2.7kmと5.2km、標高は10kmと20kmごとの平均だった。ティコ・クレーターの中央丘は、標高の読み取りでは、床から0.5kmしかなかった(実際は約2km)。「各惑星を探検できる」とは言えないので、残っている中で、いちばん大きな不足と考えた。同じ点検で、地球の極の近くの標高に誤りが見つかったので、直した(4.21の9)。
+
+⑮は、12回目の点検(2027-01-02)で加えた。初めて使う人のつもりで、水星から順に惑星へ着いて、次に何をするかをたどった。地図の種類も、測る道具も、地質図もあるのに、「この惑星では、まずどこを見ればよいのか」には、どこにも答えがなかった。地名は並ぶが、名前からは、何がある所か、なぜ大事なのかが分からない。場所ごとの解説を読めるのは、降りられる所と、探査機が降りた所だけだった。水星で最大の噴火の跡も、火星の洪水の跡も、知っている人が名前で探さなければ、気づかずに通り過ぎてしまう。「各惑星を探検できる」道具として、いちばん大きな不足と考えた。
 
 ---
 
@@ -72,7 +75,8 @@
 11. **季節と、日の当たり方**(FR-83) — 済。8惑星と20の衛星の、季節の変わり目の日付、昼の長さ、日光の量の地図と、1年の移り変わりの図
 12. **実習**(FR-84) — 済。8惑星と月の10の題。問い・予想・測る手順・計算・答え合わせ・ずれの原因・出典を、1枚のノートにまとめる
 13. **近づくほど細かく見える地図**(FR-85) — 済。水星・金星・月・火星の写真・起伏・標高と、地球の標高を、近づいた所だけ、全球の地図の4〜8倍の細かさで読み込む
-14. 候補: 火星や木星が逆へ動いて見えるわけ、岩石と鉱物、クレーターを数えて年代を求める実習、面積を測ること、地球の地質図、磁気圏の形とオーロラ、2つの断面を重ねて比べること、高さを強調した見え方、降りる場所の追加、冥王星とケレス、反射スペクトル、衛星と地球の、より細かい地図、衛星どうしの食、日光の量から見積もる地面の温度、惑星の生まれ方
+14. **惑星の見どころめぐり**(FR-86) — 済。8惑星と月の67か所。見る所と成り立ちを、出典つきで案内し、50か所では、用意した線で測って確かめる。同じ種類の所を、天体をまたいで比べる
+15. 候補: 大きな衛星の見どころ、火星や木星が逆へ動いて見えるわけ、岩石と鉱物、クレーターを数えて年代を求める実習、面積を測ること、地球の地質図、磁気圏の形とオーロラ、2つの断面を重ねて比べること、高さを強調した見え方、降りる場所の追加、冥王星とケレス、反射スペクトル、衛星と地球の、より細かい地図、衛星どうしの食、日光の量から見積もる地面の温度、惑星の生まれ方
 
 ---
 
@@ -739,6 +743,125 @@
 - 取り寄せに失敗したら、全球の地図と標高のまま見せて、8秒ごとに試し直す。
 - ファイルは、合わせて5,014個、122MB。1つの景色で取り寄せる量は、試した9つの景色で、PC が0.2〜3.6MB、スマホが0.1〜2.6MB。写真の全球の地図は、選んだときに1.8〜1.9MB(スマホは0.4〜0.5MB)を取り寄せる。
 
+### 4.22 惑星の見どころめぐり
+
+8惑星と月の67か所について、何が見えるか、どうしてできたと考えられているか、どこを測れば確かめられるかを書いた。「★ 見どころ」(PC では `1` キーでも)を押すと、その天体の一覧が出る。1つを選ぶと、その上へ飛んで、画面の上の帯に見る所を、解説カードに数値・成り立ち・出典を出す。「次へ」で、水星から海王星まで、順にたどれる。
+
+**選び方**
+
+1. **画面で、それと分かる形があること**: 地図か標高に、形が写っている所から選んだ。地図の細かさが足りず、輪郭がぼやける所や、深さを正しく読めない所(金星のパンケーキ型の火山、火星のニルガル谷とケルベロス地溝)は、そのことを解説に書いた。
+2. **成り立ちの違いが分かること**: 1つの天体の中で、同じ種類ばかりにならないようにした。大きさの順ではなく、その天体で何が起きてきたのかが分かるように並べた。
+3. **出典を開けること**: 研究機関の解説ページか、公開されている論文と予稿で、数値と文を確かめられた所だけにした(3つの出典だけは、要約で読んだ)。
+4. **説が分かれている物は、そう書く**: 3か所は、種類そのものを「諸説あり」とした。ほかの所でも、決まっていないことと、計算だけで言われていることは、そのように書いた。
+
+**種類ごとの所**
+
+「種類で比べる」を押すと、同じ種類の所を、天体をまたいで並べる。2つの種類に入る所は、両方に出す。
+
+| 種類 | 数 | 所 |
+|---|---|---|
+| 衝突 | 12 | 水星4、金星2、月5、火星1 |
+| 火山 | 16 | 水星3、金星3、地球1、月5、火星4 |
+| 地殻変動 | 14 | 水星1、金星4、地球6、月1、火星2 |
+| 水 | 4 | 火星4 |
+| 風 | 2 | 火星2 |
+| 氷 | 5 | 水星1、地球1、月1、火星2 |
+| 大気 | 12 | 木星5、土星3、天王星2、海王星2 |
+| 輪 | 4 | 土星2、天王星1、海王星1 |
+| 諸説あり | 3 | 水星1、金星1、火星1 |
+| 磁場 | 1 | 月1(1か所だけなので、一覧はない) |
+
+**画面での案内**
+
+- **地図**: その所がよく分かる種類に、ひとりでに替える。ボタンで、見くらべる地図(写真と標高、地形の写真と地質など)に替えられる。
+- **測る線**: 50か所には、測る線を用意した。「断面で測る」(木星では「長さを測る」)を押すと線を引き、読み取る物と、比べる公表値を帯に出す。線の端は、標高と地図を見て決めた。「測り直す」で、好きな所に引き直せる。
+- **降りる**: 15か所からは、そこにある「降りる場所」(4.7、4.9)へ、そのまま降りられる。
+- **日時と明るさ**: 見ている間は、日時を止める。夜の側も照らす。土星の「輪の影」だけは、影が見えるように、夜の側を照らさず、太陽の当たっている側へ回る。
+- **記録とリンク**: 見た所の印は、ブラウザの中にだけ残す。`#sight=` に所の名前を付けたリンクで、その所を直接開ける。「リンクをコピー」で写したリンクにも、案内が付く。
+- **読み込み**: 72KB(圧縮すると25KB)と、見た目の指定7.5KB(同2KB)。「見どころ」を初めて開いたときに取り寄せる。新しい画像やデータのファイルはない。
+
+**線を画面に入れる計算**
+
+画面の大きさと向きによって、帯・解説・断面の欄に隠れない所の形が違う。そこで、線を引いたあと、隠れない所のうち、線をいちばん大きく見せられる所を選び、そこへ線の全体が入るように、機体の位置と向きを決める。背の低い画面(高さ640pxまで)では、帯を左、断面を右に並べて、線の入る所を広く取る。
+
+1. 線の真ん中を、選んだ所の真ん中に写す向きを求める。機体は左右に傾かないので、上下と左右の2つの角度で決まる。天体の極の近くのように、真上や真下に近い向きの所は、画面の真ん中から離して写せない。そのときは、斜めから見る所へ回る。縦長の画面では、視野を広げて写しているので、その分も計算に入れる。
+2. 線の上の9つの点を画面に写し、はみ出す分だけ離れる。天体の丸みの向こうに隠れる点があれば、もっと離れる。離れるのは、地面から、半径の5.5倍まで(それより離れると、地図の道具がしまわれる)。
+3. 1と2を、16回くり返す。
+
+**解説に書いた数値と、出典**
+
+どれも、表の出典に載っている値。〔要約〕の3つのほかは、ページを開いて、数値と文を確かめた。「推定」と書いた物は、クレーターの数や、計算による見積もり。
+
+| 天体 | 見どころ(種類) | 解説に書いた数値 | 出典 |
+|---|---|---|---|
+| 水星 | カロリス盆地(衝突) | 大きさ 1,525×1,315km、できた時期 約37億〜31億年前(推定) | [NASA(カロリス盆地)](https://science.nasa.gov/photojournal/mercurys-caloris-basin-one-of-the-largest-impact-basins-in-the-solar-system/)〔広報〕、[年代の発表(2017年)](https://www.hou.usra.edu/meetings/lpsc2017/pdf/2934.pdf)〔予稿〕、[地質図の発表(2017年)](https://www.hou.usra.edu/meetings/planetdata2017/pdf/7109.pdf)〔予稿〕 |
+| 水星 | カロリス盆地の反対側(諸説あり) | 丘の大きさ 5〜10km、丘の高さ 0.1〜1.8km、広さ 約50万km² | [衝突の計算の論文(2026年)](https://arxiv.org/pdf/2608.26957)〔本文〕、[くずれた時期の論文(2020年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC7075900/)〔本文〕 |
+| 水星 | ラフマニノフ盆地(衝突・火山) | 直径 290km、底の標高 水星でいちばん低い −5.38km | [NASA(若い火山活動)](https://science.nasa.gov/photojournal/young-volcanism-on-mercury/)〔広報〕、[NASA(ラフマニノフ盆地)](https://science.nasa.gov/photojournal/revisiting-rachmaninoff/)〔広報〕、[年代の論文(2011年)](https://arxiv.org/pdf/1105.5272)〔本文〕 |
+| 水星 | 水星で最大の噴火の跡(火山) | 明るい広がり 300km以上、火口の幅 約40km | [ESA(溶岩と噴火の跡)](https://www.esa.int/ESA_Multimedia/Images/2025/01/Lava_and_debris_brighten_Mercury_s_surface)〔広報〕 |
+| 水星 | エンタープライズ断崖(地殻変動) | 長さ 820〜1,000km、高さ 3km以上 | [NASA(エンタープライズ断崖)](https://science.nasa.gov/photojournal/enterprise-rupes/)〔広報〕 |
+| 水星 | カイパー・クレーター(衝突) | 直径 約62km、筋の長さ 数百km | [NASA(カイパーの明るい筋)](https://science.nasa.gov/photojournal/bright-ejecta-rays-of-kuiper/)〔広報〕、[NASA(カイパー・クレーター)](https://science.nasa.gov/photojournal/the-kuiper-melt/)〔広報〕 |
+| 水星 | 北斎クレーター(衝突) | 筋の長さ 約1,000km | [NASA(北斎の筋)](https://science.nasa.gov/photojournal/the-impressive-rays-of-hokusai/)〔広報〕、[NASA(離れた所を横切る筋)](https://science.nasa.gov/photojournal/crossing-paths-2/)〔広報〕 |
+| 水星 | 北極の氷(氷) | 氷の厚さ 50±35m(推定)、氷の量 3兆トン以下(推定) | [NASA(水星の氷)](https://science.nasa.gov/photojournal/water-ice-on-mercury/)〔広報〕、[NASA(プロコフィエフ)](https://science.nasa.gov/photojournal/icy-view-of-prokofiev/)〔広報〕、[影とレーダーの論文(2018年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC5761734/)〔本文〕、[氷の厚さの論文(2016年)](https://arxiv.org/pdf/1611.05395)〔本文〕 |
+| 水星 | 北の平原(火山) | できた時期 約37億年前、なめらかな平原 水星の表面の約27% | [ESA(水星の北極のまわり)](https://www.esa.int/ESA_Multimedia/Images/2025/01/Mercury_s_shadowy_north_pole_revealed_by_M-CAM_1_with_labels)〔広報〕、[NASA(北の平原)](https://science.nasa.gov/photojournal/expansive-northern-volcanic-plains/)〔広報〕、[平原の論文(2019年)](https://arxiv.org/pdf/1910.05066)〔本文〕 |
+| 金星 | マクスウェル山脈(地殻変動) | 高さ 約11km(平均の半径から)、クレオパトラ 直径 約100km、深さ 2.5km | [NASA(マクスウェル山脈)](https://science.nasa.gov/photojournal/venus-maxwell-montes-and-cleopatra-crater/)〔広報〕 |
+| 金星 | マアト山(火山) | 高さ 約9km(平均の地面から)、火口の広がり 2.2km² → 4.0km²(1991年) | [NASA/JPL](https://www.jpl.nasa.gov/news/nasas-magellan-data-reveals-volcanic-activity-on-venus/)〔広報〕、[惑星協会](https://www.planetary.org/articles/possible-active-volcanism-on-venus)〔要約〕、[地形の論文(2023年)](https://link.springer.com/article/10.1038/s43247-023-00901-7)〔要約〕 |
+| 金星 | アルテミス(諸説あり) | 直径 約2,100km、谷の幅 約120km、起伏 最大2.5km | [NASA(アルテミス)](https://science.nasa.gov/photojournal/artemis-corona-c2-midr/)〔広報〕、[USGSの地質図(2010年)](https://pubs.usgs.gov/sim/3099/sim3099_pamphlet.pdf)〔本文〕、[地質図の論文(2020年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC7583386/)〔本文〕 |
+| 金星 | アルファ地域(地殻変動) | 広がり 約1,300km、見つかった年 1963年 | [NASA(アルファ地域)](https://science.nasa.gov/photojournal/venus-false-color-image-of-alpha-regio/)〔広報〕、[金星の研究のまとめ(2024年)](https://arxiv.org/pdf/2404.07669)〔本文〕 |
+| 金星 | パンケーキ型の火山(火山) | ドームの直径 平均25km、高さ 最大750m | [NASA(アルファ地域の東の端)](https://science.nasa.gov/photojournal/venus-alpha-regio/)〔広報〕 |
+| 金星 | ミード・クレーター(衝突) | 直径 275km、金星のクレーター 900個以上 | [NASA(ミード・クレーター)](https://science.nasa.gov/photojournal/venus-mead-crater/)〔広報〕、[衝突の時期の論文(2026年)](https://arxiv.org/pdf/2606.05036)〔本文〕、[大気の働きの研究](https://ntrs.nasa.gov/citations/19950053362)〔要約〕 |
+| 金星 | マーカム・クレーター(衝突) | 直径 71km、流れの長さ 450km | [NASA(マーカム・クレーター)](https://science.nasa.gov/photojournal/magellans-view-of-crater-markham-0-n-163-e/)〔広報〕 |
+| 金星 | ダイアナ谷(地殻変動) | 斜面の傾き 30度以上の所もある、このあたりの標高 −2.5〜4.7km | [USGSの地質図](https://pubs.usgs.gov/imap/i2752/)〔抜粋〕、[裂け目の論文(2026年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC13447105/)〔本文〕、[地質図の論文(2020年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC7583386/)〔本文〕 |
+| 金星 | イドゥン山(火山) | 高さ 3.5km(平均の半径から)、溶岩の年齢 250万年以内(推定) | [火山の古さの論文(2020年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC7934947/)〔本文〕、[金星の研究のまとめ(2024年)](https://arxiv.org/pdf/2404.07669)〔本文〕 |
+| 金星 | ベータ地域の裂け目(地殻変動) | 谷の両側の山 高さ5km以上 | [USGSの地質図(2008年)](https://pubs.usgs.gov/sim/3023/report.pdf)〔本文〕、[NASA(デバナ谷)](https://science.nasa.gov/photojournal/venus-magellan-data-superimposed-on-pioneer-venus-data-devana-chasma-and-phoebe-regio/)〔広報〕 |
+| 地球 | ヒマラヤとチベット高原(地殻変動) | 長さ 約2,900km、ぶつかり始めた時期 約5,000万〜4,000万年前、いまの伸び 1年に1cm以上 | [USGS(ヒマラヤ)](https://pubs.usgs.gov/gip/dynamic/himalaya.html)〔広報〕、[USGS(プレートの動き)](https://pubs.usgs.gov/gip/dynamic/understanding.html)〔広報〕 |
+| 地球 | マリアナ海溝(地殻変動) | いちばん深い所 約10,920m | [USGS(プレートの動き)](https://pubs.usgs.gov/gip/dynamic/understanding.html)〔広報〕、[深さの測量の論文(2026年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC13582998/)〔本文〕、[NASA(いちばん深い海溝)](https://science.nasa.gov/earth/earth-observatory/new-view-of-the-deepest-trench-77640/)〔広報〕 |
+| 地球 | 大西洋の中央海嶺(地殻変動) | 広がる速さ 1年に約2.5cm、世界の海嶺の長さ 5万km以上 | [USGS(プレートの動き)](https://pubs.usgs.gov/gip/dynamic/understanding.html)〔広報〕、[USGS(プレートの考えができるまで)](https://pubs.usgs.gov/gip/dynamic/developing.html)〔広報〕 |
+| 地球 | ハワイと天皇海山の列(火山) | 列の長さ 約6,000km、曲がった角度 60度、曲がった時期 約4,700万年前 | [USGS(ホットスポット)](https://pubs.usgs.gov/gip/dynamic/hotspots.html)〔広報〕、[曲がり角の論文(2017年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC5465363/)〔本文〕、[熱い場所の動きの論文(2025年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC12501157/)〔本文〕 |
+| 地球 | 東アフリカの大地の裂け目(地殻変動) | 広がる速さ 1年に3〜5mm | [USGS(プレートの動き)](https://pubs.usgs.gov/gip/dynamic/understanding.html)〔広報〕、[USGS(東アフリカの火山)](https://pubs.usgs.gov/gip/dynamic/East_Africa.html)〔広報〕、[裂け目の論文(2019年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC6428852/)〔本文〕 |
+| 地球 | アンデス山脈とペルー・チリ海溝(地殻変動) | ナスカプレートの動き 1年に6.5〜8cm | [USGS(ナスカプレートのまわりの地震)](https://pubs.usgs.gov/publication/ofr20151031E)〔抜粋〕、[USGS(プレートの動き)](https://pubs.usgs.gov/gip/dynamic/understanding.html)〔広報〕 |
+| 地球 | 日本列島と日本海溝(地殻変動) | 太平洋プレートの動き 1年に約8〜9cm、2011年の地震 マグニチュード9.0 | [USGS(2011年の地震)](https://pubs.usgs.gov/publication/70193290)〔抜粋〕、[海底の動きの論文(2023年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC10241807/)〔本文〕 |
+| 地球 | 南極の氷床(氷) | 氷の体積 2,717万km³、いちばん厚い所 4,757m、氷の下の地面の高さ 平均74m、全部とけると 海面が58m上がる | [氷の厚さの論文(2025年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC11893747/)〔本文〕 |
+| 月 | 静かの海(火山) | 直径 約873km、溶岩の年齢 38.5億〜35.8億年(推定) | [NASA(静かの海)](https://science.nasa.gov/image-detail/20100528/)〔広報〕、[地質図と年代の論文(2019年)](https://arxiv.org/pdf/2003.03292)〔本文〕 |
+| 月 | 雨の海(衝突・火山) | 直径 約1,150km、衝突の時期 約38億6,000万年前 | [NASA(ピトン山のまわり)](https://science.nasa.gov/resource/on-and-around-mons-piton/)〔広報〕 |
+| 月 | コペルニクス・クレーター(衝突) | 直径 93km、できた時期 約8億6,000万年前、中央の山 最も高い所で約1,300m | [NASA(月の時代の区切り)](https://science.nasa.gov/photojournal/copernicus-crater-and-the-lunar-timescale/)〔広報〕、[NASA(中央の山)](https://science.nasa.gov/photojournal/central-peak-of-copernicus-crater/)〔広報〕、[NASA(中央の山の地層)](https://science.nasa.gov/resource/copernicus-central-peak-another-layered-target/)〔広報〕 |
+| 月 | ティコ・クレーター(衝突) | 直径 85km、中央の山 高さ2,000m以上、できた時期 約1億1,000万年前 | [NASA(ティコ・クレーター)](https://science.nasa.gov/resource/tycho-crater-oblique-view/)〔広報〕、[NASA(中央の山)](https://science.nasa.gov/image-detail/tycho-cpeak-oblique/)〔広報〕、[NASA(ティコから飛び散った物)](https://science.nasa.gov/photojournal/ejecta-in-tycho-crater/)〔広報〕 |
+| 月 | シュレーター谷(火山) | 谷の長さ 155km、幅 最大6km、深さ 平均500m | [NASA(谷の中の谷)](https://science.nasa.gov/photojournal/rille-within-a-rille/)〔広報〕、[谷の年代の発表(2020年)](https://www.hou.usra.edu/meetings/lpsc2020/pdf/1507.pdf)〔予稿〕、[NASA(アリスタルコス高地)](https://science.nasa.gov/photojournal/multispectral-mosaic-of-the-aristarchus-crater-and-plateau/)〔広報〕 |
+| 月 | 直線の壁(地殻変動) | 長さ 100km以上、崖の幅 1〜3km | [NASA(直線の壁)](https://science.nasa.gov/photojournal/rupes-recta/)〔広報〕 |
+| 月 | ライナー・ガンマ(磁場) | 起伏 ほとんどない | [NASA(ライナー・ガンマ)](https://science.nasa.gov/image-detail/20100521/)〔広報〕、[NASA(太陽風の計算)](https://science.nasa.gov/solar-system/moon/lunar-swirl-features-reproduced-by-modeling-solar-wind-standoff/)〔広報〕 |
+| 月 | 嫦娥5号の降りた、若い溶岩(火山) | 溶岩の年齢 20億3,000万年(±400万年)、持ち帰った量 約1.73kg | [嫦娥5号の石の論文(2021年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC8636255/)〔本文〕 |
+| 月 | 南極の影と氷(氷) | 影の底の温度 110K(−163℃)より低い、日なたの縁 70%以上の時間、日が当たる所も | [USGS(月の資源)](https://pubs.usgs.gov/circ/1507/cir1507.pdf)〔本文〕、[NASA(シャクルトン)](https://science.nasa.gov/svs/visualizing-shackleton-crater/)〔広報〕 |
+| 月 | オリエンターレ盆地(衝突) | いちばん外の輪 直径 約930km、できた時期 約38億年前 | [重力の論文(2016年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC7462089/)〔本文〕、[NASA(オリエンターレ盆地)](https://science.nasa.gov/moon/lunar-craters/the-explosive-history-of-orientale-basin/)〔広報〕 |
+| 月 | モスクワの海(火山) | ここの地殻 いちばん薄い所で1km未満、月の地殻の平均 34km | [NASA(月の地殻の厚さ)](https://science.nasa.gov/photojournal/map-of-moons-crust/)〔広報〕、[表と裏の違いの発表(2024年)](https://www.hou.usra.edu/meetings/lpsc2024/pdf/1459.pdf)〔予稿〕 |
+| 月 | 南極エイトケン盆地(衝突) | 直径 約2,500km、できた時期 42億4,700万年前(±500万年) | [盆地の発表(2025年)](https://www.hou.usra.edu/meetings/lpsc2025/pdf/2536.pdf)〔予稿〕、[嫦娥6号の年代の論文(2026年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC12871470/)〔本文〕、[嫦娥6号の溶岩の論文(2024年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC12240805/)〔本文〕 |
+| 火星 | オリンポス山(火山) | 高さ 約22km、幅 約600km、頂上の穴 80×65km | [USGSの地質図(2021年)](https://pubs.usgs.gov/sim/3470/sim3470_pamphlet.pdf)〔本文〕 |
+| 火星 | タルシスの三つの火山(火山) | アスクレウス山 幅 約460km、高さ 約18km | [NASA(アルシア山)](https://science.nasa.gov/photojournal/investigating-mars-arsia-mons-6/)〔広報〕、[NASA(アスクレウス山)](https://science.nasa.gov/photojournal/pj-ascraeus-mons-3-3/)〔広報〕 |
+| 火星 | マリネリス峡谷(地殻変動) | 長さ 約4,000km、幅 約200km、深さ 最大7km | [ESA(マリネリス峡谷)](https://www.esa.int/Science_Exploration/Space_Science/Mars_Express/Mars_Express_peers_into_Mars_Grand_Canyon)〔広報〕、[ESA(コプラテス谷)](https://www.esa.int/Science_Exploration/Space_Science/Mars_Express/Coprates_Chasma_and_Coprates_Catena)〔広報〕 |
+| 火星 | カセイ谷(水) | 長さ 約3,000km、上流から下流までの落差 3km | [ESA(カセイ谷の洪水)](https://www.esa.int/Science_Exploration/Space_Science/Mars_Express/The_floodwaters_of_Mars)〔広報〕 |
+| 火星 | ニルガル谷(水) | 長さ 約700km、幅 約2km、深さ 約200m、できた時期 約40億〜35億年前 | [ESA(ニルガル谷)](https://www.esa.int/Science_Exploration/Space_Science/Mars_Express/River_relic_spied_by_Mars_Express)〔広報〕 |
+| 火星 | ヘラス盆地(衝突) | 直径 約2,300km、深さ 7km以上、できた時期 約41億〜38億年前 | [ESA(ヘラス盆地の底)](http://www.esa.int/Our_Activities/Space_Science/Mars_Express/Mars_Deep_down)〔広報〕、[USGSの地質図(2014年)](https://pubs.usgs.gov/sim/3292/pdf/sim3292_pamphlet.pdf)〔本文〕 |
+| 火星 | 南北の、高さの違い(諸説あり) | 地殻の厚さ 平均51〜71km、南と北の差 南が18〜28km厚い | [地殻の厚さの論文(2022年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC10078261/)〔本文〕、[衝突の計算の論文(2022年)](https://arxiv.org/pdf/2212.02466)〔本文〕 |
+| 火星 | ジェゼロ・クレーター(水) | 直径 約48km、湖のあった時期 35億年以上前、探査車 パーシビアランス(2021年〜) | [斑点の模様の論文(2025年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC12422973/)〔本文〕、[NASA(パーシビアランス)](https://science.nasa.gov/mission/mars-2020-perseverance/)〔広報〕、[探査の発表(2025年)](https://www.hou.usra.edu/meetings/lpsc2025/pdf/2581.pdf)〔予稿〕 |
+| 火星 | ゲール・クレーター(水・風) | 直径 154km、中央の山 高さ 約5.5km、湖のあった時期 約35億年前 | [NASA(昔と今のゲール)](https://science.nasa.gov/photojournal/now-and-long-ago-at-gale-crater-mars-illustration/)〔広報〕、[USGS(湖の地層の論文)](https://pubs.usgs.gov/publication/70169008)〔抜粋〕、[NASA/JPL(シャープ山)](https://www.jpl.nasa.gov/images/pia15292-mount-sharp-inside-gale-crater-mars/)〔広報〕 |
+| 火星 | 大シルチス(火山・風) | 初めて描かれた年 1659年 | [火星観測の歴史の論文(2008年)](https://arxiv.org/pdf/0811.2700)〔本文〕、[NASA(大シルチスとヘラス)](https://science.nasa.gov/asset/hubble/mars-syrtis-major-region-and-hellas-impact-crater/)〔広報〕、[NASA(大シルチス)](https://science.nasa.gov/photojournal/syrtis-major-2/)〔広報〕、[アリゾナ大学(砂丘)](https://www.uahirise.org/PSP_005684_1890)〔広報〕 |
+| 火星 | 北極冠(氷) | 厚さ 約3,000m、幅 約1,000km | [NASA(ボレアレ谷の奥)](https://science.nasa.gov/photojournal/head-of-chasma-boreale-near-mars-north-pole/)〔広報〕、[火星の極の研究のまとめ(2021年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC9998569/)〔本文〕 |
+| 火星 | 南極冠(氷) | 白い氷の厚さ 最大10mほど(二酸化炭素)、その下の層 数km(ほとんどが水の氷) | [火星の極の研究のまとめ(2021年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC9998569/)〔本文〕、[氷の層の計算の論文(2020年)](https://arxiv.org/pdf/2012.04745)〔本文〕 |
+| 火星 | ケルベロス地溝(地殻変動・火山) | 長さ 約1,200km、新しい噴火の跡 21万〜5万3,000年前(推定) | [割れ目の論文(2022年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC9285074/)〔本文〕、[新しい噴火の論文(2020年)](https://arxiv.org/pdf/2011.05956)〔本文〕 |
+| 木星 | 縞と帯(大気) | 自転 約10時間、風の届く深さ 約3,000km | [NASA(2019年の木星)](https://science.nasa.gov/asset/hubble/jupiter-global-map-2019/)〔広報〕、[NASA(木星)](https://science.nasa.gov/jupiter/jupiter-facts/)〔広報〕、[NASA(縞の深さ)](https://science.nasa.gov/resource/nasas-juno-spacecraft-reveals-the-depth-of-jupiters-colored-bands/)〔広報〕 |
+| 木星 | 大赤斑(大気) | 1800年代の終わり 約41,000km、1979年 約23,300km、2014年 約16,500km | [NASA(小さくなる大赤斑)](https://science.nasa.gov/missions/hubble/hubble-shows-that-jupiters-great-red-spot-is-smaller-than-ever-seen-before/)〔広報〕、[NASA(背が高くなる大赤斑)](https://science.nasa.gov/missions/hubble/jupiters-great-red-spot-getting-taller-as-it-shrinks-nasa-team-finds/)〔広報〕、[NASA(伸び縮みする大赤斑)](https://science.nasa.gov/missions/hubble/nasas-hubble-watches-jupiters-great-red-spot-behave-like-a-stress-ball/)〔広報〕 |
+| 木星 | オーバルBA(大気) | でき始め 1998〜2000年 | [NASA(小さな大赤斑)](https://science.nasa.gov/missions/hubble/hubble-snaps-baby-pictures-of-jupiters-red-spot-jr/)〔広報〕、[NASA(2019年の木星)](https://science.nasa.gov/asset/hubble/jupiter-global-map-2019/)〔広報〕 |
+| 木星 | 雲の切れ間(大気) | ガリレオの観測機 1995年12月7日に突入 | [NASA(ホットスポット)](https://science.nasa.gov/photojournal/a-hot-spot-on-jupiter/)〔広報〕、[NASA(雲の切れ間の観測)](https://science.nasa.gov/photojournal/nims-views-of-a-jovian-hot-spot/)〔広報〕、[木星の大気の論文(2016年)](https://arxiv.org/pdf/1606.05498)〔本文〕 |
+| 木星 | 白い斑点の列(大気) | 数 6〜9個(1986年から) | [NASA(木星の真珠)](https://science.nasa.gov/photojournal/juno-captures-jupiter-pearl/)〔広報〕、[NASA(木星の南半球)](https://science.nasa.gov/photojournal/jupiters-stunning-southern-hemisphere/)〔広報〕 |
+| 土星 | 輪とカッシーニの間隙(輪) | 間隙の幅 約4,500km、輪の厚さ ほとんどの所で100m未満、輪の物 95%以上が水の氷 | [輪の研究のまとめ(2009年)](https://arxiv.org/pdf/0912.3017)〔本文〕、[輪の成分のまとめ(2023年)](https://arxiv.org/pdf/2311.17344)〔本文〕、[NASA(土星の輪)](https://science.nasa.gov/resource/saturns-rings-2/)〔広報〕、[NASA(輪の年齢)](https://science.nasa.gov/missions/cassini/nasas-cassini-data-show-saturns-rings-relatively-new/)〔広報〕、[輪の年齢の論文(2026年)](https://arxiv.org/pdf/2603.04102)〔本文〕 |
+| 土星 | 輪の影(輪・大気) | 影の落ちる側 冬の半球、影を出た北半球 2004〜2009年に6〜8度暖まった | [NASA(土星の季節)](https://science.nasa.gov/missions/cassini/saturns-seasons-are-made-in-the-shade/)〔広報〕 |
+| 土星 | 赤道の速い風(大気) | 風の速さ 秒速447m(2015年の白い雲) | [赤道の風の論文(2016年)](https://pmc.ncbi.nlm.nih.gov/articles/PMC5105178/)〔本文〕 |
+| 土星 | 青みがかった南極側(大気) | 色の理由 雲が少ない空気が、青い光を散らす | [NASA(土星の青い頭)](https://science.nasa.gov/photojournal/saturns-blue-cranium/)〔広報〕、[NASA(ハッブルの土星)](https://science.nasa.gov/asset/hubble/saturn-5/)〔広報〕 |
+| 天王星 | 北の極冠(大気) | 北半球の夏至 2030年 | [NASA(20年の観測)](https://science.nasa.gov/missions/hubble/20-year-hubble-study-of-uranus-yields-new-atmospheric-insights/)〔広報〕、[NASA(ハッブルの天王星)](https://science.nasa.gov/asset/hubble/uranus-2/)〔広報〕、[天王星の明るさの論文(2025年)](https://arxiv.org/pdf/2502.18971)〔本文〕 |
+| 天王星 | 横倒しの軸と、輪(輪) | 軸の傾き 97.77度、輪の数 13本 | [NASA(天王星)](https://science.nasa.gov/uranus/facts/)〔広報〕 |
+| 天王星 | メタンの雲(大気) | 明るい嵐 2014年、北緯30〜40度 | [嵐の論文(2015年)](https://arxiv.org/pdf/1510.02274)〔本文〕 |
+| 海王星 | 白い雲(大気) | 雲の少なかった年 2020年、暗い渦 1989年に2つ、1993年から4つ | [NASA(消えた雲と太陽)](https://science.nasa.gov/missions/hubble/neptunes-disappearing-clouds-linked-to-the-solar-cycle/)〔広報〕、[30年の観測の論文(2023年)](https://arxiv.org/pdf/2307.08157)〔本文〕、[NASA(暗い渦)](https://science.nasa.gov/missions/hubble/dark-storm-on-neptune-reverses-direction-possibly-shedding-a-fragment/)〔広報〕 |
+| 海王星 | 明るい南極側(大気) | いつも見える雲 南緯70度のあたり | [30年の観測の論文(2023年)](https://arxiv.org/pdf/2307.08157)〔本文〕 |
+| 海王星 | 海王星の輪(輪) | おもな輪 5本以上、弧 4つ | [NASA(海王星)](https://science.nasa.gov/neptune/neptune-facts/)〔広報〕 |
+
 ---
 
 ## 5. 精度の確かめ方と結果
@@ -1136,6 +1259,49 @@
 - **負荷**: 1コマの計算は平均1.0〜1.1ミリ秒で、加える前(0.9〜1.0ミリ秒)とほとんど変わらない。描く回数も同じ。画素ごとの計算は増えた。GPU のない環境で、ソフトウェアに描かせて比べると、月の見た目の色で1.8倍、火星で1.5倍の時間がかかった。本物の GPU と、本物のスマホでは、測っていない。描画が間に合わないときは、これまでどおり、解像度がひとりでに下がる。
 - **ツアー**: 飛行経路と見た目は、画素まで変わらない(峡谷の129枚と、全体の57枚)。
 
+### 5.16 惑星の見どころめぐり
+
+**断面で読んだ値と、公表されている値**
+
+用意した線を、画面で引いて読んだ。
+
+| 所 | 読んだ値 | 公表されている値(4.22) |
+|---|---|---|
+| ラフマニノフ盆地の底 | −5,360m | −5.38km |
+| 水星で最大の噴火の跡の、火口の幅 | 約37km | 約40km |
+| エンタープライズ断崖の、北と南の差 | 4.2km | 3km以上 |
+| マクスウェル山脈の頂上 | 10.0km | 約11km |
+| マアト山の頂上 | 8.2km | 約9km |
+| イドゥン山の頂上 | 3.1km | 3.5km |
+| ミード・クレーターの幅 | 約280km | 275km |
+| アルテミスの、縁と谷の底の差 | 2.4km | 最大2.5km |
+| マリアナ海溝の底 | −10,221m | 約−10,920m |
+| 大西洋の幅 ÷ 広がる速さ(1年に2.5cm) | 5,299km ÷ 2.5cm = 2億1,000万年 | 1億〜2億年ほど前には、細い入り江だった |
+| ハワイ島から曲がり角まで ÷ 4,700万年 | 3,524km → 1年に7.5cm | 太平洋プレートは、1年に約8〜9cm(日本海溝のあたり) |
+| ティコの中央の山の、底からの高さ | 2.1km | 2,000m以上 |
+| シャクルトンの、縁と底の差 | 3.9km | 約4.2km |
+| オリエンターレ盆地の、いちばん外の輪 | 約950km | 約930km |
+| オリンポス山の、西のふもとからの高さ | 21.3km | 約22km |
+| ヘラス盆地の幅と、縁と底の差 | 約2,300km、8.4km | 約2,300km、7km以上 |
+| マリネリス峡谷の、台地と底の差 | 8〜10km | 最大7km。中ほどのコプラテス谷では8〜9km(4.8) |
+| ジェゼロ・クレーターの幅 | 約49km | 約48km |
+| ゲールの、北の底と中央の山の差 | 5.1km | 約5.5km |
+| 火星の北極冠の、まわりの平原からの高さ | 3.2km | 約3km |
+| 大赤斑の、東西の長さ(2025年12月の地図。端は、色の境を目で見て決めた) | 約13,900km | 2014年に約16,500kmで、だんだん小さくなっている |
+
+標高は升目の平均なので、頂上は低く、底は浅く出る。峡谷や断崖の差は、縁をどこに取るかでも変わる。
+
+**画面での確かめ**
+
+- **見る所の文**: 67か所の全部を画面に出して、帯の文のとおりに見えるかを、目で確かめた。
+- **線の見え方(計算)**: 50本の線を、19通りの画面の大きさと、24通りの自転の向きで計算した。22,800通りの全部で、線の全体が、欄に隠れない所に入った。そのうち48通りでは、離れてよい限りまで離れても少し足りず、欄との間のあき(左右30px、上下20px)に、最大9px入りこむ。
+- **線の見え方(画面)**: スマホ・タブレット・PCの19通りの大きさの画面で、9つの天体の67か所を、画面のボタンだけで順にめぐり、線のある50か所で断面を引いた。のべ950本の全部が、端から端まで、欄に隠れずに見えた。測るのをやめると、どれも元の見え方へ戻った。
+- **入口と操作**: 「★ 見どころ」、解説カード、太陽系の地図、`1` キー、リンクから開き、一覧・種類で比べる・次へ・前へ・地図の切り替え・降りて戻る、をPCとスマホで押して確かめた。降りている所から開くと、上昇してから一覧を出す。見た所の印は、読み込み直しても残る。
+- **欄の重なり**: 幅641〜1,481px(24pxごと)と高さ3通りの窓、タブレットの16通りの大きさで、列・帯・解説・地図の欄・操縦装置が重ならないことを確かめた。ここで見つかった重なり(狭い窓の解説とボタン、タブレットの解説と操縦装置など)は、直した。
+- **負荷**: 1コマの計算は、帯を開いても閉じても、検査に使ったコンピューターで約1.3ms。描く物は、番号の印のほかに増えていない。
+- スマホとタブレットの確かめは、同じ大きさの画面をまねたブラウザで行った。本物の機械では試していない。
+- **ツアー**: 飛行経路と見た目は、画素まで変わらない(峡谷の129枚と、全体の57枚)。
+
 ---
 
 ## 6. 実際と違う点
@@ -1198,6 +1364,9 @@
 - **計器の気温と気圧**: 季節による変化を入れていない。たとえば火星の気圧は、季節によって最大30%ほど変わる。
 - **実習で測る値は、新しい観測ではない**: 観測や模型から作った、このアプリの中の値。水星の1日・地球1周・木星の重さ・天王星の日光の題では、答えのもとになる値が、はじめから計算に入っている。これらの題で確かめられるのは、値どうしの結びつき。月と火星の標高と、土星の輪のふちは、探査機や望遠鏡で測られた値。題ごとのノートの「測った値のもと」にも書いた。
 - **実習の式は、簡単にした**: オリンポス山は、円すいとみなした。金星と海王星では、惑星の全体が同じ温度で赤外線を出すとみなし、天王星は、自分では熱を出していないとみなした。
+- **見どころめぐりの所**: 67か所は、学ぶ入口として選んだ物で、その天体の大事な所の全部ではない。種類は、おもな成り立ちで分けた。ほかの働きが重なっている所もある。
+- **見どころの景色**: 見ている間は日時を止め、夜の側も照らしている(土星の「輪の影」を除く)。木星から海王星までの雲の模様は、写した日の物なので、嵐や白い雲が、今日も同じ所にあるとは限らない。
+- **見どころの線**: 1本の断面なので、公表値とは、測る向きや、縁の決め方の違いでもずれる。
 - **船体の温度**: 太陽の光の強さから求めた目安で、日なたでは 394K ÷ √(太陽からの距離。天文単位)。水星の近くで308℃、海王星の近くで−201℃になる。
 
 ---
@@ -1224,6 +1393,7 @@
 | 地質: 単元と時代、CSV / 土地の年齢と歴史、出典 / 読み込み / 天体に塗る / 解説カード / 図と一覧 | `src/sky/strata.ts` / `src/sky/ages.ts` / `src/sky/rocks.ts` / `src/world/rockmap.ts` / `src/rockcards.ts` / `src/ui/rockchart.ts` |
 | 季節: 計算 / 表と CSV / 読み込み / 天体に塗る / 解説と出典 / 解説カード / 図と一覧 / 日付と時刻の書き方 | `src/sky/seasons.ts` / `src/sky/seasontables.ts` / `src/sky/daylight.ts` / `src/world/sunmap.ts` / `src/sky/climes.ts` / `src/seasoncards.ts` / `src/ui/seasonchart.ts` / `src/ui/daywords.ts` |
 | 実習: 題・読み取り・計算・記録 / 測る帯 / ノート / 図 | `src/labs.ts` / `src/ui/task.ts` / `src/ui/labchart.ts` / `src/ui/labfigures.ts` |
+| 見どころめぐり: 場所と解説 / 帯と一覧 / 線を画面に入れる計算 | `src/features.ts` / `src/ui/trail.ts` / `src/ui/framing.ts` |
 | 天体の形と2点の間の道 / 測る道具 / 断面 | `src/sky/geodesy.ts` / `src/ui/ruler.ts` / `src/ui/section.ts` |
 | リンク / 保存する画像 / ファイルの保存 | `src/link.ts` / `src/ui/picture.ts` / `src/ui/save.ts` |
 | 地図・標高・地名のファイル(計36MB) | `public/planets/`。訪ねた惑星の分だけを取り寄せる |

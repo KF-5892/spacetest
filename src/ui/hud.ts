@@ -34,6 +34,7 @@ export interface Marker {
   name: string;
   dist: string;
   selected: boolean;
+  no?: number; // 見どころ(FR-86)の番号
 }
 
 export interface FreeHud {
@@ -162,7 +163,7 @@ export class Hud {
     }
   }
 
-  // その天体で降りる場所の一覧。chosen は、いま選ばれている番号。降りられない所では null
+  // その天体で降りる場所の一覧。先頭は、見どころをめぐる道具(FR-86)の入口。chosen は、いま選ばれている番号。降りられない所では null
   setLandings(names: readonly string[] | null, chosen = 0): void {
     this.landings.classList.toggle('hidden', names === null);
     if (!names) return;
@@ -178,7 +179,7 @@ export class Hud {
         return button;
       }));
     }
-    [...this.landings.children].forEach((button, i) => button.setAttribute('aria-pressed', String(i === chosen)));
+    [...this.landings.children].forEach((button, i) => { if (i) button.setAttribute('aria-pressed', String(i === chosen)); });
     this.showChosen();
   }
 
@@ -186,14 +187,13 @@ export class Hud {
   private showChosen(): void {
     const list = this.landings;
     const button = list.children[this.chosen] as HTMLElement | undefined;
-    if (button) list.scrollLeft = button.offsetLeft - (list.clientWidth - button.offsetWidth) / 2;
+    if (button) list.scrollLeft = button.offsetLeft - (list.clientWidth + (list.firstChild as HTMLElement).offsetWidth - button.offsetWidth) / 2;
     this.fadeEnds();
   }
 
-  // 続きのある側の端を薄くして、横へ送れることを示す
+  // 続きがあれば、右の端を薄くして、横へ送れることを示す
   private fadeEnds(): void {
     const { scrollLeft, clientWidth, scrollWidth, style } = this.landings;
-    style.setProperty('--behind', scrollLeft > 2 ? '30px' : '0px');
     style.setProperty('--ahead', scrollLeft + clientWidth < scrollWidth - 2 ? '30px' : '0px');
   }
 
@@ -235,6 +235,8 @@ export class Hud {
       m.style.setProperty('--x', `${mark.x}px`);
       m.style.top = `${mark.y}px`;
       m.classList.toggle('selected', mark.selected);
+      m.classList.toggle('numbered', !!mark.no);
+      (m.querySelector('.marker-dot') as HTMLElement).textContent = mark.no ? String(mark.no) : '';
       (m.querySelector('.marker-label') as HTMLElement).textContent = mark.name;
       (m.querySelector('.marker-dist') as HTMLElement).textContent = mark.dist;
     });

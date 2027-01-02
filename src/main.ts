@@ -12,6 +12,7 @@ import { Chart } from './ui/chart';
 import type { Opening } from './ui/chart';
 import type { Ground } from './ui/rockchart';
 import type { Stage } from './ui/task';
+import type { Trail } from './ui/trail';
 import { MapTools, digitsOf, grainText, unitParts } from './ui/maptools';
 import { PlaceLabels } from './ui/places';
 import { Ruler, stamp } from './ui/ruler';
@@ -164,6 +165,7 @@ interface Mark {
   dist: string;
   far: number; // 近い順に並べるための距離
   lift?: number; // 指す物を隠さないよう、上へずらす幅(px)
+  no?: number;   // 見どころ(FR-86)の番号
   pick(): void;
 }
 
@@ -212,7 +214,7 @@ class App {
   private readonly sound = new Sound();
   private readonly soundPanel = new SoundPanel(this.sound);
   private readonly card = new InfoCard((kind, graph) => (graph ? this.chart.showOn(graph, kind, this.here, graph === 'craft' ? this.held : null) : this.visit(kind, 'inside')), (id) => this.landAt(id),
-    (kind) => this.chart.showLab(kind, this.here));
+    (kind) => this.chart.showLab(kind, this.here), (kind) => void this.openTrail(kind));
   private readonly gauges = new Gauges(() => this.card.toggleAir());
   private readonly shared: SharedUniforms = {
     uTime: { value: 0 },
@@ -285,6 +287,7 @@ class App {
   private readonly ruler = new Ruler(() => this.linkHere());
   private pointer: { x: number; y: number } | null = null; // 景色の上にあるマウスの位置
   private near: BodyKind = 'earth'; // いちばん近い天体
+  private trail: Trail | null = null; // 見どころをめぐる道具(FR-86)。初めて開くときに読み込む
   private readonly toast = document.getElementById('toast')!;
   private toasting = 0;
 
@@ -379,7 +382,7 @@ class App {
       onReturnMenu: () => this.returnToMenu(),
       onComfortChange: (v) => { this.comfort = v; },
       onMarker: (i) => this.marks[i]?.pick(),
-      onLanding: (i) => this.choose(this.landingsHere()[i]),
+      onLanding: (i) => (i ? this.choose(this.landingsHere()[i - 1]) : void this.openTrail()),
       onPrompt: () => this.changeWorld(),
       onGiveUp: () => this.giveUp(),
       onPause: () => this.togglePause(),
@@ -399,6 +402,7 @@ class App {
       onVisit: (kind, open, one) => this.visit(kind, open, one && (() => this.goToCraft(one))),
       onRocks: (kind, ground) => this.visitRocks(kind, ground),
       onSun: (kind, spot) => this.visitSun(kind, spot),
+      onTrail: (kind) => void this.openTrail(kind),
       onShow: () => this.letGo(),
       stage: {
         probe: () => this.probe(),
@@ -484,8 +488,9 @@ class App {
     };
 
     const follow = () => {
-      const lab = /^#lab=([a-z-]+)$/.exec(location.hash); // 実習を開くリンク(FR-84)
-      if (lab) this.chart.showLab(lab[1], this.here);
+      const [, tool, name] = /^#(lab|sight)=([a-z0-9-]+)$/.exec(location.hash) ?? []; // 実習(FR-84)か、見どころ(FR-86)を開くリンク
+      if (tool === 'lab') this.chart.showLab(name, this.here);
+      else if (tool) void this.openTrail(name);
       else this.openLink(decode(location.hash));
     };
     window.addEventListener('hashchange', follow);
@@ -748,11 +753,12 @@ class App {
     if (one) this.goToCraft(one);
   }
 
-  // 天体の、その地点の真上へ飛ぶ。大きな地形ほど、離れて見下ろす。夜の側なら、照らして見せる
-  private flyOver(kind: BodyKind, name: string, spot: Spot, far: number): void {
+  // 天体の、その地点の真上へ飛ぶ。大きな地形ほど、離れて見下ろす。夜の側なら、照らして見せる。least と most は、離れてよい範囲(半径の倍数)
+  private flyOver(kind: BodyKind, name: string, spot: Spot, far: number, least = 0.17, most = 1.9, aim?: (pose: Pose) => void): void {
     const body = this.body(kind)!;
-    const pose = this.over(kind, spot, Math.min(1.9 * body.radius, Math.max(0.17 * body.radius, far)));
+    const pose = this.over(kind, spot, Math.min(most * body.radius, Math.max(least * body.radius, far)));
     if (pose.look.clone().sub(body.pos).normalize().dot(this.region!.sun) < 0.12 && !this.tools.views.plain) this.tools.flip('plain');
+    aim?.(pose);
     this.free.hover(name, pose, kind);
   }
 
@@ -787,6 +793,34 @@ class App {
     return THREE.MathUtils.degToRad(AIM_REACH / this.perDegree);
   }
 
+  // 見どころをめぐる道具を出す(FR-86)。to は、天体か、見どころの名前。fly でなければ、飛ばずに、その案内だけを出す
+  private async openTrail(to: string | null = null, fly = true): Promise<void> {
+    try {
+      const { Trail } = await import('./ui/trail');
+      this.chart.show(false);
+      if (this.hud.readingSources) this.hud.showSources(false);
+      this.trail ??= new Trail({
+        ruler: this.ruler,
+        views: this.tools.views,
+        flip: (view) => this.tools.flip(view),
+        seen: () => (this.free.surface || this.transition || this.voyage || this.clock.still ? null : this.seen),
+        near: () => this.here ?? 'earth',
+        bound: () => this.free.approaching,
+        noon: (kind) => this.region!.noonOn(kind),
+        fly: (name, spot, wide, aim) => {
+          this.seal();
+          this.flyOver(this.near, name, spot, wide / KM_PER_UNIT / (2 * Math.tan(this.halfView) * Math.min(1, this.rig.camera.aspect)), 0.125, 7, aim);
+        },
+        visit: (kind, run) => this.visit(kind, null, run),
+        land: (id) => this.landAt(id),
+      });
+      this.trail.start(to, fly);
+    } catch (error) {
+      console.warn('見どころを読み込めませんでした', error);
+      this.tell('見どころを読み込めませんでした。通信を確かめて、もう一度押してください');
+    }
+  }
+
   // 内部を見せる切り口を閉じる。表面の地形へ向かうとき、行き先を取り除いてしまわないように
   private seal(): void {
     if (this.tools.views.inside) this.tools.flip('inside');
@@ -811,7 +845,7 @@ class App {
     this.near = body.kind;
     const { views } = this.tools;
     // 自転の早送りでは、太陽を止めて見るので、1日(昼と夜)がちょうど SPIN_TIME 秒で過ぎる
-    if (!this.chart.open) this.clock.rate = views.spin && body.kind !== 'earth' ? solarDay(body.kind) * 3600 / SPIN_TIME : 1;
+    if (!this.chart.open) this.clock.rate = views.spin && body.kind !== 'earth' ? solarDay(body.kind) * 3600 / SPIN_TIME : this.trail?.stop ? 0 : 1; // 見どころでは、天体の自転でずれていかないよう、時間を止める
     if (views.year) this.hurry(dt);
     else this.lapse = null;
     const { camera } = this.rig;
@@ -1052,6 +1086,7 @@ class App {
       line: this.ruler.line,
       site: landing === this.firstLanding(this.near) ? undefined : landing?.surface.id,
       cut: surface ? null : this.region!.globe(this.near)!.facing,
+      sight: this.trail?.stop?.id,
     });
   }
 
@@ -1080,6 +1115,7 @@ class App {
     else {
       this.stand(link, null);
       this.restore(link);
+      if (link.sight) void this.openTrail(link.sight, false);
     }
   }
 
@@ -1252,6 +1288,7 @@ class App {
   private returnToMenu(forget = true): void {
     if (forget && location.hash) history.replaceState(null, '', location.pathname + location.search);
     if (forget) this.chart.quit();
+    this.trail?.close();
     this.ruler.close();
     for (const surface of this.surfaces) surface.close?.();
     this.voyage?.region.close();
@@ -1405,7 +1442,9 @@ class App {
   }
 
   private changeWorld(): void {
+    const ground = this.trail?.stop?.ground;
     if (this.free.surface) this.tryAscend();
+    else if (ground) this.landAt(ground);
     else this.tryDescend();
   }
 
@@ -1509,6 +1548,8 @@ class App {
         if (e.code === 'Escape' || e.code === 'KeyN') this.chart.show(false);
       } else if (e.code === 'Escape' && this.ruler.active) {
         this.ruler.close();
+      } else if (e.code === 'Escape' && this.trail?.posts) {
+        this.trail.close();
       } else if (e.code === 'Escape' || e.code === 'KeyM') {
         if (this.started) this.returnToMenu();
         else if (this.hud.readingSources) this.hud.showSources(false);
@@ -1525,6 +1566,12 @@ class App {
         if (e.code === 'KeyH') { if (!e.repeat && this.seen) this.measure(); return; }
         if (e.code === 'KeyC') { if (!e.repeat) this.copyLink(); return; }
         if (e.code === 'KeyP') { if (!e.repeat) this.takePicture(); return; }
+        if (e.code === 'Digit1' || e.code === 'Numpad1') {
+          if (e.repeat) return;
+          if (this.trail?.posts) this.trail.close();
+          else void this.openTrail();
+          return;
+        }
         const view = VIEW_KEYS[e.code];
         if (view) {
           if (e.repeat) return;
@@ -1624,8 +1671,9 @@ class App {
         if (this.seen?.kind === at) run();
       }
     }
-    const here = this.transition || this.voyage || surface || this.clock.still ? [] : this.landingsHere(); // 実習の間は、測る帯に場所をゆずる
-    this.hud.setLandings(here.length > 0 ? here.map(({ name }) => name) : null, here.findIndex((landing) => landing === this.picks.get(landing.surface.kind)));
+    this.trail?.update();
+    const here = this.transition || this.voyage || surface || this.clock.still || this.trail?.posts ? [] : this.landingsHere(); // 実習や見どころの間は、その帯に場所をゆずる
+    this.hud.setLandings(here.length > 0 ? ['★ 見どころ', ...here.map(({ name }) => name)] : null, 1 + here.findIndex((landing) => landing === this.picks.get(landing.surface.kind)));
 
     // HUDテレメトリ
     const diving = tele.depth > 0;
@@ -1667,6 +1715,8 @@ class App {
 
   // 解説を出す場所。宇宙では見渡せる距離にある天体、地表では、見渡せる所まで近づいた見どころ。星座を出している間は、星空。探査機の印に照準を合わせている間は、その探査機。切り開いている間は、その天体の内部。地質図を出している間は、その天体の地質。日当たりの地図を出している間は、その天体の季節。磁力線や磁場の地図を出している間は、その天体の磁場。印を出している間は、その天体の探査
   private placeNearby(surface: Surface | null): string | null {
+    const stop = this.trail?.place; // 見どころをめぐる間は、その解説
+    if (stop && !this.held && !this.region!.globe(this.near)!.facing) return stop;
     if (this.tools.views.figures && this.heavens.group.visible) return '星空';
     if (!surface) {
       const { name, pos, view } = this.body(this.near)!;
@@ -1751,11 +1801,11 @@ class App {
     const others = region.others.map(({ kind, way, au }) => {
       return behind(way, Infinity) ? null : { name: BODIES[kind].name, pos: way.clone().multiplyScalar(5000).add(eye), dist: distanceText(au * AU_KM), far: 1e6 * (1 + au), lift: 20, pick: () => this.visit(kind) };
     });
-    const kind = this.surfaceInRange()?.kind;
+    const posts = this.trail?.posts; // 見どころをめぐる間は、降りる場所に代えて、見どころを示す
+    const kind = posts ? this.near : this.surfaceInRange()?.kind;
     if (!kind) return [...bodies, ...others];
     const { pos: centre, radius } = this.body(kind)!;
-    return [...bodies, ...this.landingsHere().map((landing) => {
-      const { spot } = landing;
+    return [...bodies, ...(posts ?? this.landingsHere().map((landing) => ({ name: landing.name, spot: landing.spot, no: undefined, pick: () => this.choose(landing) }))).map(({ name, spot, no, pick }) => {
       if (!spot) return null;
       const pos = new THREE.Vector3();
       let facing: number; // 真上から見ているほど大きい。0より小さければ、裏側
@@ -1764,7 +1814,7 @@ class App {
         pos.copy(up).multiplyScalar(radius).add(centre);
         facing = region.globe(kind)!.gone(spot) ? -1 : this.projV.copy(eye).sub(pos).dot(up) - 0.12 * radius;
       } else facing = region.globe(kind)!.find(spot, eye, pos) - 0.1;
-      return facing < 0 ? null : { name: landing.name, pos, dist: '', far: eye.distanceTo(pos), pick: () => this.choose(landing) };
+      return facing < 0 ? null : { name, pos, dist: '', far: eye.distanceTo(pos), no, pick };
     }), ...others];
   }
 
@@ -1772,7 +1822,7 @@ class App {
   private projectMarkers(surface: Surface | null): void {
     const cam = this.rig.camera;
     cam.getWorldDirection(this.camFwd);
-    const target = this.free.approaching ?? (surface ? null : this.picks.get(this.surfaceInRange()?.kind as LandKind)?.name);
+    const target = this.free.approaching ?? (surface ? null : this.trail?.stop?.name ?? this.picks.get(this.surfaceInRange()?.kind as LandKind)?.name);
     const side = this.compact.matches ? Math.min(96, 0.26 * this.view.x) : -Infinity; // 小さな画面では、名前が端で切れないようにする
     this.marks = this.listMarks(surface);
     const shown: (Marker | null)[] = this.marks.map((mark) => {
@@ -1781,7 +1831,11 @@ class App {
       const x = (this.projV.x * 0.5 + 0.5) * this.view.x;
       const y = (-this.projV.y * 0.5 + 0.5) * this.view.y - (mark.lift ?? 0);
       if (x < -MARKER_REACH || x > this.view.x + MARKER_REACH) return null;
-      return { x: Math.min(Math.max(x, side), this.view.x - side), y, name: mark.name, dist: mark.dist, selected: target === mark.name };
+      const selected = target === mark.name;
+      if (mark.no && selected && (this.ruler.active || Math.hypot(x - this.view.x / 2, y - this.view.y / 2) < 0.2 * this.view.y)) return null; // いま見ている見どころを、その名前で隠さない
+      const short = mark.no && !selected && side > 0; // 小さな画面では、ほかの見どころは、番号だけを出す
+      const edge = short ? 14 : side;
+      return { x: Math.min(Math.max(x, edge), this.view.x - edge), y, name: short ? '' : mark.name, dist: mark.dist, selected, no: mark.no };
     });
     const half = ({ name, dist }: Marker) => 6.5 * name.length + 3.4 * dist.length + 20;
     for (const { spot } of (!surface && this.tools.views.craft && this.seen?.sites) || []) { // 探査機の印を隠す目印は、印の下へずらす
@@ -1792,8 +1846,8 @@ class App {
     }
     const floor = this.dashboard.getBoundingClientRect().top || this.view.y; // 計器盤の裏にある物は、隠す
     shown.forEach((mark, i) => { if (mark && mark.y > floor - 10) shown[i] = null; });
-    const task = document.getElementById('task'); // 実習の帯は、初めて使うときに作る
-    const panels = [...this.sidePanels, ...(task ? [task] : [])].map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0);
+    const strips = document.querySelectorAll('#task, #trail'); // 実習と見どころの帯は、初めて使うときに作る
+    const panels = [...this.sidePanels, ...strips].map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0);
     const under = (mark: Marker) => panels.find((b) => mark.y > b.top - 14 && mark.y < b.bottom + 14 && mark.x + half(mark) > b.left && mark.x - half(mark) < b.right);
     shown.forEach((mark, i) => {
       const box = mark && under(mark);

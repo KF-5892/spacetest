@@ -56,6 +56,7 @@ interface Callbacks {
   onVisit(kind: BodyKind, open: Opening, one?: Mission): void; // one は、降りた所を見下ろす探査機
   onRocks(kind: BodyKind, ground: Ground): void; // 地質図を見せる
   onSun(kind: BodyKind, spot: Spot | null): void; // 日当たりの地図を見せる。spot は、見下ろす所
+  onTrail(kind: BodyKind): void; // 見どころをめぐる
   onShow(open: boolean): void;
   stage: Stage; // 実習で、景色を見て測る
 }
@@ -65,6 +66,7 @@ export class Chart {
   private readonly map = document.getElementById('chart-map') as unknown as SVGSVGElement;
   private readonly list = document.getElementById('chart-list')!;
   private readonly go = document.getElementById('chart-go') as HTMLButtonElement;
+  private readonly trail = document.getElementById('chart-trail')!;
   private readonly note = document.getElementById('chart-note')!;
   private readonly kin = document.getElementById('chart-kin')!; // 選んだ惑星の衛星
   private readonly day = document.getElementById('chart-date') as HTMLInputElement;
@@ -107,6 +109,7 @@ export class Chart {
       if (this.tab === 'moons') this.clock.set(this.moons.sighting.seen);
       this.leave(this.chosen, null);
     });
+    this.trail.addEventListener('click', () => { this.show(false); this.cb.onTrail(this.chosen); });
     this.day.min = new Date(FIRST_DATE).toISOString().slice(0, 10);
     this.day.max = new Date(LAST_DATE).toISOString().slice(0, 10);
     for (const input of [this.day, this.hour]) input.addEventListener('change', () => {
@@ -306,6 +309,7 @@ export class Chart {
     if (moved) this.moons.build(this.size);
     this.go.textContent = kind === this.here ? `${BODIES[kind].name}にいます` : `${BODIES[kind].name}へ行く`;
     this.go.disabled = kind === this.here;
+    this.trail.classList.toggle('hidden', kind !== planet && kind !== 'moon');
     const { field, craft, rock, season, lab } = this.late;
     if (this.tab === 'inside') this.inside.show(kind, kind === this.here);
     if (this.tab === 'field') field?.show(kind, this.here);

@@ -105,7 +105,7 @@
         <div id="free-target-name">地球</div>
         <div id="free-target-dist">--</div>
       </div>
-      <div id="landings" class="hidden" role="group" aria-label="降りる場所"></div>
+      <div id="landings" class="hidden" role="group" aria-label="見どころと、降りる場所"></div>
       <!-- 惑星の地図の欄(FR-72)。広い画面では右の端に出し、狭い画面では「地図」のボタンで開く -->
       <section id="map" class="hidden" aria-label="惑星の地図">
         <!-- 照準の先の地点の、地名・緯度・経度・標高と、そこでの長さの目安 -->
@@ -164,7 +164,7 @@
         <button id="map-btn" class="hidden" aria-controls="map-tools">地図</button>
       </div>
       <div class="fi-touch for-touch">左の丸:&nbsp;移動 ┆ 画面をなぞる:&nbsp;向きを変える<br />名前をたたく:&nbsp;そこへ飛ぶ ┆ 気温をたたく:&nbsp;大気の解説</div>
-      <div class="fi-keys for-keys">W/S/A/D 推進 ┆ R/F 上下 ┆ Shift ブースト ┆ B ブレーキ ┆ ドラッグ 操舵 ┆ 目印クリックで接近 ┆ G 降下/上昇 ┆ L 地図 ┆ U 内部 ┆ J 磁力線 ┆ Y 探査機 ┆ I 解説 ┆ T 大気 ┆ N 太陽系 ┆ V 音 ┆ Esc メニュー</div>
+      <div class="fi-keys for-keys">W/S/A/D 推進 ┆ R/F 上下 ┆ Shift ブースト ┆ B ブレーキ ┆ ドラッグ 操舵 ┆ 目印クリックで接近 ┆ G 降下/上昇 ┆ 1 見どころ ┆ L 地図 ┆ U 内部 ┆ J 磁力線 ┆ Y 探査機 ┆ I 解説 ┆ T 大気 ┆ N 太陽系 ┆ V 音 ┆ Esc メニュー</div>
     </div>
 
     <!-- 今いる場所の解説(FR-22)と、大気の解説(FR-34)。中身は src/cards.ts -->
@@ -176,6 +176,7 @@
       <dl></dl>
       <button id="card-land" class="hidden">ここへ降りて、景色を見る</button>
       <button id="card-more" class="hidden"></button>
+      <button id="card-trail" class="hidden">見どころをめぐる</button>
       <button id="card-lab" class="hidden">自分で測って、確かめる(実習)</button>
       <figure class="card-chart"></figure>
       <p class="card-text"></p>
@@ -271,6 +272,7 @@
             </div>
             <div class="chart-side">
               <button id="chart-go" class="go"></button>
+              <button id="chart-trail" class="go">見どころをめぐる</button>
               <div id="chart-kin" class="for-planets" role="group" aria-label="衛星"></div>
               <p id="chart-note"></p>
               <table class="for-planets">
