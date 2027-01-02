@@ -3,7 +3,7 @@ import type { Body } from '../freeflight';
 import { AU_KM, BODIES, KM_PER_UNIT, PLANETS, SYSTEMS, isMoon, isSatellite, radiusOf } from '../sky/bodies';
 import type { BodyKind, PlanetKind } from '../sky/bodies';
 import { Frame, orbitOf, planetAt, poleAt, satelliteAt } from '../sky/orbits';
-import type { Views } from './charted';
+import type { Spot, Views } from './charted';
 import type { Globe } from './globe';
 import { MappedGlobe } from './mapped';
 
@@ -111,6 +111,12 @@ export class Region {
     const pole = this.frame.turn(poleAt('earth', date, this.tmp));
     noon.copy(sun).addScaledVector(pole, -sun.dot(pole)).normalize();
     return this.earth.group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(noon, pole, new THREE.Vector3().crossVectors(noon, pole)));
+  }
+
+  // この景色で、太陽が真上に来ている所
+  noonOn(kind: BodyKind): Spot {
+    const { x, y, z } = this.tmp.copy(this.sun).applyQuaternion(this.spun.copy(this.globe(kind)!.group.quaternion).invert());
+    return { lat: THREE.MathUtils.radToDeg(Math.asin(y)), lon: THREE.MathUtils.radToDeg(Math.atan2(-z, x)) };
   }
 
   // 太陽の見かけの半径(ラジアン)

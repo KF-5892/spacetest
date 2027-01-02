@@ -176,6 +176,7 @@
       <dl></dl>
       <button id="card-land" class="hidden">ここへ降りて、景色を見る</button>
       <button id="card-more" class="hidden"></button>
+      <button id="card-lab" class="hidden">自分で測って、確かめる(実習)</button>
       <figure class="card-chart"></figure>
       <p class="card-text"></p>
       <p class="card-note"></p>
@@ -214,9 +215,11 @@
           <button id="start-btn">ツアーに搭乗する</button>
           <button id="free-btn" class="secondary">自由に飛ぶ</button>
           <button id="planets-btn" class="secondary">惑星を選ぶ</button>
+          <button id="labs-btn" class="secondary">実習</button>
         </div>
         <div class="menu-sub">「自由に飛ぶ」は手動操縦。東京の街、月や火星の実際の地形、木星などの雲の中へ降りられます</div>
         <div class="menu-sub">「惑星を選ぶ」では、8惑星と月など20の衛星を、実際の観測から作った地図で調べられます</div>
+        <div class="menu-sub">「実習」では、「水星の1日は、何日か」などの問いに、自分で測った値で答えます</div>
         <div class="menu-sub turn-note">横向きにすると、窓が広く見えます</div>
         <label class="comfort"><input type="checkbox" id="comfort-check" /> 快適モード(揺れ・視野演出を抑える)</label>
         <div class="footnote">Phase 0 技術検証ビルド ┆ 音が出ます。音量は右上のボタンで変えられます</div>
@@ -238,6 +241,7 @@
             <button data-tab="field">磁場</button>
             <button data-tab="craft">探査</button>
             <button data-tab="facts">比較</button>
+            <button data-tab="lab">実習</button>
           </div>
           <button id="chart-close" aria-label="太陽系の地図を閉じる">×</button>
         </div>
@@ -503,6 +507,9 @@
           <button id="season-all-csv" class="plain">全部の天体の値を保存 (CSV)</button>
           <p class="chart-foot">日付は世界時です。春分・夏至・秋分・冬至は、その天体の北半球での呼び名で、太陽が赤道の真上に来る日と、いちばん北や南に寄る日です。Ls は、北半球の春分を0°として、太陽のまわりを進んだ角度です。衛星の1年は、惑星の1年とほぼ同じです。光の強さは、大気の上での値で、雲や塵で弱まる分と、山や輪の影は、入れていません。衛星が惑星の影に入る分(食)は、天体の上の「日当たり」の地図には入れてあり、ここの図と表には入れていません。昼は、太陽の上の端が、平らな地平線から出ている間です(地球では、空気で34′浮き上がって見える分も入れています)。緯度は、その天体の地図と同じ決め方で、つぶれた形による地面の傾きも入れて計算しています。細長いフォボスとダイモスでは、同じ緯度でも、経度によって少し違います(ここでは、ならした形で計算)。位置は、NASA/JPL の天体暦 DE421 に合わせた軌道から計算しています(1950〜2050年)。遠い惑星の、この範囲の外の日付は目安なので、月か年までで書いています。</p>
         </div>
+        <div class="chart-lab">
+          <p class="chart-text wait"></p>
+        </div>
         <div class="chart-compare">
           <div class="scroll"><svg id="chart-sizes" role="img" aria-label="惑星と月の大きさくらべ"></svg></div>
           <div class="scroll"><table id="chart-facts"></table></div>
@@ -544,6 +551,8 @@
           <dd>土地の種類と時代の日本語の名前は、このアプリでの呼び方です。土地の年齢と歴史は、論文と、NASA・USGS のページをもとに書きました。それぞれの出典は、太陽系の地図の「地質」にあります</dd>
           <dt>季節と日の当たり方</dt>
           <dd>惑星の位置と自転の軸から、このアプリで計算。太陽の光の強さと大きさ: <a href="https://arxiv.org/abs/1510.07674" target="_blank" rel="noopener">国際天文学連合 IAU の決議(2015年)</a>。解説の文は、NASA・ESA のページと論文をもとに書きました。それぞれの出典は、太陽系の地図の「季節」にあります</dd>
+          <dt>実習</dt>
+          <dd>答え合わせで比べる値は、NASA・ESA のページと論文の値。題ごとの出典は、太陽系の地図の「実習」の、ノートの終わりにあります</dd>
           <dt>星空</dt>
           <dd>星: <a href="https://heasarc.gsfc.nasa.gov/W3Browse/star-catalog/bsc5p.html" target="_blank" rel="noopener">輝星カタログ 第5版</a>(Hoffleit・Warren 1991、NASA HEASARC)。距離 = van Altena ほか(1995)の視差と、論文の値。名前 = <a href="https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt" target="_blank" rel="noopener">国際天文学連合 IAU の一覧</a>(CC BY)。惑星の明るさ = <a href="https://arxiv.org/abs/1808.01973" target="_blank" rel="noopener">Mallama・Hilton(2018)</a>の式</dd>
           <dd>星座: 線と、名前の位置 = <a href="https://github.com/ofrohn/d3-celestial" target="_blank" rel="noopener">d3-celestial</a>(© 2015 Olaf Frohn、BSD 3-Clause)、境界 = Delporte(1930)と Roman(1987)、日本語の名前 = 国立天文台。This app makes use of data from the <a href="https://doi.org/10.26093/cds/vizier" target="_blank" rel="noopener">VizieR</a> catalogue access tool, CDS, Strasbourg, France</dd>

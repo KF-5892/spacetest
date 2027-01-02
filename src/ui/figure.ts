@@ -1,3 +1,5 @@
+import type { PlanetKind } from '../sky/bodies';
+
 // 図と表を組み立てるときの、小さな道具
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -8,6 +10,11 @@ export function make<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', n
   if (name) node.className = name;
   return node;
 }
+
+// 図や一覧での、惑星と月の色
+export const COLORS: Record<PlanetKind | 'moon', string> = {
+  mercury: '#b9b1a7', venus: '#f0dca4', earth: '#7fc4ff', moon: '#cfd3da', mars: '#f08a5c', jupiter: '#e2c39a', saturn: '#efd98f', uranus: '#9fe3e0', neptune: '#7da2ff',
+};
 
 // 出典へのリンクを、「、」でつなぐ
 export const linked = (sources: readonly (readonly [name: string, url: string])[]): (string | HTMLElement)[] => sources.flatMap(([name, url], i) => {

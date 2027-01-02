@@ -665,6 +665,8 @@ button.secondary {
   cursor: pointer;
   transition: transform 0.15s, box-shadow 0.15s, background 0.15s;
 }
+@media (max-width: 1060px) { .menu-buttons .secondary { padding: 14px 28px; } }
+@media (min-width: 641px) and (max-width: 980px) and (min-height: 481px) { .menu-buttons #start-btn { margin: 0 20%; } } /* 搭乗のほかの3つを、次の行に並べる */
 button.secondary:hover {
   transform: scale(1.04);
   background: rgba(30, 60, 104, 0.8);
@@ -1176,11 +1178,12 @@ body.touch #planets button { pointer-events: none; } /* 指には小さすぎる
 body:not(.free-mode) #chart-btn { display: none; }
 
 /* ---- 太陽系の地図(FR-71)と、衛星の位置(FR-78) ---- */
-#chart { z-index: 22; }
+#chart { z-index: 22; flex-direction: column; gap: 6px; }
 body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: hidden; }
 #chart .panel {
   width: min(1040px, calc(100vw - 20px));
   max-width: none;
+  min-height: 0;
   max-height: calc(100dvh - 16px);
   padding: 16px 22px 18px;
   overflow-y: auto;
@@ -1295,7 +1298,7 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 #moons-events .now button { font-weight: 700; color: #ffd27f; }
 @media (hover: hover) { #moons-events button:hover { color: #fff; text-decoration: underline; } }
 #chart:not([data-tab="now"], [data-tab="moons"]) .chart-now, #chart:not([data-tab="facts"]) .chart-compare, #chart:not([data-tab="season"]) .chart-season,
-#chart:not([data-tab="inside"]) .chart-inside, #chart:not([data-tab="field"]) .chart-field, #chart:not([data-tab="craft"]) .chart-craft, #chart:not([data-tab="rock"]) .chart-rock,
+#chart:not([data-tab="inside"]) .chart-inside, #chart:not([data-tab="field"]) .chart-field, #chart:not([data-tab="craft"]) .chart-craft, #chart:not([data-tab="rock"]) .chart-rock, #chart:not([data-tab="lab"]) .chart-lab,
 .wait:empty, :is(.chart-field, .chart-craft, .chart-rock, .chart-season):not(.ready) > :not(.wait), /* 図の部品を読み込むまで */
 #chart:not([data-tab="now"]) .for-planets, #chart:not([data-tab="moons"]) .for-moons { display: none; }
 /* 内部のつくり(FR-79)と、磁場(FR-80) */
@@ -1624,18 +1627,21 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
   #chart .panel { padding: 12px 12px 14px; }
   .chart-head { gap: min(8px, 1.8vw); }
   .chart-head h2 { font-size: min(15px, 4.1vw); letter-spacing: 0.02em; }
-  /* 8つの見出しと閉じるボタンを、1行に収める */
+  /* 9つの見出しと閉じるボタンを、1行に収める。358px 以下では、見出しを2段にする */
   .chart-head .choice { gap: 0; }
   .chart-head .choice button { padding: 5px min(12px, 1.5vw); }
-  @media (max-width: 540px) {
+  @media (max-width: 580px) {
     .chart-head h2 span { display: none; }
-    .chart-head .choice button { padding: 5px min(8px, (100vw - 362px) / 16); }
+    .chart-head .choice button { padding: 5px min(8px, (100vw - 388px) / 18); }
   }
   @media (max-width: 430px) {
     .chart-head h2 { display: none; }
-    .chart-head .choice button { padding: 5px min(8px, (100vw - 300px) / 16); }
+    .chart-head .choice button { padding: 5px min(8px, (100vw - 326px) / 18); }
   }
-  @media (max-width: 358px) { .chart-head .choice button { padding: 5px 1vw; font-size: 11px; letter-spacing: 0; } }
+  @media (max-width: 358px) {
+    .chart-head .choice { flex-wrap: wrap; border-radius: 18px; }
+    .chart-head .choice button { flex: 1 0 18%; padding: 5px 2px; }
+  }
   :is(.chart-view, .chart-time) .choice button { padding: 5px min(13px, 2.1vw); }
   #moons-looks span { display: none; }
   /* 輪切りの図は2段にして、横へ送る */
@@ -1710,7 +1716,7 @@ body.free-mode.card-open #card { display: block; }
 #card dl div { display: flex; justify-content: space-between; gap: 12px; }
 #card dt { color: var(--dim); }
 #card dd { margin: 0; color: var(--cyan); font-variant-numeric: tabular-nums; }
-:is(#card-more, #card-land) {
+:is(#card-more, #card-land, #card-lab) {
   display: block;
   width: 100%;
   min-height: 34px;
@@ -1724,8 +1730,8 @@ body.free-mode.card-open #card { display: block; }
   border-radius: 999px;
   cursor: pointer;
 }
-:is(#card-more, #card-land).hidden { display: none; }
-@media (hover: hover) { :is(#card-more, #card-land):hover { background: rgba(127, 212, 255, 0.26); } }
+:is(#card-more, #card-land, #card-lab).hidden { display: none; }
+@media (hover: hover) { :is(#card-more, #card-land, #card-lab):hover { background: rgba(127, 212, 255, 0.26); } }
 /* 大気の成分と、高さごとの気温のグラフ */
 .card-gases { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; margin-bottom: 8px; }
 .card-gases .gas-bar { grid-column: 1 / -1; height: 8px; margin-bottom: 4px; }
@@ -2177,10 +2183,15 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
     letter-spacing: 0.14em;
     white-space: nowrap;
   }
+  .menu-buttons .secondary { padding: 0 20px; letter-spacing: 0.08em; }
   .menu-sub { margin-top: 10px; letter-spacing: 0.04em; }
   .footnote { margin-top: 4px; letter-spacing: 0.04em; }
 }
 @media (max-width: 640px) and (orientation: portrait) {
+  /* 搭乗のほかの3つを、1行に並べる */
+  .menu-buttons { gap: 10px 7px; }
+  .menu-buttons #start-btn { margin: 0 20%; }
+  .menu-buttons .secondary { padding: 0 min(13px, 3.4vw); font-size: 14px; letter-spacing: 0.03em; }
   /* 切り開いている間は、降りる場所の列と操作の案内をしまって、切り口を広く見せる */
   body:has([data-view="inside"][aria-pressed="true"]) #landings { display: none; }
   body.touch #free-info:has(#readout:is(.inside, .field, .told, .craft)) .fi-touch { position: absolute; visibility: hidden; }
@@ -2269,6 +2280,11 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
 @media (max-height: 320px) and (orientation: landscape) {
   body.touch #readout { font-size: 11px; line-height: 1.28; }
   body.touch #readout:has(.ro-place:not(:empty)):has(.ro-ground:not(:empty)) .ro-scale { display: none; }
+  /* 入口は、出典のボタンまで、送らずに見えるように詰める */
+  .route-of-day { margin-top: 3px; }
+  .menu-buttons { margin-top: 6px; }
+  .menu-sub { margin-top: 1px; }
+  body.touch .comfort { margin-top: 0; padding: 6px 13px; }
 }
 /* 横幅の足りないスマホでは、断面図を広げている間は、操縦装置をしまって横いっぱいに使う */
 @media (max-width: 760px) and (max-height: 480px) and (orientation: landscape) {

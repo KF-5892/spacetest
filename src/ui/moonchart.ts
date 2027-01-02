@@ -7,14 +7,13 @@ import { monthOf, orbitOf, satelliteAt } from '../sky/orbits';
 import { Sighting, WATCHED, isWatched, moonsOf, phenomenaOn } from '../sky/phenomena';
 import type { Watched } from '../sky/phenomena';
 import { SATELLITES } from '../sky/satellites';
-import { Labels, draw, make } from './figure';
+import { COLORS, Labels, draw, make } from './figure';
 
 // ============================================================
 // 衛星の位置の図(FR-78)。地球から望遠鏡で見た並びと、惑星の北から見下ろした並びを描き、その日の食・掩蔽・経過を一覧にする
 // ============================================================
 
 type Look = 'sky' | 'close' | 'disc' | 'north'; // 地球から / その内側を拡大 / 惑星の円盤を拡大 / 惑星の北から
-const COLORS: Record<Watched, string> = { mars: '#f08a5c', jupiter: '#e2c39a', saturn: '#efd98f', uranus: '#9fe3e0', neptune: '#7da2ff' };
 // 円盤を拡大したときの色。明るい衛星と黒い影の、どちらも見えるように暗くする
 const DIM: Record<Watched, string> = { mars: '#a0593a', jupiter: '#96805f', saturn: '#9c8b52', uranus: '#5f9492', neptune: '#4a66b3' };
 const RING = [74500, 136780] as const; // 土星の輪の、内と外の半径(km)

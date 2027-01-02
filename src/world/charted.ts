@@ -38,7 +38,7 @@ export interface Readout extends Spot {
   inside?: Depth; // 切り口に当たったときの、内部の様子。緯度と経度は、中心から見た向き
   field?: Reading & { unit: 'nT' | 'µT' }; // 磁場の地図か磁力線を出しているときの、そこの磁場と、書くときの単位
   rock?: { unit: Unit | null; color: string | null }; // 地質図を出しているときの、そこの単元と、塗ってある色。地図のない所では null
-  sun?: { mean: number; color: string; lines: readonly string[] }; // 日当たりの地図を出しているときの、1日の平均の日光(W/m2)と、塗ってある色と、昼の長さなど
+  sun?: { mean: number; high: number; hour: number; color: string; lines: readonly string[] }; // 日当たりの地図を出しているときの、1日の平均の日光(W/m2)と、いまの太陽の高さ(度)と時刻と、塗ってある色と、昼の長さなど
   craft?: Mission; // 探査機の印に当たったときの、その記録
   note?: string; // 値についての断り書き
 }

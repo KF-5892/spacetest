@@ -22,6 +22,7 @@ export interface HudCallbacks {
   onPause(): void;
   onQuality(): void;
   onChart(): void; // 太陽系の地図を開く
+  onLabs(): void;  // その「実習」を開く
   onPlanet(kind: PlanetKind): void; // 計器盤で惑星を選んだ
 }
 
@@ -104,6 +105,7 @@ export class Hud {
     bind(this.qualityButton, () => cb.onQuality());
     bind(el<HTMLButtonElement>('chart-btn'), () => cb.onChart());
     el<HTMLButtonElement>('planets-btn').addEventListener('click', () => cb.onChart());
+    el<HTMLButtonElement>('labs-btn').addEventListener('click', () => cb.onLabs());
     // iPadの全画面は、下へなぞると終わってしまうので使わない。iPhoneには全画面がない
     const full = el<HTMLButtonElement>('full-btn');
     if (!document.fullscreenEnabled || CSS.supports('-webkit-touch-callout', 'none')) full.remove();

@@ -109,12 +109,13 @@ export class SunMap {
     const part = (12 * half) / Math.PI;
     const turn = (lon - eastOf(sun)) * (backward(kind) ? -1 : 1); // 太陽が真上に来ている経度から、昼すぎの側へ測った角度
     const high = 90 - radToDeg(up.angleTo(sun));
+    const hour = euclideanModulo(turn / 15 + 12, 24);
     return {
-      mean, color: `rgb(${sunColor(mean / most)})`,
+      mean, high, hour, color: `rgb(${sunColor(mean / most)})`,
       lines: [
         `1日の平均 ${three(mean)} W/m²`,
         half === 0 ? '1日じゅう夜(極夜)' : `${half === Math.PI ? '1日じゅう昼' : `昼 ${lengthText((dayOf(kind) * half) / Math.PI)}`}(${lost > 1 / 120 ? `うち食 ${lengthText(lost)}` : half === Math.PI ? '白夜' : `${hourText(12 - part)}〜${hourText(12 + part)}`})`,
-        `いま ${hourText(euclideanModulo(turn / 15 + 12, 24))} ${this.dark && high > 0 ? `${BODIES[homeOf(kind)].name}の影の中(食)` : `太陽${high < 0 ? 'は地平線の下' : 'の高さ'} ${number(Math.abs(high), 1)}°`}`,
+        `いま ${hourText(hour)} ${this.dark && high > 0 ? `${BODIES[homeOf(kind)].name}の影の中(食)` : `太陽${high < 0 ? 'は地平線の下' : 'の高さ'} ${number(Math.abs(high), 1)}°`}`,
       ],
     };
   }

@@ -595,6 +595,13 @@ export class SeasonChart {
     ...(known ? [] : [make('small', '暦の範囲(1950〜2050年)の外なので、日付は、ここへは移せません')]), ...(shadeOf(kind, sun) ? [make('small', '惑星の影に入って暗くなる分(食)は、引いていません。惑星に向いた側では、これより少なくなります')] : []));
   }
 
+  // 実習(FR-84)で読む値。図の下に書いてある、選んだ緯度の1年の平均。自転と公転の合う水星・金星では、読まない
+  get state(): { kind: BodyKind; lat: number; mean: number } | null {
+    const { kind, lat, suns } = this;
+    if (!suns.length || slow(kind)) return null;
+    return { kind, lat, mean: this.mark === 'sun' ? this.meanOf(clamp(round(90 - lat), 0, ROWS - 1)) : this.yearly(uprightOf(kind, lat)) };
+  }
+
   // 1年の平均の日光。昼の長さを塗っているときに使う。lat は、地面の向きの緯度
   private yearly(lat: number): number {
     return this.suns.slice(1).reduce((sum, sun) => sum + dailySun(sun, lat), 0) / (COLS - 1);

@@ -13,12 +13,14 @@ import type { Sky } from '../sky/stars';
 import type { Spot } from '../world/charted';
 import type { CraftChart } from './craftchart';
 import type { FieldChart } from './fieldchart';
-import { Labels, draw, make } from './figure';
+import { COLORS, Labels, draw, make } from './figure';
 import { InsideChart } from './insidechart';
 import { MoonChart } from './moonchart';
+import type { LabChart } from './labchart';
 import type { Ground, RockChart } from './rockchart';
 import { saveCsv } from './save';
 import type { SeasonChart } from './seasonchart';
+import type { Stage } from './task';
 
 // ============================================================
 // 太陽系の地図(FR-71)。その日の惑星の並びを北から見下ろし、行き先を選ぶ。
@@ -31,13 +33,9 @@ const SCALES: Record<Scale, (au: number) => number> = { // 太陽からの距離
   true: (au) => au / 31,
   inner: (au) => au / 1.72,
 };
-const COLORS: Record<PlanetKind, string> = {
-  mercury: '#b9b1a7', venus: '#f0dca4', earth: '#7fc4ff', mars: '#f08a5c', jupiter: '#e2c39a', saturn: '#efd98f', uranus: '#9fe3e0', neptune: '#7da2ff',
-};
 const RIM = 15; // 選んだ印の輪の半径(px)
 const NAKED = 6.5; // 暗い空で、肉眼で見える限りの明るさ(等級)
 const DOTS: Record<PlanetKind, number> = { mercury: 4, venus: 5, earth: 5, mars: 4.5, jupiter: 8, saturn: 7.5, uranus: 6.5, neptune: 6.5 };
-const MOON_COLOR = '#cfd3da';
 
 // 着いたら見せるもの。内部なら切り開き、磁場なら磁力線を描き、探査なら探査機の印を、地質なら地質図を、季節なら日当たりの地図を出す
 export type Opening = 'inside' | 'field' | 'craft' | 'rock' | 'season' | null;
@@ -48,9 +46,10 @@ interface Late {
   craft: CraftChart;
   rock: RockChart;
   season: SeasonChart;
+  lab: LabChart;
 }
 const LATE: Record<keyof Late, readonly [what: string, tab: string]> = {
-  field: ['磁場の図', '磁場'], craft: ['探査機の記録', '探査'], rock: ['地質の記録', '地質'], season: ['季節の図', '季節'],
+  field: ['磁場の図', '磁場'], craft: ['探査機の記録', '探査'], rock: ['地質の記録', '地質'], season: ['季節の図', '季節'], lab: ['実習', '実習'],
 };
 
 interface Callbacks {
@@ -58,6 +57,7 @@ interface Callbacks {
   onRocks(kind: BodyKind, ground: Ground): void; // 地質図を見せる
   onSun(kind: BodyKind, spot: Spot | null): void; // 日当たりの地図を見せる。spot は、見下ろす所
   onShow(open: boolean): void;
+  stage: Stage; // 実習で、景色を見て測る
 }
 
 export class Chart {
@@ -78,7 +78,8 @@ export class Chart {
   private readonly inside: InsideChart;
   private readonly late: Partial<Late> = {};
   private one: Mission | null = null; // 開いたら選んでおく探査機
-  private tab = 'now'; // now: 惑星の位置、moons: 衛星の位置、season: 季節、rock: 地質、inside: 内部、field: 磁場、craft: 探査、facts: 比較
+  private lab: string | null = null;  // 開いたら選んでおく実習か、その天体
+  private tab = 'now'; // now: 惑星の位置、moons: 衛星の位置、season: 季節、rock: 地質、inside: 内部、field: 磁場、craft: 探査、facts: 比較、lab: 実習
   private scale: Scale = 'even';
   private chosen: BodyKind = 'jupiter';
   private aim: BodyKind = 'jupiter'; // 開いたときに選んでおく行き先
@@ -86,6 +87,7 @@ export class Chart {
   private here: BodyKind | null = null;
   private drawn = NaN; // 図に描いてある日時
   private listed = 0;  // 表を書き直すまでの時間
+  private owed = false; // 表が、図の日時より遅れているか
   private half = 160;  // 図の半分の大きさ(px)
   private sky: Sky | null = null; // 惑星が見える星座を調べるのに使う
   private returnTo: HTMLElement | null = null;
@@ -149,6 +151,22 @@ export class Chart {
       const { SeasonChart } = await import('./seasonchart');
       return () => { this.late.season = new SeasonChart(this.clock, this.pick, (kind, spot) => { this.show(false); this.cb.onSun(kind, spot); }); };
     },
+    lab: async () => {
+      const { LabChart } = await import('./labchart');
+      const { stage } = this.cb;
+      return () => {
+        this.late.lab = new LabChart({
+          ...stage,
+          probe: () => ({ ...stage.probe(), date: this.clock.date, tab: this.open ? this.tab : null, year: this.late.season?.state ?? null }),
+          shift: (date) => (this.open ? this.clock.set(date) : stage.shift(date)),
+          look: (tab, kind) => this.showOn(tab, kind, stage.probe().here),
+          back: () => this.show(false),
+          note: (id) => this.showLab(id, stage.probe().here),
+          hold: (still) => { this.clock.still = still; },
+        });
+        this.late.lab.place(this.open);
+      };
+    },
   };
   private async load(tab: keyof Late): Promise<void> {
     const part = this.panel.querySelector(`.chart-${tab}`)!;
@@ -183,6 +201,7 @@ export class Chart {
     this.panel.classList.toggle('hidden', !open);
     this.panel.inert = !open;
     document.body.classList.toggle('charting', open);
+    this.late.lab?.place(open);
     if (open) {
       this.play(0);
       loadSky().then((sky) => { this.sky = sky; this.drawn = NaN; this.listed = 0; }, (error) => console.warn('星のデータを読み込めませんでした', error));
@@ -201,7 +220,7 @@ export class Chart {
   }
 
   // kind の図を開く。one は、選んでおく探査機
-  showOn(tab: NonNullable<Opening>, kind: BodyKind, here: BodyKind | null, one: Mission | null = null): void {
+  showOn(tab: NonNullable<Opening> | 'now' | 'moons', kind: BodyKind, here: BodyKind | null, one: Mission | null = null): void {
     this.show(true, here);
     this.chosen = kind;
     this.picked = true;
@@ -209,11 +228,25 @@ export class Chart {
     this.turnTo(tab);
   }
 
+  // 実習のノートを開く。key は、題の名前か天体。null なら、前に見ていた題
+  showLab(key: string | null, here: BodyKind | null): void {
+    this.lab = key;
+    this.show(true, here);
+    this.turnTo('lab');
+  }
+
+  // 途中の実習をやめる。記録は残る
+  quit(): void {
+    this.late.lab?.quit();
+  }
+
   update(dt: number): void {
+    this.late.lab?.update(dt);
     if (!this.open) return;
     this.listed -= dt;
-    if (this.clock.date === this.drawn || (this.clock.rate === 1 && this.clock.date - this.drawn < 60000 && this.clock.date > this.drawn)) return;
-    this.redraw();
+    const { date, rate } = this.clock;
+    const same = date === this.drawn || (rate === 1 && date - this.drawn < 60000 && date > this.drawn);
+    if (!same || (this.owed && this.listed <= 0)) this.redraw();
   }
 
   private redraw(): void {
@@ -222,6 +255,7 @@ export class Chart {
     if (document.activeElement !== this.hour) this.hour.value = new Date(this.clock.date).toISOString().slice(11, 16);
     const listing = this.listed <= 0; // 表は、読めるようにゆっくり書き換える
     if (listing) this.listed = 0.2;
+    this.owed = !listing;
     if (this.tab === 'now') this.place(listing);
     if (this.tab === 'moons') {
       this.moons.place(this.chosen, listing);
@@ -272,7 +306,7 @@ export class Chart {
     if (moved) this.moons.build(this.size);
     this.go.textContent = kind === this.here ? `${BODIES[kind].name}にいます` : `${BODIES[kind].name}へ行く`;
     this.go.disabled = kind === this.here;
-    const { field, craft, rock, season } = this.late;
+    const { field, craft, rock, season, lab } = this.late;
     if (this.tab === 'inside') this.inside.show(kind, kind === this.here);
     if (this.tab === 'field') field?.show(kind, this.here);
     if (this.tab === 'craft' && craft) {
@@ -281,6 +315,10 @@ export class Chart {
     }
     if (this.tab === 'rock') rock?.show(kind, this.here);
     if (this.tab === 'season') season?.show(kind, this.here);
+    if (this.tab === 'lab' && lab) {
+      lab.show(this.lab);
+      this.lab = null;
+    }
     this.listed = 0;
     this.drawn = NaN;
   }
@@ -354,7 +392,7 @@ export class Chart {
       const row = make('tr', '', kind === chosen ? 'chosen' : '');
       const name = make('th');
       const button = make('button', BODIES[kind].name);
-      button.style.setProperty('--dot', kind === 'moon' ? MOON_COLOR : COLORS[kind]);
+      button.style.setProperty('--dot', COLORS[kind]);
       name.append(button);
       row.append(name, make('td', distanceText(sun * AU_KM)), make('td', earth === null ? '─' : distanceText(earth * AU_KM)), make('td', earth === null ? '─' : lightText(earth * LIGHT_AU)));
       row.addEventListener('click', () => this.pick(kind));
@@ -401,7 +439,7 @@ export class Chart {
       const cx = x + wide / 2;
       const flat = BODIES[kind].polar / BODIES[kind].equator;
       if (kind === 'saturn') draw('ellipse', { cx, cy: 90, rx: r * 1.93, ry: r * 0.5, class: 'ring', 'stroke-width': r * 0.62 }, sizes);
-      draw('ellipse', { cx, cy: 90, rx: Math.max(r, 0.8), ry: Math.max(r * flat, 0.8), fill: kind === 'moon' ? MOON_COLOR : COLORS[kind] }, sizes);
+      draw('ellipse', { cx, cy: 90, rx: Math.max(r, 0.8), ry: Math.max(r * flat, 0.8), fill: COLORS[kind] }, sizes);
       draw('text', { x: cx, y: 188 }, sizes).textContent = BODIES[kind].name;
       x += wide + 8;
     }

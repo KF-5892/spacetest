@@ -1,0 +1,166 @@
+/* ============================================================
+   実習(FR-84)の、測る帯とノート。初めて「実習」を開いたときに、ui/labchart.ts と一緒に読み込む
+   ============================================================ */
+
+/* ---- 実習の、測る帯(FR-84): 手順と、いまの読みと、記録のボタン。太陽系の地図を開いている間は、その下の端に出す ---- */
+#task {
+  display: grid;
+  grid-template: "head tools" auto "say say" auto "now now" auto "why why" auto "acts acts" auto / minmax(0, 1fr) auto;
+  flex: none;
+  box-sizing: border-box;
+  width: min(560px, 100%);
+  padding: 7px 8px 9px 14px;
+  text-align: left;
+  color: #dfeaff;
+  background: rgba(4, 10, 22, 0.86);
+  border: 1px solid rgba(159, 240, 191, 0.5);
+  border-radius: 12px;
+  pointer-events: auto;
+}
+#chart > #task { width: min(1040px, calc(100vw - 20px)); background: #0a1c1c; }
+#task.hidden, #chart[data-tab="lab"] > #task, #task [hidden], #task :empty:not(path) { display: none; }
+.task-head { display: flex; align-items: center; gap: 8px; min-width: 0; grid-area: head; }
+.task-head small { flex: none; padding: 1px 8px; font-size: 11px; font-weight: 700; color: #04140a; background: #9ff0bf; border-radius: 999px; }
+.task-head b { min-width: 0; overflow: hidden; font-size: 14px; white-space: nowrap; text-overflow: ellipsis; color: #fff; }
+.task-tools { display: flex; gap: 4px; margin-left: 6px; grid-area: tools; }
+#task p { margin: 3px 6px 0 0; font-size: 12.5px; line-height: 1.6; }
+#task .task-say { grid-area: say; }
+#task .task-now { display: flex; align-items: center; gap: 8px; min-height: 26px; grid-area: now; font-size: 15px; line-height: 1.4; font-variant-numeric: tabular-nums; color: #fff; }
+.task-now svg { flex: none; width: 26px; height: 26px; }
+#task .task-why { display: block; min-height: 1.6em; margin-top: 0; grid-area: why; color: #ffd27f; }
+#task:is(.fit, .done) .task-now { color: #9ff0bf; }
+.task-acts { display: flex; align-items: center; gap: 5px; margin: 5px 6px 0 0; grid-area: acts; }
+.task-steps { display: flex; gap: 4px; }
+#task button {
+  min-height: 30px;
+  padding: 0 11px;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  color: #cfe7ff;
+  background: rgba(127, 212, 255, 0.14);
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+body.touch #task button { min-height: 38px; }
+@media (hover: hover) { #task button:not(:disabled):hover { background: rgba(127, 212, 255, 0.28); } }
+#task .task-main { flex: 1; min-width: 0; overflow: hidden; font-size: 13.5px; font-weight: 700; text-overflow: ellipsis; color: #04140a; background: #9ff0bf; }
+@media (hover: hover) { #task .task-main:not(:disabled):hover { background: #c5f8d8; } }
+#task .task-main:disabled { color: #8fa3bd; background: rgba(159, 240, 191, 0.12); cursor: default; }
+#task .task-close { padding: 0 10px; font-size: 18px; line-height: 1; background: none; }
+body.tasking .fi-touch { display: none; } /* 測る間は、帯の言葉が案内になる */
+/* 右の地図の欄と並ばない幅では、左へ寄せる */
+@media (min-width: 901px) and (max-width: 1160px) and (min-height: 481px) {
+  #free-info > #task { align-self: flex-start; max-width: calc(92vw - 290px); }
+}
+@media (max-width: 900px), (max-height: 480px) { body.map-open #free-info > #task { display: none; } }
+
+/* 小さな画面では、測る間、ほかの案内をしまって、照準にかからないように置く */
+@media (max-width: 640px), (max-height: 480px) {
+  body.tasking :is(.fi-target, .fi-actions, #readout) { display: none; }
+  #task { padding: 3px 4px 5px 11px; }
+  #task p { margin-top: 1px; font-size: 12px; line-height: 1.42; }
+  #task .task-now { min-height: 21px; margin-top: 1px; font-size: 14px; }
+  .task-now svg { width: 21px; height: 21px; }
+  #task .task-why { min-height: 0; }
+  #task .task-why:empty, #task:is(.fit, .done) .task-say { display: none; }
+  .task-acts { margin: 4px 4px 0 0; }
+  .task-head b { font-size: 13px; }
+  #task button { padding: 0 min(10px, 2.5vw); }
+  body.touch #task button { min-height: 36px; }
+  body.touch #task .task-tools button { min-height: 34px; }
+}
+@media (max-width: 640px) and (orientation: portrait) {
+  /* 線を引く間は、操縦装置もしまって、測る道具を下へ移す */
+  body.tasking.measuring #ruler { order: 1; margin-top: auto; }
+  body.touch.tasking.measuring.free-mode :is(#stick, #thrusters) { display: none; }
+  body.touch.tasking.measuring #free-info { bottom: calc(var(--console) + 12px); }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  /* 横向きでは、上の端に3行で置く。説明は、始めるまでは手順、始めたら次にすること */
+  body.tasking :is(#chart-btn, #full-btn, #quality-btn, #sound) { visibility: hidden; }
+  #task { grid-template: "head now tools" auto "say say say" auto "why why why" auto "acts acts acts" auto / minmax(0, 1fr) auto auto; column-gap: 12px; }
+  #free-info > #task { position: fixed; top: calc(var(--arch) + 5px); left: calc(var(--left) + 104px); right: calc(var(--right) + 8px); width: auto; }
+  #task .task-now { margin: 0; }
+  /* 手順の番号と名前は、入りきるときだけ出す(入らない物は、次の行へ送られて隠れる) */
+  .task-head { align-content: flex-start; flex-wrap: wrap; align-self: center; height: 20px; overflow: hidden; }
+  .task-head::before { content: ""; width: 0; height: 20px; margin-right: -8px; }
+  #task:not(.moved) .task-why, #task.moved .task-say:has(~ .task-why:not(:empty)) { display: none; }
+  .task-acts { margin-top: 3px; }
+  body.touch #task button { min-height: 34px; }
+}
+
+/* 実習のノート(FR-84) */
+.lab-body { display: flex; align-items: flex-start; gap: 24px; }
+.lab-list { flex: 0 0 286px; display: flex; flex-direction: column; gap: 3px; }
+.lab-list button { display: flex; align-items: center; gap: 10px; padding: 7px 10px; font: inherit; text-align: left; color: #e6f2ff; background: none; border: 1px solid transparent; border-radius: 9px; cursor: pointer; }
+.lab-list button::before { content: ""; flex: none; width: 10px; height: 10px; background: var(--dot); border-radius: 50%; }
+.lab-list span { flex: 1; font-size: 13px; line-height: 1.45; }
+.lab-list small { display: block; font-size: 11px; color: #a9bddd; }
+.lab-list em { flex: none; font-size: 11px; font-style: normal; color: #9ff0bf; }
+.lab-list button[aria-pressed="true"] { background: rgba(159, 240, 191, 0.12); border-color: rgba(159, 240, 191, 0.6); }
+@media (hover: hover) { .lab-list button:not([aria-pressed="true"]):hover { border-color: rgba(207, 231, 255, 0.5); } }
+@media (min-width: 761px) and (min-height: 600px) { .lab-list { position: sticky; top: 0; } } /* ノートを読み進めても、一覧を残す */
+@media (min-width: 761px) and (min-height: 600px) and (max-height: 660px) { .lab-list { max-height: calc(100vh - 52px); overflow-y: auto; } }
+.lab-sheet { flex: 1; min-width: 0; }
+.lab-sums { scroll-margin-top: 16px; }
+#chart .lab-sheet h3 { margin: 16px 2px 4px; font-size: 13px; color: #9ff0bf; }
+#chart .lab-sheet .lab-title { margin: 6px 2px 0; font-size: 19px; line-height: 1.5; color: #fff; }
+.lab-title small { display: block; font-size: 12px; font-weight: 400; color: #a9bddd; }
+.lab-sheet .chart-text { margin: 4px 2px 8px; font-size: 13px; line-height: 1.8; }
+.lab-back { display: none; }
+.lab-guess { margin: 10px 0 0; padding: 10px 12px; background: rgba(159, 240, 191, 0.07); border-radius: 10px; }
+.lab-guess p { margin: 0 0 8px; font-size: 13px; line-height: 1.7; color: #e6f2ff; }
+.lab-guess .lab-reply { margin: 8px 0 0; color: #ffd27f; }
+.lab-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.lab-choices button { min-height: 32px; padding: 3px 14px; font: inherit; font-size: 12.5px; color: #cfe7ff; background: rgba(127, 212, 255, 0.1); border: 1px solid rgba(127, 212, 255, 0.35); border-radius: 16px; cursor: pointer; }
+.lab-choices button[aria-pressed="true"] { color: #1d1400; background: #ffd27f; border-color: #ffd27f; }
+.lab-choices button:disabled { cursor: default; }
+.lab-choices .right { border-color: #9ff0bf; box-shadow: 0 0 0 1px #9ff0bf; }
+.lab-idea { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
+.lab-idea > p { flex: 1 1 250px; }
+.lab-figure { flex: 0 1 380px; display: block; width: 100%; max-width: 420px; }
+.lab-figure text { font-size: 11px; font-variant-numeric: tabular-nums; fill: #dfeaff; text-anchor: middle; }
+.lab-figure .start { text-anchor: start; }
+.lab-figure .end { text-anchor: end; }
+.lab-figure .strong { font-weight: 700; fill: #fff; }
+.lab-figure .tick { fill: #a9bddd; }
+.lab-figure .dark { font-weight: 700; fill: #1d0a06; }
+.lab-figure .mine { font-weight: 700; fill: #fff; paint-order: stroke; stroke: #040914; stroke-width: 3px; }
+#chart .lab-sheet table { width: 100%; margin: 4px 0 8px; font-size: 12.5px; }
+#chart .lab-sheet :is(th, td) { padding: 6px 8px; text-align: left; white-space: normal; }
+#chart .lab-records td:last-child { text-align: right; }
+#chart .lab-sheet .plain { margin: 0 6px 6px 0; }
+#chart .lab-records .plain { height: 28px; margin: 0; white-space: nowrap; }
+.lab-checks small { display: block; font-size: 11px; line-height: 1.5; color: #a9bddd; }
+#chart .lab-checks td:last-child { white-space: nowrap; font-weight: 700; color: #fff; }
+.lab-lines { margin: 4px 0; font-size: 13px; line-height: 1.7; font-variant-numeric: tabular-nums; }
+.lab-lines div { padding: 5px 8px; border-bottom: 1px solid rgba(127, 212, 255, 0.14); }
+.lab-lines dt { font-size: 11.5px; color: #a9bddd; }
+.lab-lines dd { margin: 0; color: #fff; }
+.lab-sheet figure { max-width: 460px; margin: 8px auto 4px; }
+.lab-sheet figure .lab-figure { max-width: none; }
+.lab-sheet figcaption { margin: 4px 2px 0; font-size: 11.5px; line-height: 1.7; color: #a9bddd; }
+.lab-more { margin: 0; padding: 0; list-style: none; }
+.lab-more li { display: flex; align-items: center; gap: 12px; padding: 7px 2px; border-bottom: 1px solid rgba(127, 212, 255, 0.14); }
+.lab-more p { flex: 1; margin: 0; font-size: 12.5px; line-height: 1.7; color: #b9cdee; }
+.lab-more b { display: block; color: #e6f2ff; }
+#chart .lab-more .plain { flex: none; margin: 0; }
+.lab-sheet textarea { box-sizing: border-box; display: block; width: 100%; padding: 8px 10px; font: inherit; font-size: 13px; line-height: 1.7; color: #e6f2ff; background: rgba(10, 20, 38, 0.7); border: 1px solid rgba(127, 212, 255, 0.4); border-radius: 8px; resize: vertical; }
+.lab-sheet .chart-sources { margin: 14px 2px 10px; }
+
+/* 狭い画面では、一覧とノートを、かわるがわる出す */
+@media (max-width: 760px) {
+  .lab-list { flex: 1; }
+  .chart-lab.reading :is(.lab-intro, .lab-list), .chart-lab:not(.reading) .lab-sheet { display: none; }
+  #chart .lab-sheet .lab-back { display: inline-block; margin: 0 0 2px; }
+  #chart .lab-sheet .lab-title { font-size: 17px; }
+  .lab-list button { min-height: 44px; }
+  .lab-choices button { min-height: 40px; border-radius: 20px; }
+  #chart .lab-sheet :is(th, td) { padding: 6px 5px; }
+  #chart .lab-records .plain { height: 36px; }
+}

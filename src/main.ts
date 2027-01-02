@@ -11,6 +11,7 @@ import { Gauges } from './ui/gauges';
 import { Chart } from './ui/chart';
 import type { Opening } from './ui/chart';
 import type { Ground } from './ui/rockchart';
+import type { Stage } from './ui/task';
 import { MapTools, unitParts } from './ui/maptools';
 import { PlaceLabels } from './ui/places';
 import { Ruler, stamp } from './ui/ruler';
@@ -210,7 +211,8 @@ class App {
   private readonly awake = new Awake();
   private readonly sound = new Sound();
   private readonly soundPanel = new SoundPanel(this.sound);
-  private readonly card = new InfoCard((kind, graph) => (graph ? this.chart.showOn(graph, kind, this.here, graph === 'craft' ? this.held : null) : this.visit(kind, 'inside')), (id) => this.landAt(id));
+  private readonly card = new InfoCard((kind, graph) => (graph ? this.chart.showOn(graph, kind, this.here, graph === 'craft' ? this.held : null) : this.visit(kind, 'inside')), (id) => this.landAt(id),
+    (kind) => this.chart.showLab(kind, this.here));
   private readonly gauges = new Gauges(() => this.card.toggleAir());
   private readonly shared: SharedUniforms = {
     uTime: { value: 0 },
@@ -255,6 +257,7 @@ class App {
   private bound: BodyKind | null = null; // 地表から離れて、向かう天体
   private quest: { at: BodyKind; run(): void } | null = null; // その天体に着いたらすること。探査機が降りた所や、選んだ土地の上へ飛ぶ
   private dark = false;                  // そばにいる衛星が、惑星の影に入っているか
+  private outside: Outside | null = null; // 機体の外の様子
   private marks: (Mark | null)[] = [];
   private readonly touchdown = new THREE.Vector3(); // 降りた直後にいた所
   private home = HOME_REACH; // そこからこの距離までは、降りた場所そのものの解説を出す
@@ -382,6 +385,7 @@ class App {
       onPause: () => this.togglePause(),
       onQuality: () => this.toggleQuality(),
       onChart: () => this.chart.show(true, this.here),
+      onLabs: () => this.chart.showLab(null, this.here),
       onPlanet: (kind) => this.visit(kind),
     });
     this.controls = new Controls(canvas, {
@@ -396,6 +400,12 @@ class App {
       onRocks: (kind, ground) => this.visitRocks(kind, ground),
       onSun: (kind, spot) => this.visitSun(kind, spot),
       onShow: () => this.letGo(),
+      stage: {
+        probe: () => this.probe(),
+        open: (link) => this.openLink(decode(link)),
+        shift: (date) => this.shift(date),
+        rule: (from) => { this.ruler.start(); this.ruler.pin(from); },
+      },
     });
     this.tools = new MapTools({
       onLayer: (layer) => this.seen?.setLayer(layer),
@@ -472,8 +482,13 @@ class App {
       heavens: this.heavens,
     };
 
-    window.addEventListener('hashchange', () => this.openLink(decode(location.hash)));
-    this.openLink(decode(location.hash));
+    const follow = () => {
+      const lab = /^#lab=([a-z-]+)$/.exec(location.hash); // 実習を開くリンク(FR-84)
+      if (lab) this.chart.showLab(lab[1], this.here);
+      else this.openLink(decode(location.hash));
+    };
+    window.addEventListener('hashchange', follow);
+    follow();
   }
 
   run(): void {
@@ -1078,6 +1093,30 @@ class App {
     this.ruler.show(below.kind, line);
   }
 
+  // ---- 実習(FR-84)で測る ------------------------------------------------
+  // 画面から読み取れる、いまの様子
+  private probe(): ReturnType<Stage['probe']> {
+    const { camera } = this.rig;
+    const ready = this.mode === 'free' && this.seen !== null && !this.transition && !this.voyage;
+    const at = ready ? this.aimed() : null;
+    const aim = at?.inside ? null : at;
+    return {
+      ready, aim, here: this.here, air: this.outside, rule: this.ruler.state,
+      ring: ready && !at ? this.seen!.ringAt?.(camera.position, camera.getWorldDirection(this.camFwd)) ?? null : null,
+      north: aim ? THREE.MathUtils.radToDeg(this.scaleAt(aim).north) : 0,
+      sun: ready && !this.free.surface ? this.region!.noonOn(this.near) : null,
+    };
+  }
+
+  // 見下ろしている所を変えずに、日時だけを移す。天体が自転して、別の所の上へ来てしまわないように
+  private shift(date: number): void {
+    const here = this.region && !this.free.surface ? { ...this.standing(), orbit: this.near, land: null, date } : null;
+    this.clock.set(date);
+    if (!here) return;
+    this.region!.move(this.clock.date);
+    this.stand(here, null);
+  }
+
   private copyLink(): void {
     if (!this.region || this.voyage) return;
     const link = this.linkHere();
@@ -1210,6 +1249,7 @@ class App {
   // forget: 開いたリンクを、アドレスから消すか
   private returnToMenu(forget = true): void {
     if (forget && location.hash) history.replaceState(null, '', location.pathname + location.search);
+    if (forget) this.chart.quit();
     this.ruler.close();
     for (const surface of this.surfaces) surface.close?.();
     this.voyage?.region.close();
@@ -1582,7 +1622,7 @@ class App {
         if (this.seen?.kind === at) run();
       }
     }
-    const here = this.transition || this.voyage || surface ? [] : this.landingsHere();
+    const here = this.transition || this.voyage || surface || this.clock.still ? [] : this.landingsHere(); // 実習の間は、測る帯に場所をゆずる
     this.hud.setLandings(here.length > 0 ? here.map(({ name }) => name) : null, here.findIndex((landing) => landing === this.picks.get(landing.surface.kind)));
 
     // HUDテレメトリ
@@ -1614,9 +1654,10 @@ class App {
     this.hud.setPlanet((trip?.region ?? region).kind);
 
     this.projectMarkers(surface);
-    if (this.card.show(this.transition || trip ? null : this.placeNearby(surface))) this.sound.play('navi');
+    if (this.card.show(this.transition || trip || this.clock.still ? null : this.placeNearby(surface))) this.sound.play('navi'); // 実習の間は、答えの書いてある解説を出さない
     const { pos } = this.free;
     const outside = surface ? surface.sense(pos) : hullAt(pos, region.bodies, region.au, region.sun);
+    this.outside = outside;
     this.gauges.show(outside, dt);
     this.card.feel(outside, diving ? tele.depth : outside.at ?? pos.y / 1000);
     this.soundFree(tele, surface, outside.hpa, charge, warp);
@@ -1749,7 +1790,8 @@ class App {
     }
     const floor = this.dashboard.getBoundingClientRect().top || this.view.y; // 計器盤の裏にある物は、隠す
     shown.forEach((mark, i) => { if (mark && mark.y > floor - 10) shown[i] = null; });
-    const panels = this.sidePanels.map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0);
+    const task = document.getElementById('task'); // 実習の帯は、初めて使うときに作る
+    const panels = [...this.sidePanels, ...(task ? [task] : [])].map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0);
     const under = (mark: Marker) => panels.find((b) => mark.y > b.top - 14 && mark.y < b.bottom + 14 && mark.x + half(mark) > b.left && mark.x - half(mark) < b.right);
     shown.forEach((mark, i) => {
       const box = mark && under(mark);

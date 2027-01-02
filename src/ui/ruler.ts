@@ -30,6 +30,15 @@ interface Drawn { // 画面の上での線(CSSピクセル)
   marks: (readonly [name: string, at: Point])[];
 }
 
+export interface Ruled {
+  on: boolean;
+  kind: BodyKind | null;
+  ends: readonly Spot[]; // 決めた点。2つまで
+  to: Spot | null;       // 線の終わり。選んでいる間は、照準やマウスの先
+  km: number | null;
+  section: Section | null;
+}
+
 const signed = (text: string) => (text.startsWith('−') ? text : `+${text}`);
 
 export class Ruler {
@@ -58,6 +67,7 @@ export class Ruler {
   private kind: BodyKind | null = null; // 線を引いた天体
   private ends: Spot[] = [];            // 決めた点。2つまで
   private path: Path | null = null;     // 描いている線。終わりの点を選んでいる間は、照準やマウスの先まで
+  private to: Spot | null = null;       // その終わり
   private dots: Spot[] = [];
   private hidden: boolean[] = [];
   private section: Section | null = null;
@@ -103,6 +113,12 @@ export class Ruler {
   // 測った線。リンクに入れる
   get line(): readonly [Spot, Spot] | null {
     return this.open && this.ends.length === 2 ? [this.ends[0], this.ends[1]] : null;
+  }
+
+  // 実習(FR-84)で読む値
+  get state(): Ruled {
+    const { active, kind, ends, to, path, profile } = this;
+    return { on: active, kind, ends, to, km: path?.km ?? null, section: profile };
   }
 
   start(): void {
@@ -174,6 +190,7 @@ export class Ruler {
   private reach(to: Spot | null): void {
     const { kind, ends: [from] } = this;
     this.path = kind && from && to ? new Path(kind, from, to) : null;
+    this.to = this.path && to;
     this.dots = this.path ? Array.from({ length: DOTS + 1 }, (_, i) => this.path!.at(i / DOTS)) : [];
     this.wait = 0;
   }

@@ -16,9 +16,10 @@ import type { Sky } from './stars';
 export class Clock {
   date = Date.now();
   rate = 1;
+  still = false; // 実際の時間の流れを止める。実習(FR-84)で、手順の間に空や影が動かないように
 
   tick(dt: number): void {
-    this.set(this.date + dt * 1000 * this.rate);
+    if (!this.still || this.rate !== 1) this.set(this.date + dt * 1000 * this.rate);
   }
 
   set(date: number): void {

@@ -11,7 +11,7 @@ const REFRESH = 0.25; // 選び直す間隔(秒)
 const LEAST = 26;     // これより小さく見える地形の名前は出さない(px)
 const ROW = 24;       // 名前どうしの、上下の間隔(px)。星の名前は星の下か上に、星座の名前は、決まった所かその上下に置く
 // 名前が重ならないようにする表示
-const PANELS = '#toolbar button, #sound summary, .fi-target, #landings, #map, #map-tools, #readout, #ruler, #ruler-layer g, .fi-actions button, .fi-keys, .fi-touch, #stick, #thrusters button, #card, #console, .marker';
+const PANELS = '#toolbar button, #sound summary, .fi-target, #landings, #task, #map, #map-tools, #readout, #ruler, #ruler-layer g, .fi-actions button, .fi-keys, .fi-touch, #stick, #thrusters button, #card, #console, .marker';
 const CHIP = 5; // 内部の層の名前に添える、色の印の幅(px)
 const SEEN: CheckVisibilityOptions = { opacityProperty: true, visibilityProperty: true };
 
@@ -87,15 +87,15 @@ export class PlaceLabels {
       const half = 0.5 * label.title.length * size * (label.look === 'place' ? 0.67 : 1) + (label.color ? CHIP + 8 : 8);
       if (z > 1 || x < half || x > view.x - half) return false;
       const { look, drop, aside } = label;
-      const free = (shift: number) => !taken.some(([a, b, w]) => Math.abs(a - x) < w + half && Math.abs(b - y - shift) < ROW);
+      const free = (shift: number): boolean => {
+        const row = y + shift;
+        return row >= 40 && row <= view.y - 90 && !taken.some(([a, b, w]) => Math.abs(a - x) < w + half && Math.abs(b - row) < ROW)
+          && !panels.some((box) => x + half > box.left && x - half < box.right && row + 10 > box.top && row - 10 < box.bottom);
+      };
       const shift = (look === 'figure' || look === 'lit' ? [0, ROW, -ROW] : look === 'shell' && !aside ? [0, 8, -8, ...(drop ? [drop, -drop] : [])] : [drop, -drop]).find(free);
-      if (shift === undefined) return false;
-      const row = y + shift;
-      if (row < 40 || row > view.y - 90) return false;
-      if (panels.some((box) => x + half > box.left && x - half < box.right && row + 10 > box.top && row - 10 < box.bottom)) return false;
-      if (hidden()) return false;
+      if (shift === undefined || hidden()) return false;
       label.drop = shift;
-      taken.push([x, row, half]);
+      taken.push([x, y + shift, half]);
       out.push(label);
       return true;
     };

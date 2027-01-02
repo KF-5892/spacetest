@@ -51,7 +51,7 @@ export class Controls {
     // 最後に使った入力に合わせて、画面上の操縦装置を出し入れする。ペンはPCの板タブレットでも使うので、数えない
     this.setTouch(window.matchMedia('(pointer: coarse)').matches);
     window.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'pen') this.setTouch(e.pointerType === 'touch'); }, true);
-    window.addEventListener('keydown', (e) => { if (!(e.target instanceof HTMLInputElement)) this.setTouch(false); }, true); // 欄への入力は、画面のキーボードからのこともある
+    window.addEventListener('keydown', (e) => { if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) this.setTouch(false); }, true); // 欄への入力は、画面のキーボードからのこともある
   }
 
   get touch(): boolean {
