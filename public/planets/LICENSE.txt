@@ -26,6 +26,25 @@ mercury-height.bin, venus-height.bin, moon-height.bin, mars-height.bin
     Mars_MGS_MOLA_DEM_mosaic_global_463m                          NASA / GSFC / MIT
 
 --------------------------------------------------------------------------------
+fine/mercury/*, fine/venus/*, fine/moon/*, fine/mars/*, mercury-photo*.webp, moon-photo*.webp, mars-infra*.webp
+(近づいた所の、細かい地図と標高 / detailed maps and heights shown when the view is close)
+
+  USGS Astrogeology Science Center / NASA     https://astrogeology.usgs.gov/search
+    Mercury_MESSENGER_MDIS_Basemap_BDR_Mosaic_Global_166m         NASA / Johns Hopkins APL / Carnegie Institution
+    Mercury_MESSENGER_MDIS_Basemap_MD3Color_Mosaic_Global_665m    NASA / Johns Hopkins APL / Carnegie Institution
+    Mercury_Messenger_USGS_DEM_Global_665m_v2                     USGS / NASA / Johns Hopkins APL / Carnegie Institution
+    Venus_Magellan_C3-MDIR_Global_Mosaic_2025m                    NASA / JPL / USGS
+    Venus_Magellan_Topography_Global_4641m_v02                    NASA / JPL / MIT / USGS
+    Lunar_LRO_LROC-WAC_Mosaic_global_100m_June2013                NASA / GSFC / Arizona State University
+    Lunar_Clementine_UVVIS_750nm_Global_Mosaic_118m_v2.1          NASA / USGS
+    Lunar_LRO_LOLA_Global_LDEM_118m_Mar2014                       NASA / GSFC / MIT
+    Mars_MO_THEMIS-IR-Day_mosaic_global_100m_v12                  NASA / JPL / Arizona State University
+    Mars_HRSC_MOLA_BlendDEM_Global_200mp_v2                       ESA / DLR / FU Berlin, NASA / GSFC, USGS
+      Fergason, R. L., Hare, T. M., & Laura, J. (2018), HRSC and MOLA Blended Digital Elevation Model at 200m v2
+  値のない所は、まわりの明るさと標高で埋めています(金星のレーダーの地図は、面積の約4%)。
+  Gaps are filled from their surroundings (about 4 % of the area of the radar map of Venus).
+
+--------------------------------------------------------------------------------
 sites/*  (降りる場所の写真と標高 / photographs and terrain heights of the landing places)
 
   USGS Astrogeology Science Center / NASA     https://astrogeology.usgs.gov/search
@@ -91,7 +110,10 @@ iapetus*, triton*  (.webp, -height.bin)
     Triton_Voyager2_ClrMosaic_GlobalFill_600m                     NASA / JPL / USGS
 
 --------------------------------------------------------------------------------
-earth-height.bin
+earth-height.bin, fine/earth/*
+
+  グリーンランドと南極は Copernicus DEM GLO-90、ほかは Terrain Tiles を、升目に平均しました。
+  Greenland and Antarctica: Copernicus DEM GLO-90; everything else: Terrain Tiles; averaged into cells.
 
   Terrain Tiles: https://github.com/tilezen/joerd/blob/master/docs/attribution.md
   3DEP data courtesy of the U.S. Geological Survey
@@ -99,6 +121,12 @@ earth-height.bin
   GMTED2010 data courtesy of the U.S. Geological Survey
   ETOPO1: DOC/NOAA/NESDIS/NCEI > National Centers for Environmental Information, NESDIS, NOAA,
   U.S. Department of Commerce
+
+  Copernicus DEM: https://copernicus-dem-90m.s3.amazonaws.com/readme.html
+  Produced using Copernicus WorldDEM-90 (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH
+  2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+  The organisations in charge of the Copernicus programme by law or by delegation do not incur any
+  liability for any use of the Copernicus WorldDEM-90.
 
 --------------------------------------------------------------------------------
 earth-field.bin

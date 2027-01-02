@@ -462,7 +462,7 @@ class Opened implements Charted {
     if (!relief) return null;
     const { x, z } = plane.at(spot);
     const level = relief.levelAt(x, z);
-    if (level < 0) return globe.sample(spot);
+    if (level < 0) return globe.rough(spot); // 描いている地形と、同じ値
     return { height: relief.at(x, z, grain), grain: Math.max(place.source[1], relief.levels[level].step, grain) };
   }
 

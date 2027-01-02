@@ -923,7 +923,7 @@ body.free-mode #free-info { display: flex; }
 .legend span { position: absolute; top: 9px; transform: translateX(-50%); white-space: nowrap; }
 .legend b { position: absolute; top: -3px; width: 3px; height: 13px; margin-left: -1.5px; background: #fff; border-radius: 2px; box-shadow: 0 0 4px #000; }
 .legend em { display: block; margin: 18px -12px 0; font-style: normal; line-height: 1.5; color: #9fb4d8; }
-#grain { margin: 0; font-size: 11px; line-height: 1.5; color: #9fb4d8; }
+#grain { margin: 0; font-size: 11px; line-height: 1.5; white-space: pre-line; color: #9fb4d8; }
 /* 地質図の、色の意味。押すと、そこだけを塗る */
 #rock-keys { display: flex; flex-wrap: wrap; gap: 3px; font-size: 11px; line-height: 1.5; }
 #rock-keys button {
@@ -1059,7 +1059,7 @@ body.choosing #ruler #ruler-pin { font-weight: 700; color: #1a1204; background: 
     display: flex;
     flex-direction: column;
     gap: 10px;
-    width: 256px;
+    width: 268px;
     max-height: calc(100vh - var(--arch) - var(--down) - var(--console) - var(--foot)); /* 入りきらない分は、縦へ送る */
     padding: 11px 13px 13px;
     overflow-y: auto;
@@ -1075,7 +1075,7 @@ body.choosing #ruler #ruler-pin { font-weight: 700; color: #1a1204; background: 
   #readout.off { white-space: normal; color: #a9bddd; }
   #map-tools { display: flex; flex-direction: column; gap: 9px; }
   #map .choice { flex-wrap: wrap; gap: 5px; padding: 0; background: none; border: none; }
-  #map .choice button { padding: 5px 10px; background: rgba(127, 212, 255, 0.1); border-radius: 7px; }
+  #map .choice button { padding: 5px 8px; background: rgba(127, 212, 255, 0.1); border-radius: 7px; }
   #map .choice button[aria-pressed="true"] { background: #8fd6ff; }
   #map.bare { width: auto; }
   #map-close, .fi-actions #map-btn { display: none; }
@@ -1084,7 +1084,11 @@ body.choosing #ruler #ruler-pin { font-weight: 700; color: #1a1204; background: 
 @media (min-width: 901px) and (min-height: 481px) and (max-height: 700px) {
   body:not(.touch) #map { gap: 8px; padding: 9px 13px; }
   body:not(.touch) #map-tools { gap: 7px; }
-  body:not(.touch) #map .choice button { padding: 3px 10px; }
+  body:not(.touch) #map .choice button { padding: 3px 8px; }
+}
+@media (min-width: 901px) and (min-height: 481px) and (max-height: 800px) {
+  body.touch #map { gap: 8px; padding: 9px 13px; }
+  body.touch #map-tools { gap: 7px; }
 }
 @media (min-width: 901px) and (max-width: 1160px) and (min-height: 481px) {
   body.measuring #ruler { align-self: flex-start; max-width: min(560px, 92vw - 290px); }
@@ -2081,8 +2085,8 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
 }
 /* 横向きの小さなタブレットでは、降りる場所の列を、左の解説と右の地図の道具の間に収める */
 @media (orientation: landscape) and (min-width: 901px) and (max-width: 1140px) and (min-height: 481px) {
-  body.touch #landings { max-width: calc(100vw - 572px); }
-  body.touch.card-open #landings { max-width: calc(100vw - 632px); translate: 28px; }
+  body.touch #landings { max-width: calc(100vw - 596px); }
+  body.touch.card-open #landings { max-width: calc(100vw - 656px); translate: 26px; }
 }
 @media (orientation: landscape) and (min-width: 641px) and (max-width: 900px) and (min-height: 481px) {
   body.touch.card-open :is(#landings, #readout, .fi-touch) { max-width: calc(100vw - 372px); translate: 156px; }
@@ -2264,8 +2268,12 @@ body.touch :is(#subtitle, .panel) { backdrop-filter: none; }
   /* 道具は、幅を使って低く並べる。読み取りが左の端にあるときは、右へ寄せる */
   body.map-open :is(#full-btn, #quality-btn, #sound) { visibility: hidden; }
   body.map-open #map-tools { flex-flow: row wrap; gap: 4px 8px; width: 490px; padding-top: 4px; padding-bottom: 6px; }
+  /* 読み取りが中央の上にあるときは、幅をいっぱいに使って、低くする */
+  body.map-open #free-info:has(#landings:not(.hidden)) #readout:not(.inside, .field, .told, .craft) ~ #map-tools { width: 640px; }
   #map.bare #map-tools { width: auto; }
   #map-tools :is(#layers, #legend, #rock-keys, #jumps, #grain, #views) { flex: 1 0 auto; width: 100%; }
+  #map-tools :is(#grain, #views) { margin-right: -38px; } /* 閉じるボタンの下まで使う */
+  #map .choice button { padding: 0 min(11px, 1.35vw); }
   #map-close { margin-bottom: -40px; }
   #map-tools #find { flex: 1 1 100px; }
   #find input { padding: 0 8px; }

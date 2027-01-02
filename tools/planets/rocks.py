@@ -1,10 +1,10 @@
-"""水星・金星・月・火星の、宇宙から見た地図・起伏・標高を作る。
+"""水星・金星・月・火星の、宇宙から見た地図・起伏・標高を作る。もっと細かい地図と、写真の地図は、tiles.py が作る。
 
   PLANET_CACHE=<取り込んだ地図の置き場所> python rocks.py <出力先> [mercury venus moon mars]
 
 元の地図は、USGS が公開している探査機の全球の地図(remote.USGS)。
   水星  MESSENGER の3色の地図(MD3)と標高
-  金星  マゼランのレーダーの地図と標高。雲の色は、地上から測った円盤全体の色
+  金星  マゼランの標高。レーダーの地図は、tiles.py が作る。雲の色は、地上から測った円盤全体の色
   月    クレメンタインの多色の地図(415nm と 750nm)と、LRO の標高
   火星  バイキングの色の地図、MGS の TES の反射の割合と MOLA の標高。色は、ハッブルの画像で測った関係で決める
 """
@@ -27,7 +27,6 @@ AREA = np.cos(np.radians(LAT))[:, None]
 SOURCES = {
     'mercury-color': ('Mercury_MESSENGER_MDIS_Basemap_MD3Color_Mosaic_Global_665m.tif', 4, None),
     'mercury-dem': ('Mercury_Messenger_USGS_DEM_Global_665m_v2.tif', 4, None),
-    'venus-radar': ('Venus_Magellan_C3-MDIR_Global_Mosaic_2025m.tif', 4, None),
     'venus-dem': ('Venus_Magellan_Topography_Global_4641m_v02.tif', 4, None),
     'moon-clementine': ('Lunar_Clementine_UVVIS_WarpMosaic_5Bands_200m.tif', 2, 2),  # 415nm と 750nm だけ読む
     'moon-dem': ('Lunar_LRO_LOLA_Global_LDEM_118m_Mar2014.tif', 4, None),
@@ -118,12 +117,6 @@ def mercury():
     return {'': balance(natural, eye.disc('mercury')), '-strong': flat / mean(flat.mean(2)) * 0.36 / LEVEL}
 
 
-def venus():
-    value, known = load('venus-radar')
-    radar = patch(value[..., 0], known[..., 0] * (value[..., 0] > 3))
-    return {'-radar': np.repeat(((radar / mean(radar)) ** 2.2 * 0.24 / LEVEL)[..., None], 3, 2)}
-
-
 def mars():
     viking, known = load('mars-color')
     viking = np.stack([patch(viking[..., i], known.min(2)) for i in range(3)], -1)
@@ -199,8 +192,8 @@ def heights(folder, name, height, wide=1080, tall=540, step=20):
 if __name__ == '__main__':
     folder = sys.argv[1]
     for planet in sys.argv[2:] or ('mercury', 'venus', 'moon', 'mars'):
-        for tag, linear in globals()[planet]().items():
-            save(folder, planet + tag, (eye.encode(linear * LEVEL) * 255).round().astype(np.uint8), 88 if planet == 'mars' or tag == '-radar' else 80)
+        for tag, linear in globals()[planet]().items() if planet != 'venus' else ():
+            save(folder, planet + tag, (eye.encode(linear * LEVEL) * 255).round().astype(np.uint8), 88 if planet == 'mars' else 80)
         height, east, north = terrain(planet)
         print(planet, '標高(m)', [round(float(x)) for x in (height.min(), np.median(height), height.max())], '勾配の99.9%', round(float(np.percentile(np.abs(east), 99.9)), 3), flush=True)
         relief(folder, planet, height, east, north)

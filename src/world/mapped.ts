@@ -13,6 +13,7 @@ import { CraftMarks } from './craftmarks';
 import { Cutaway, SPREAD } from './cutaway';
 import { FieldLines } from './fieldlines';
 import { chartField, epochOf } from './magnetics';
+import type { FineMaps, FineUniforms } from './fine';
 import { bandAt, createRings } from './rings';
 import { ROCK_GLSL, RockMap, isBy } from './rockmap';
 import type { SunMap } from './sunmap';
@@ -22,11 +23,12 @@ import type { SunMap } from './sunmap';
 //  - 緯度と経度は、岩石の惑星と衛星では中心から測った角度、巨大惑星では表面の傾きから測った角度
 //  - 北極が +Y、経度0度が +X、東経90度が -Z を向く
 //  - 起伏の陰影は、標高から求めた地面の傾きで付ける(強調しない)。月のほかの衛星の地図には、写真の陰影が入っている
+//  - 岩石の惑星と月では、近づいた所に、細かい地図と標高を重ねる(fine.ts)
 //  - 惑星の影に入った衛星は暗くなり、衛星の影は惑星に落ちる。影のふちは、太陽の大きさの分だけぼける
 // ============================================================
 
 const LAYER_NAMES: Record<Layer, string> = {
-  look: '見た目の色', strong: '色を強調', radar: 'レーダー', infra: '地表(赤外線)', height: '標高', slope: '傾斜', deep: 'メタンの波長', rock: '地質', era: '地質年代', field: '磁場', sun: '日当たり',
+  look: '見た目の色', strong: '色を強調', photo: '地形の写真', radar: 'レーダー', infra: '地表(赤外線)', height: '標高', slope: '傾斜', deep: 'メタンの波長', rock: '地質', era: '地質年代', field: '磁場', sun: '日当たり',
 };
 
 interface Spec {
@@ -37,6 +39,9 @@ interface Spec {
   dusty: number;     // 縁まで明るく見える度合い(0〜1)。塵に覆われた暗い天体は1、空気や雲のある天体は0
   graphic: boolean;  // 緯度を、表面の傾きから測るか
   blank?: string;    // 見た目の色に模様がなく、一様な色で描くときの、その呼び名
+  names?: Partial<Record<Layer, string>>; // この天体だけの、地図の呼び名
+  notes?: Partial<Record<Layer, string>>; // 地図の見方。読み取りの欄と、保存する画像に書く
+  seen?: Partial<Record<Layer, readonly [south: number, north: number]>>; // 極の近くに観測のない地図の、観測のある緯度の範囲
   legend?: Legend;   // 標高の凡例。省くと、惑星と月のもの
   sphere?: number;   // 標高が、決まった半径(km)の球からの高さのときの、その半径。形そのものの傾きを、起伏の陰影に入れない
   hill?: number;     // 標高の地図で、起伏の陰影を付ける強さ。省くと5
@@ -71,15 +76,29 @@ const SATURNIAN = '地図: NASA/JPL/宇宙科学研究所(カッシーニ、ボ�
 const URANIAN = '地図は使っていない。色と明るさは、円盤全体の反射の割合から';
 export const MAPS: Record<BodyKind, Spec> = {
   mercury: {
-    ...ROCK, layers: ['look', 'strong', 'height'], steep: 0.5, large: ['look', 'strong'], dusty: 1,
+    ...ROCK, layers: ['look', 'strong', 'photo', 'height'], steep: 0.5, large: ['look', 'strong', 'photo'], dusty: 1,
+    notes: { photo: '太陽が低いときに撮った写真をつないだ地図。影で、起伏がはっきり見える' },
     credit: '地図と標高: NASA/ジョンズ・ホプキンズ大学応用物理研究所/ワシントン・カーネギー協会(メッセンジャー)、USGS',
   },
-  venus: { ...ROCK, layers: ['look', 'radar', 'height'], steep: 0.25, large: ['radar'], bright: 1.05, dusty: 0, blank: '雲', credit: 'レーダーの地図と標高: NASA/JPL/MIT(マゼラン)、USGS' },
-  earth: { ...ROCK, layers: ['look', 'height'], steep: 0, large: [], dusty: 0, credit: '地図: NASA Earth Observatory、NOAA。標高: Terrain Tiles(USGS の SRTM と GMTED2010、NOAA の ETOPO1)' },
-  moon: { ...ROCK, layers: ['look', 'height'], steep: 0.7, large: ['look'], dusty: 1, credit: '地図と標高: NASA/GSFC/MIT(クレメンタイン、LRO)、USGS' },
+  venus: {
+    ...ROCK, layers: ['look', 'radar', 'height'], steep: 0.25, large: ['radar'], bright: 1.05, dusty: 0, blank: '雲', seen: { radar: [-82.6, 90] },
+    notes: { radar: '電波をよく返す、でこぼこの地面やレーダーを向いた斜面が明るい。観測のすき間はまわりの明るさで埋めてある' },
+    credit: 'レーダーの地図と標高: NASA/JPL/MIT(マゼラン)、USGS',
+  },
+  earth: {
+    ...ROCK, layers: ['look', 'height'], steep: 0, large: [], dusty: 0,
+    notes: { height: '海は、海底の高さ。グリーンランドと南極は、氷の表面の高さ' },
+    credit: '地図: NASA Earth Observatory、NOAA。標高: Terrain Tiles(USGS の SRTM と GMTED2010、NOAA の ETOPO1)。グリーンランドと南極の標高: produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved',
+  },
+  moon: {
+    ...ROCK, layers: ['look', 'photo', 'height'], steep: 0.7, large: ['look', 'photo'], dusty: 1,
+    notes: { photo: '太陽が低いときに撮った写真をつないだ地図。影で、起伏がはっきり見える' },
+    credit: '地図と標高: NASA/GSFC/MIT/アリゾナ州立大学(クレメンタイン、LRO)、USGS',
+  },
   mars: {
-    ...ROCK, layers: ['look', 'height'], steep: 0.4, large: ['look'], bright: 1, dusty: 0,
-    credit: '地図と標高: NASA/JPL/GSFC/MIT/アリゾナ州立大学(バイキング、マーズ・グローバル・サーベイヤー)、NASA/ESA/STScI、USGS',
+    ...ROCK, layers: ['look', 'infra', 'height'], steep: 0.4, large: ['look', 'infra'], bright: 1, dusty: 0, names: { infra: '赤外線の写真' }, seen: { infra: [-87.4, 87.2] },
+    notes: { infra: '昼の地面が出す赤外線(波長12.57 µm)。暖かい所ほど明るい。日なたの斜面や、細かい砂や塵は明るく、岩は暗い' },
+    credit: '地図と標高: NASA/JPL/GSFC/MIT/アリゾナ州立大学(バイキング、マーズ・グローバル・サーベイヤー、マーズ・オデッセイ)、ESA/DLR/ベルリン自由大学(マーズ・エクスプレス)、NASA/ESA/STScI、USGS',
   },
   jupiter: { ...GIANT, large: ['look'] },
   saturn: GIANT,
@@ -115,7 +134,11 @@ export const MAPS: Record<BodyKind, Spec> = {
 
 export const HIGH = { wide: 1080, tall: 540 }; // height.bin の升目の数
 const SHADES = 7; // 影を落とす天体の数の上限。いちばん多い土星の衛星の数
-const SHINY: readonly Layer[] = ['height', 'radar', 'infra', 'rock', 'era', 'field', 'sun']; // 太陽の光で見た姿ではないので、いつも全面を照らす地図
+const SHINY: readonly Layer[] = ['photo', 'height', 'radar', 'infra', 'rock', 'era', 'field', 'sun']; // 太陽の光で見た姿ではないので、いつも全面を照らす地図
+export const isPicture = (layer: Layer): boolean => layer === 'photo' || layer === 'infra'; // 影の写った写真。起伏の陰影は重ねない
+export const isDrawn = (layer: Layer): boolean => layer === 'rock' || layer === 'era' || layer === 'field' || layer === 'sun'; // 色を塗った地図。下に見える写真の細かさは、示さない
+// 近づいた所に、細かい地図を重ねる天体(FR-85)。値は、標高の、1区画の升目の数(1辺)
+export const FINE: Partial<Record<BodyKind, number>> = { mercury: 128, venus: 128, earth: 256, moon: 256, mars: 256 };
 
 // 磁場の凡例。地面に垂直な成分を、上向きを正として示す
 const fieldLegends = new Map<MagnetKind, Legend>();
@@ -294,10 +317,28 @@ float open(vec3 at) {
 }
 
 // 傾きの画像の値を、勾配に直す
-float slope(sampler2D map, vec2 at) {
-  float t = (texture2D(map, at).r * 255.0 - 128.0) / 127.0;
-  return abs(t) < 0.006 ? 0.0 : sign(t) * t * t * uSteep;
+float slope(float value, float steep) {
+  float t = (value * 255.0 - 128.0) / 127.0;
+  return abs(t) < 0.006 ? 0.0 : sign(t) * t * t * steep;
 }
+
+#ifdef FINE
+// 近づいた所に重ねる、細かい地図(fine.ts)。緯度67.5度までは11.25度四方の区画を並べた絵、極のまわりは、極を中心にした図
+uniform sampler2D uTile, uCap, uReady; // uReady は、区画の角ごとの濃さ(赤と緑)と、区画を置いてあるか(青とアルファ)
+uniform sampler2DArray uLean, uCapLean; // 地面の傾き。1枚目が東(極の図では右)、2枚目が北(下)
+uniform vec4 uPane, uCaps; // 絵に並べた区画の数(地図、傾き)。極の図の濃さ(地図、傾き)と、北極なら1・南極なら-1・図がなければ0と、いちばん急な勾配(傾きの絵がなければ0)
+uniform float uNear;       // 0なら使わない。1なら地図の色を置きかえ、2なら明るさだけを置きかえる
+vec2 over(vec2 under, float value, float share) { // 値と濃さの組に、さらに値を重ねる
+  float all = under.y + share - under.y * share;
+  return vec2(mix(under.x, value, share / max(all, 1e-4)), all);
+}
+// 2枚の絵の、標高(km)か傾きの、東と北への勾配
+vec2 rise(sampler2D map, vec2 at, vec2 cell, vec2 span) { // cell は升目1つ分、span はその2つ分の長さ(km)
+  return vec2(
+    textureLod(map, at + vec2(cell.x, 0.0), 0.0).r - textureLod(map, at - vec2(cell.x, 0.0), 0.0).r,
+    textureLod(map, at - vec2(0.0, cell.y), 0.0).r - textureLod(map, at + vec2(0.0, cell.y), 0.0).r) / span;
+}
+#endif
 
 float line(float value, float width) { // value が整数になる所に引く線
   float px = fwidth(value);
@@ -338,12 +379,47 @@ void main() {
   vec3 east = normalize(vec3(d.z, 0.0, -d.x));
   vec3 north = cross(n, east);
   vec2 tilt = vec2(0.0);
-  if (uSteep > 0.0) tilt = vec2(slope(uEast, map), slope(uNorth, map)) * uShown;
+  if (uSteep > 0.0) tilt = vec2(slope(texture2D(uEast, map).r, uSteep), slope(texture2D(uNorth, map).r, uSteep)) * uShown;
   else if (uLayer > 0.5 && uLayer < 2.5) { // 傾きの画像がない天体では、標高の升目の差から求める
     vec2 cell = vec2(1.0 / 1080.0, 1.0 / 540.0);
     tilt.x = (texture2D(uHeight, map + vec2(cell.x, 0.0)).RISE - texture2D(uHeight, map - vec2(cell.x, 0.0)).RISE) / (uSpan * max(cos(lat * 3.14159265), 0.05));
     tilt.y = (texture2D(uHeight, map - vec2(0.0, cell.y)).RISE - texture2D(uHeight, map + vec2(0.0, cell.y)).RISE) / uSpan;
   }
+  float strength = uHill;
+#ifdef FINE
+  vec2 close = vec2(0.0); // 細かい地図の値と、その濃さ
+  if (uNear > 0.5) {
+    // 絵は、画素ごとに変わる分岐の外で読む。縮めた絵の段を、となりの画素との差から自動で選ばせるためで、差を渡して読むより、ずっと速い
+    vec2 at = map * vec2(32.0, 16.0); // 区画で数えた位置
+    vec2 share = texture(uReady, (at + 0.5) / vec2(32.0, 17.0)).rg * texelFetch(uReady, ivec2(mod(at.x, 32.0), at.y), 0).ba * (1.0 - smoothstep(66.0, 67.4, abs(lat) * 180.0));
+    bool sloped = uCaps.w > 0.0; // 傾きの絵を使っているか
+    bool fromHeight = uSteep == 0.0 && uLayer > 0.5 && uLayer < 1.5; // 傾きの画像がない地球では、細かい標高の差から求める
+    float span = uSpan * 1080.0 / (32.0 * FINE);
+    close = vec2(texture(uTile, at / uPane.xy).r, share.x);
+    if (sloped) {
+      vec2 p = at / uPane.zw;
+      tilt = mix(tilt, vec2(slope(texture(uLean, vec3(p, 0.0)).r, uCaps.w), slope(texture(uLean, vec3(p, 1.0)).r, uCaps.w)), share.y);
+    } else if (fromHeight) tilt = mix(tilt, rise(uTile, at / uPane.xy, 1.0 / (FINE * uPane.xy), span * vec2(max(cos(lat * 3.14159265), 0.1), 1.0)), share.x);
+    float leaning = 0.0; // 極の図の傾きの濃さ
+    if (uCaps.z != 0.0) {
+      float turn = atan(length(d.xz), abs(d.y)) / 0.52359878; // 極からの角度。図の端(30度)を1とする
+      vec2 way = vec2(d.x, -d.z) / max(length(d.xz), 1e-6);
+      vec2 cap = 0.5 + 0.5 * turn * way;
+      vec2 capped = uCaps.xy * (1.0 - smoothstep(0.867, 0.967, turn)) * step(0.0, d.y * uCaps.z);
+      vec2 steep = vec2(0.0); // 図の右と下への勾配
+      close = over(close, texture(uCap, cap).r, capped.x);
+      if (sloped) {
+        steep = vec2(slope(texture(uCapLean, vec3(cap, 0.0)).r, uCaps.w), slope(texture(uCapLean, vec3(cap, 1.0)).r, uCaps.w));
+        leaning = capped.y;
+      } else if (fromHeight) {
+        steep = rise(uCap, cap, vec2(0.2 / FINE), vec2(span * 32.0 / 30.0)) * vec2(1.0, -1.0);
+        leaning = capped.x;
+      }
+      tilt = mix(tilt, vec2(way.x * steep.y - way.y * steep.x, -uCaps.z * dot(steep, way)), leaning);
+    }
+    strength *= 1.0 - 0.45 * max(leaning, uSteep > 0.0 ? share.y : share.x); // 細かく見るほど斜面は急になり、白と黒に飛んでしまうので、弱める
+  }
+#endif
   vec3 view = normalize(uEye - vAt);
 
   // 太陽の光。起伏の陰影は、勾配のとおりに付ける
@@ -396,9 +472,16 @@ void main() {
 #endif
   } else if (uLayer > 0.5) {
     float height = texture2D(uHeight, map).r;
-    color = texture2D(uRamp, vec2((height - uRange.x) / (uRange.y - uRange.x), 0.5)).rgb * clamp(0.94 + uHill * hill, 0.45, 1.25) * edge;
+#ifdef FINE
+    height = mix(height, close.x, close.y);
+#endif
+    color = texture2D(uRamp, vec2((height - uRange.x) / (uRange.y - uRange.x), 0.5)).rgb * clamp(0.94 + strength * hill, 0.45, 1.25) * edge;
   } else {
-    vec3 tone = pow(mix(uFlat, texture2D(uMap, map).rgb, uShown), vec3(2.2)) * 2.0;
+    vec3 photo = texture2D(uMap, map).rgb;
+#ifdef FINE
+    photo = mix(photo, uNear > 1.5 ? photo * close.x / max(dot(photo, vec3(0.299, 0.587, 0.114)), 0.01) : vec3(close.x), close.y);
+#endif
+    vec3 tone = pow(mix(uFlat, photo, uShown), vec3(2.2)) * 2.0;
     float light = mix(sunny + 0.012, clamp(0.9 + 2.5 * hill, 0.35, 1.6) * edge, uPlain);
     color = pow(1.0 - exp(-uBright * tone * light), vec3(1.0 / 2.2));
   }
@@ -444,6 +527,8 @@ export class MappedGlobe implements Charted {
   private rock: RockMap | null = null; // 初めて地質図を出すときに読み込む
   private only: number | null = null;  // 読み込むまで覚えておく、凡例で選んだ物
   private sunMap: SunMap | null = null; // 初めて日当たりを出すときに読み込む
+  private fine: FineMaps | null = null; // 初めて近づいたときか、細かい標高が要るときに読み込む
+  private refining = false;             // それを、いま読み込んでいるところか
   private fieldMap: THREE.Texture | null = null; // 磁場の地図
   private readonly blank = textureOf(null, THREE.RGBAFormat);
   date = 0; // 地球の磁場と、出す印を決める日時
@@ -451,6 +536,7 @@ export class MappedGlobe implements Charted {
   private readonly up = new THREE.Vector3();
   private closed = false;
   private shown = 0;
+  private near = false; // 近くまで来たか
 
   constructor(readonly kind: BodyKind, private readonly small: boolean) {
     this.spec = MAPS[kind];
@@ -465,7 +551,7 @@ export class MappedGlobe implements Charted {
     const shape = new THREE.Vector3(1, this.figure.flat, this.figure.wide);
     this.cutaway = new Cutaway(kind, shape);
     this.material = new THREE.ShaderMaterial({
-      defines: { RISE: sphere ? 'g' : 'r', ...(kind === 'saturn' ? { RINGS: '' } : {}), ...(isRocky(kind) ? { ROCKS: '' } : {}) },
+      defines: { RISE: sphere ? 'g' : 'r', ...(kind === 'saturn' ? { RINGS: '' } : {}), ...(isRocky(kind) ? { ROCKS: '' } : {}), ...(FINE[kind] ? { FINE: FINE[kind].toFixed(1) } : {}) },
       uniforms: {
         uMap: { value: blank }, uEast: { value: blank }, uNorth: { value: blank }, uHeight: { value: blank }, uRamp: { value: rampOf(legend.colors) },
         ...this.cutaway.uniforms, uShape: { value: shape }, uRange: { value: new THREE.Vector2(legend.low, legend.high) },
@@ -476,6 +562,10 @@ export class MappedGlobe implements Charted {
         uField: { value: blank }, uPoles: { value: rampOf(FIELD_COLORS) }, uCoast: { value: kind === 'earth' ? 1 : 0 }, uTrace: { value: 0 }, uLevel: { value: this.magnet && !magnetOf(this.magnet).crust ? 0.7 : 0 },
         uNodes: { value: null }, uLimits: { value: null }, uFine: { value: 1 }, uDark: { value: 0 }, uNoon: { value: new THREE.Vector2() },
         ...(isRocky(kind) ? { uRock: { value: blank }, uInks: { value: blank }, uTint: { value: blank } } : {}),
+        ...(FINE[kind] ? {
+          uTile: { value: null }, uCap: { value: null }, uReady: { value: null }, uLean: { value: null }, uCapLean: { value: null },
+          uPane: { value: new THREE.Vector4(1, 1, 1, 1) }, uCaps: { value: new THREE.Vector4() }, uNear: { value: 0 },
+        } : {}),
         ...(this.rings?.veil ? { uVeil: { value: this.rings.veil }, uReach: { value: this.rings.reach } } : {}),
       },
       vertexShader: VERT,
@@ -485,6 +575,7 @@ export class MappedGlobe implements Charted {
     this.globe.onBeforeRender = (renderer, _, camera) => {
       const { uFine, uNoon, uSun, uEye } = this.material.uniforms;
       uFine.value = renderer.getPixelRatio();
+      this.fine?.draw(renderer, camera as THREE.PerspectiveCamera);
       if (!this.sunny) return;
       const at = this.up.copy(uSun.value).multiply(shape).normalize().multiply(shape);
       if (uSun.value.dot(at) > uSun.value.dot(uEye.value)) uNoon.value.set(-99, -99); // 向こう側に隠れている
@@ -499,7 +590,7 @@ export class MappedGlobe implements Charted {
   }
 
   nameOf(layer: Layer): string {
-    return (layer === 'look' && this.spec.blank) || LAYER_NAMES[layer];
+    return (layer === 'look' && this.spec.blank) || (this.spec.names?.[layer] ?? LAYER_NAMES[layer]);
   }
 
   // 地球は降りる場所に合わせて回るので、自転を早送りできない。衛星では、惑星の磁力線を見られる
@@ -521,7 +612,10 @@ export class MappedGlobe implements Charted {
   }
 
   get about(): string | null {
-    return this.sunny?.about ?? null;
+    if (this.sunny) return this.sunny.about;
+    const [south, north] = this.spec.seen?.[this.layer] ?? [-90, 90];
+    const unseen = [north < 90 && `北緯${north}°より北`, south > -90 && `南緯${-south}°より南`].filter(Boolean).join('と、');
+    return [this.spec.notes?.[this.layer], unseen && `${unseen}は、観測がなく、まわりの明るさで埋めてある`].filter(Boolean).join('。') || null;
   }
 
   later(from: number, part: number): number | null {
@@ -596,12 +690,13 @@ export class MappedGlobe implements Charted {
     if (layer !== this.layer) this.only = null;
     this.layer = layer;
     if (isBy(layer)) this.rock?.show(layer);
-    this.request(false);
+    this.request(this.near);
   }
 
   // 地図を取り寄せる。near なら、大きな画像も
   request(near: boolean): void {
     if (this.closed) return;
+    this.near ||= near;
     const { kind, spec, layer, base } = this;
     if (spec.layers.includes('height')) {
       this.once('height', () => fetchHeights(kind, this.spec.step ?? 20).then((metres) => {
@@ -623,9 +718,25 @@ export class MappedGlobe implements Charted {
     }));
     if (layer === 'sun') this.once('sun', () => loadDaylight().then(({ SunMap }) => { if (!this.closed) this.sunMap = new SunMap(kind, this.date); }));
     if (base !== 'height' && kind !== 'earth') this.once(base, () => this.loadMap(base, false));
+    if (near && FINE[kind]) this.refine();
     if (!near || this.small) return;
     if (spec.steep) this.once('slope-large', () => this.loadSlopes('-slope'));
     if (spec.large.includes(base) && layer !== 'field' && layer !== 'sun') this.once(`${base}-large`, () => this.loadMap(base, true));
+  }
+
+  // 細かい地図を使う用意をする。まだ届いていなければ true
+  private refine(): boolean {
+    this.once('fine', async () => {
+      this.refining = true;
+      try {
+        const { FineMaps } = await import('./fine');
+        const { uEye, uShape } = this.material.uniforms;
+        if (!this.closed) this.fine = new FineMaps(this.kind, this.small, this.material.uniforms as FineUniforms, uEye.value, uShape.value, this.turn);
+      } finally {
+        this.refining = false;
+      }
+    });
+    return this.refining;
   }
 
   // 磁場の地図を、裏で計算させる。地球では、日時が大きく動いたら作り直す
@@ -694,14 +805,15 @@ export class MappedGlobe implements Charted {
 
   // eye は宇宙の座標でのカメラの位置。size は太陽の見かけの半径(ラジアン)。plain: 夜の側も照らす。grid: 経緯線を引く。field: 磁力線を描く。craft: 探査機の印を出す。
   // wide と tall は、画面の大きさ(CSSの画素)。zoom は、画面の真ん中での、1ラジアンの長さ(px)
-  update(dt: number, sun: THREE.Vector3, eye: THREE.Vector3, size: number, { plain, grid, field, craft }: Views, wide: number, tall: number, zoom: number): void {
+  update(dt: number, sun: THREE.Vector3, eye: THREE.Vector3, size: number, { plain, grid, field, craft, spin, year }: Views, wide: number, tall: number, zoom: number): void {
     const u = this.material.uniforms;
     const { magnet, sunny } = this;
     const charted = this.layer === 'field';
     const map = this.maps.get(this.base);
     const flat = this.plainly(this.layer);
     if (map) u.uMap.value = map.texture;
-    if (this.slopes) [u.uEast.value, u.uNorth.value, u.uSteep.value] = [this.slopes[0], this.slopes[1], flat ? 0 : this.spec.steep];
+    if (this.slopes) [u.uEast.value, u.uNorth.value, u.uSteep.value] = [this.slopes[0], this.slopes[1], flat || isPicture(this.layer) ? 0 : this.spec.steep];
+    this.fine?.step(dt, this.layer, zoom, !spin && !year);
     const far = this.radius < COARSE * eye.distanceTo(this.group.position);
     const rows = far ? 16 : this.small ? 48 : 80;
     this.globe.geometry = ball(rows);
@@ -757,12 +869,13 @@ export class MappedGlobe implements Charted {
   }
 
   // そこの標高と、磁場の地図か磁力線を出しているときの磁場と、地質図を出しているときの単元と、日当たりの地図を出しているときの日の当たり方
-  private reading(spot: Spot): Pick<Readout, 'lat' | 'lon' | 'height' | 'field' | 'rock' | 'sun'> {
+  private reading(spot: Spot): Pick<Readout, 'lat' | 'lon' | 'height' | 'grain' | 'field' | 'rock' | 'sun'> {
     const field = this.fielded && this.magnet ? magnetismOf(this.magnet, this.date) : null;
     const { sunny, up } = this;
     if (sunny) this.figure.axes(spot, up, new THREE.Vector3());
+    const height = this.fine?.sample(spot, 0) ?? this.rough(spot);
     return {
-      ...spot, height: this.heightAt(spot.lat, spot.lon), ...(field ? { field: { ...field.at(spot), unit: unitOf(field.kind) } } : {}),
+      ...spot, height: height && height.height, ...(FINE[this.kind] ? { grain: [this.pixelAt(spot), height && height.grain] as const } : {}), ...(field ? { field: { ...field.at(spot), unit: unitOf(field.kind) } } : {}),
       ...(this.rock && isBy(this.layer) ? { rock: this.rock.at(spot) } : {}), ...(sunny ? { sun: sunny.at(up, this.material.uniforms.uSun.value) } : {}),
     };
   }
@@ -789,14 +902,29 @@ export class MappedGlobe implements Charted {
     const spot = this.figure.spot(at);
     const { fielded, magnet } = this;
     const field = fielded && magnet ? magnetismOf(magnet, this.date) : null;
-    const note = [this.sunny?.note, !fielded ? '' : (fielded === 'map' ? '' : '磁力線の橙は上向き、青は下向き。')
+    const note = [this.sunny?.note, this.unseen(spot) ? 'ここは観測がなく、まわりの明るさで埋めてある' : this.spec.notes?.[this.layer], !fielded ? '' : (fielded === 'map' ? '' : '磁力線の橙は上向き、青は下向き。')
       + (field ? noteOf(field) : magnet ? '' : `描いているのは${BODIES[homeOf(this.kind)].name}の磁力線で、${BODIES[this.kind].name}が自分で作る磁場は、見つかっていない`),
     reach && this.marks?.hint(spot)].filter(Boolean).join('。');
     return { ...this.reading(spot), at: at.clone().applyMatrix4(this.group.matrixWorld), ...(note ? { note } : {}) };
   }
 
-  // 照準の先の層を明るくし、印を大きくする
+  // 極の近くの、観測のない所か
+  private unseen({ lat }: Spot): boolean {
+    const [south, north] = this.spec.seen?.[this.layer] ?? [-90, 90];
+    return lat < south || lat > north;
+  }
+
+  // その地点で見ている写真や地図の、1画素の長さ(m)。色分けの地図や、別に描いている地球では null
+  private pixelAt(spot: Spot): number | null {
+    const { layer, kind } = this;
+    const image = this.maps.get(layer)?.texture.image as ImageBitmap | undefined;
+    if (!this.spec.layers.includes(layer) || layer === 'height' || this.plainly(layer) || this.unseen(spot) || !image) return null;
+    return this.fine?.pixelAt(spot) ?? (2000 * Math.PI * BODIES[kind].equator) / image.width;
+  }
+
+  // 照準の先の層を明るくし、印を大きくし、標高を細かく読めるようにする。毎フレーム呼ぶ
   pick(at: Readout | null): void {
+    this.fine?.dwell(at?.inside ? null : at);
     this.cutaway.pick(at?.inside?.shell ?? null);
     this.marks?.pick(at?.craft ?? null);
   }
@@ -851,9 +979,22 @@ export class MappedGlobe implements Charted {
     north.applyQuaternion(this.group.quaternion);
   }
 
-  sample({ lat, lon }: Spot): Sample | null {
+  // 細かい標高は、値を使う間隔が、全球の標高の升目より狭いときだけ使う。まだなければ、取り寄せる
+  sample(spot: Spot, grain: number): Sample | null {
+    const rough = this.rough(spot);
+    if (!rough || !FINE[this.kind] || grain > 0.7 * rough.grain) return rough;
+    return this.fine?.sample(spot, grain) ?? { ...rough, waits: this.fine ? this.fine.want(spot) : this.refine() };
+  }
+
+  // 全球の標高の升目から読んだ値
+  rough({ lat, lon }: Spot): Sample | null {
     const height = this.heightAt(lat, lon);
     return height === null ? null : { height, grain: (2000 * Math.PI * BODIES[this.kind].equator) / HIGH.wide };
+  }
+
+  // 細かい地図を、取り寄せている途中か
+  get busy(): boolean {
+    return this.fine?.busy ?? false;
   }
 
   // 基準面からの高さ(m)。升目(赤道で約1/3度ごと)の平均なので、小さな山の頂上は実際より低い
@@ -879,6 +1020,7 @@ export class MappedGlobe implements Charted {
     this.fieldLines?.close();
     this.marks?.close();
     this.rock?.close();
+    this.fine?.close();
     this.cutaway.close();
     this.rings?.close();
     this.group.removeFromParent();

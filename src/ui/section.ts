@@ -18,6 +18,8 @@ export interface Section {
   high: number;
   fine: number;   // 標高の点の間隔(m)の、いちばん細かい所と粗い所での値
   coarse: number;
+  waits: boolean; // もっと細かい標高を、取り寄せている途中か
+  lacks: boolean; // もっと細かい標高が、まだ届いていない所があるか
 }
 
 const [FEWEST, MOST] = [60, 600]; // 断面の、区切りの数
@@ -25,20 +27,26 @@ const [FEWEST, MOST] = [60, 600]; // 断面の、区切りの数
 // 線に沿って標高を読む。標高が届いていなければ null
 export function cut(chart: Charted, path: Path): Section | null {
   const metres = 1000 * path.km;
-  let finest = Infinity;
+  let [finest, late, lacks] = [Infinity, false, false];
+  const note = (waits?: boolean) => {
+    late ||= !!waits;
+    lacks ||= waits !== undefined;
+  };
   for (let i = 0; i <= 40; i++) {
-    const sample = chart.sample(path.at(i / 40), 0);
+    const sample = chart.sample(path.at(i / 40), metres / MOST);
     if (!sample) return null;
     finest = Math.min(finest, sample.grain);
+    note(sample.waits);
   }
   const count = Math.min(MOST, Math.max(FEWEST, Math.ceil(metres / finest)));
   const stops = Array.from({ length: count + 1 }, (_, i): Stop => {
     const spot = path.at(i / count);
-    const { height, grain } = chart.sample(spot, metres / count)!;
+    const { height, grain, waits } = chart.sample(spot, metres / count)!;
+    note(waits);
     return { ...spot, km: (path.km * i) / count, height, grain: Math.max(grain, metres / count) };
   });
   const [heights, grains] = [stops.map(({ height }) => height), stops.map(({ grain }) => grain)];
-  return { km: path.km, stops, low: Math.min(...heights), high: Math.max(...heights), fine: Math.min(...grains), coarse: Math.max(...grains) };
+  return { km: path.km, stops, low: Math.min(...heights), high: Math.max(...heights), fine: Math.min(...grains), coarse: Math.max(...grains), waits: late, lacks };
 }
 
 // 線の途中の、道のりの割合が share の所

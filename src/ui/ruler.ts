@@ -118,7 +118,7 @@ export class Ruler {
   // 実習(FR-84)で読む値
   get state(): Ruled {
     const { active, kind, ends, to, path, profile } = this;
-    return { on: active, kind, ends, to, km: path?.km ?? null, section: profile };
+    return { on: active, kind, ends, to, km: path?.km ?? null, section: profile?.waits ? null : profile }; // 細かい標高が届くまでは、値を記録させない
   }
 
   start(): void {
@@ -182,6 +182,10 @@ export class Ruler {
   private measure(): void {
     this.reach(this.ends[1]);
     this.traced = null;
+    this.slice();
+  }
+
+  private slice(): void {
     this.section = this.chart && this.path && this.path.km > 0 ? cut(this.chart, this.path) : null;
     this.shape = '';
   }
@@ -215,7 +219,7 @@ export class Ruler {
         chart.find(spot, camera.position, this.at);
         return chart.hides(this.at, camera.position);
       });
-      if (ends.length === 2 && !this.section && chart.layers.includes('height')) this.measure(); // 標高が、あとから届いた
+      if (ends.length === 2 && (this.section?.lacks ?? chart.layers.includes('height'))) this.slice(); // 標高は、あとから届く
     }
     this.draw(this.trace(chart, camera, view));
     this.write(chart);

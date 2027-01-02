@@ -467,7 +467,8 @@ const CRATERS: readonly Crater[] = [
   { name: 'クラビウス', lat: -58.62, lon: -14.73, wide: 231, scene: above('moon', -58.62, -14.73, 400, HALF, 'show=names') },
 ];
 
-// 断面から、クレーターの直径と深さ(km)を読む。ふちは、中心から見て両側の、いちばん高い所
+// 断面から、クレーターの直径と深さ(km)を読む。外にも高い土地が続くので、ふちは、いちばん高い所とほぼ同じ高さ(差は深さの5%まで)に、
+// 内側から初めて届いて、登りきった所とする。底は、低いほうから1割の所の高さ。底にある、あとからできたクレーターに惑わされないため
 let lately: { section: Section; read: Read } | null = null; // 断面が変わるまで、計算し直さない
 function crossing(probe: Probe, crater: Crater): Read {
   if (probe.here !== 'moon') return astray(`月の${crater.name}`);
@@ -479,16 +480,22 @@ function crossing(probe: Probe, crater: Crater): Read {
   const { stops, km } = section;
   const off = stops.map((stop) => gap('moon', stop, crater));
   const middle = off.indexOf(min(...off));
-  const rim = (from: number, to: number): Stop | null =>
-    stops.slice(from, to).filter((_, i) => off[from + i] > 0.3 * wide && off[from + i] < 0.8 * wide).reduce<Stop | null>((best, stop) => (best && best.height >= stop.height ? best : stop), null);
-  const [a, b] = [rim(0, middle), rim(middle, stops.length)];
+  // 中心から線の端まで順に並べて、ふちを探す。線の端がいちばん高ければ、まだ途中
+  const rim = (side: readonly Stop[], far: readonly number[]): Stop | null => {
+    const near = side.filter((_, i) => far[i] > 0.35 * wide && far[i] < 0.65 * wide);
+    const top = max(...near.map(({ height }) => height));
+    let i = near.findIndex(({ height }) => height >= top - 0.05 * (top - section.low));
+    while (i + 1 < near.length && near[i + 1].height > near[i].height) i++;
+    return near[i] === side[side.length - 1] ? null : near[i] ?? null;
+  };
+  const [a, b] = [rim(stops.slice(0, middle + 1).reverse(), off.slice(0, middle + 1).reverse()), rim(stops.slice(middle), off.slice(middle))];
   const now = `線の長さ ${number(km, 1)} km`;
   const read = ((): Read => {
     if (off[middle] > 0.25 * wide) return { now, why: `${name}の真ん中を通るように、線を引き直しましょう` };
     if (off[0] < 0.5 * wide || off[off.length - 1] < 0.5 * wide || !a || !b) return { now, why: 'ふちの外まで届いていません。もっと長く、引き直しましょう' };
     if (km > 3 * wide) return { now, why: '線が長すぎます。ふちのすぐ外から、引き直しましょう' };
-    const low = min(...stops.filter((stop) => stop.km > a.km && stop.km < b.km).map(({ height }) => height));
-    const [across, deep] = [sharp(b.km - a.km), sharp(((a.height + b.height) / 2 - low) / 1000)];
+    const inside = stops.filter((stop) => stop.km > a.km && stop.km < b.km).map(({ height }) => height).sort((one, other) => one - other);
+    const [across, deep] = [sharp(b.km - a.km), sharp(((a.height + b.height) / 2 - inside[Math.floor(inside.length / 10)]) / 1000)];
     return { now: `直径 ${three(across)} km ┆ 深さ ${three(deep)} km`, values: [across, deep] };
   })();
   lately = { section, read };
@@ -503,10 +510,10 @@ const moon: Lab = {
   title: 'クレーターは、大きいほど深いか',
   tool: '測る道具の断面',
   back: '月には、大きさのまったく違うクレーターが、数えきれないほどあります。直径が10倍になると、深さも10倍になるでしょうか。大きさの違う4つのクレーターの断面を測って、比べます。',
-  guess: { ask: '直径が10倍のクレーターは、深さが何倍?', choices: ['いつも約10倍', '小さいうちは約10倍、大きくなると約2倍', 'いつも約2倍', 'ほとんど変わらない'], right: 1 },
-  idea: '直径は、ふちからふちまでの長さです。深さは、両側のふちの高さの平均と、いちばん低い底との差です。クレーターの真ん中を通る線を引くと、断面から、どちらも読み取れます。',
+  guess: { ask: '直径が10倍のクレーターは、深さが何倍?', choices: ['いつも約10倍', '小さいうちは約10倍、大きくなると2倍以下', 'いつも約2倍', 'ほとんど変わらない'], right: 1 },
+  idea: '直径は、ふちからふちまでの長さです。深さは、両側のふちの高さの平均と、底の高さとの差です。クレーターの真ん中を通る線を引くと、断面から、どちらも読み取れます。',
   steps: CRATERS.map((crater) => ({ name: crater.name, scene: crater.scene, ...ruled, read: (probe) => crossing(probe, crater), write: craterText })),
-  sample: [[5.9, 1.11], [20.3, 3.93], [90.9, 4.63], [238, 5.25]],
+  sample: [[5.9, 1.09], [20.3, 3.88], [85, 4.7], [231, 4.82]],
   solve(marks) {
     const ratio = (i: number) => marks[i][0] / marks[i][1];
     const grow = (from: number, to: number): string => `直径 ${number(marks[to][0] / marks[from][0], 1)}倍で、深さ ${number(marks[to][1] / marks[from][1], 1)}倍`;
@@ -524,7 +531,7 @@ const moon: Lab = {
     };
   },
   found: '直径15 kmくらいまでのクレーターは、おわんの形で、深さは直径の5分の1から7分の1です。もっと大きくなると、あいた深い穴は、まわりの重さを支えきれずに、広くて浅い形へ変わります。底は平らになり、壁は段になり、真ん中が盛り上がります(中央丘)。この境目は、月では直径15〜21 kmほどで、重力の強い天体ほど小さくなります。地球では、もっと小さなクレーターでも、浅い形になります。',
-  rough: '宇宙から測るティコとクラビウスは、標高の点が約10 kmごとなので、細いふちの高まりがならされ、直径は少し大きく、深さは少し浅く出ます。また、クラビウスは、底の平原が約38.5億〜32億年前にできた、古いクレーターです(「地質」の地図)。長い間に形が崩れて、若いものより浅くなっています。',
+  rough: 'ふちの外にも高い土地が続くので、内側から登って、いちばん高い所とほぼ同じ高さに初めて届いた所を、ふちとしています。底の高さは、低いほうから1割の所の値です。クラビウスの底にある、あとからできたクレーターを、底と取り違えないためです。クラビウスは、底の平原が約38.5億〜32億年前にできた、古いクレーターです(「地質」の地図)。長い間に形が崩れて、若いものより浅くなっています。',
   based: '標高は、探査機 LRO のレーザー高度計と、探査機「かぐや」の写真などから作られた、実際の地形です。',
   more: [
     {
@@ -583,7 +590,7 @@ const mars: Lab = {
     { name: '頂上からふもとまで', say: 'いちばん高い所(頂上)から、西の、がけの外のふもとまで、線を引きます。', scene: OLYMPUS, rule: () => null, read: slopeDown, write: ([km, drop]) => `長さ ${number(km)} km、標高の差 ${number(drop, 1)} km` },
     { name: '山の幅', say: '頂上を通って、西のふもとから、東のふもとまで、線を引きます。', scene: OLYMPUS, keep: true, rule: () => null, read: acrossTop, write: ([km]) => `${number(km)} km` },
   ],
-  sample: [[363, 22.2], [640]],
+  sample: [[377, 22.3], [640]],
   solve([[km, drop], [wide]]) {
     const slope = fix(Math.atan(drop / km) / RAD, 1);
     const volume = sharp((PI * (wide / 2) ** 2 * drop) / 3, 2);
@@ -600,8 +607,8 @@ const mars: Lab = {
     };
   },
   found: 'オリンポス山は、高さ22 kmの巨大な山なのに、斜面の傾きは3〜4°しかありません。溶岩が何度も遠くまで流れて、盾を伏せたような、平たい形に積もったからです。地球のハワイでは、プレートが動くので、火山は次々に場所を変え、島の列になります。火星のプレートは動かないので、同じ場所に溶岩が積もり続けて、1つの大きな山になりました。重力が弱いことも、溶岩を高くまで押し上げるのに役立ったとみられます。',
-  rough: 'ふもとの高さは、西と東で3 kmほど違います。どこをふもとと見るかで、幅は600〜700 km、体積は3割ほど変わります。頂上の標高は、地図の点の間隔でならされて、実際より約150 m低く出ます。',
-  based: '標高は、火星を回る探査機のレーザー高度計で測られた、実際の地形です。この地図では、約20 kmごとの平均を使っています。',
+  rough: 'ふもとの高さは、西と東で3 kmほど違います。どこをふもとと見るかで、幅は600〜700 km、体積は3割ほど変わります。頂上の標高は、地図の点の間隔でならされて、実際より約120 m低く出ます。',
+  based: '標高は、火星を回る探査機のレーザー高度計と立体写真で測られた、実際の地形です。この地図では、約2.6 kmごとの平均を使っています。',
   more: [
     {
       name: '日本に置いてみる', say: 'オリンポス山の幅と同じ長さの線を、東京から引いてみましょう。どこまで届くでしょうか。',

@@ -7,6 +7,7 @@ import type { Named, Place } from '../sky/names';
 import { rocks } from '../sky/rocks';
 import type { Unit } from '../sky/strata';
 import type { Charted, Jump, Keyed, Layer, Legend, Readout, Views } from '../world/charted';
+import { isDrawn, isPicture } from '../world/mapped';
 import { markKeys } from './craftkeys';
 import { rule } from './picture';
 import type { Find, Sight } from './skyguide';
@@ -65,6 +66,16 @@ export function unitParts(kind: BodyKind, unit: Unit | null): string[] {
   const sheet = sheetOf(kind)!;
   const words = unit ? [`${unit.name} ${unit.code}`, eraText(sheet, unit)] : ['地質図のない所', '\u00a0'];
   return sheet.models.length ? [...words, (unit && ageText(sheet, unit)) ?? '\u00a0'] : words; // 行の数は、そろえておく
+}
+
+// 宇宙から読むときの、緯度と経度と標高(km)の、小数点より下の桁の数。全球の粗い標高(月で約10 kmごと)より細かければ、1桁増やす
+export const digitsOf = ({ grain }: Readout): number => (grain?.[1] && grain[1] < 9500 ? 2 : 1);
+
+// 見ている写真と、標高の、データの細かさ
+export function grainText(chart: Charted, grain: Readout['grain']): string {
+  const [photo, height] = grain ?? [null, null];
+  const parts = [photo && `${isPicture(chart.layer) ? '写真' : chart.nameOf(chart.unit < 1 ? 'look' : chart.layer)} ${about(photo)}`, height && `標高 ${about(height)}`].filter(Boolean);
+  return parts.length ? `細かさ: ${parts.join('、')}` : '';
 }
 
 export class MapTools {
@@ -303,8 +314,8 @@ export class MapTools {
     this.line.place.classList.toggle('none', !named && !layer && !shell && !craft);
     if (shell) this.line.place.style.borderColor = STUFF[shell.stuff].color;
     const landed = this.chart!.unit < 1;
-    const digits = layer ? 2 : landed ? 4 : 1;
-    const high = height === null ? '' : `標高 ${landed ? `${number(height)} m` : `${number(height / 1000, 1)} km`}`;
+    const digits = layer ? 2 : landed ? 4 : digitsOf(at);
+    const high = height === null ? '' : `標高 ${landed ? `${number(height)} m` : `${number(height / 1000, digits)} km`}`;
     const spot = craft ? craftSpot(craft) : spotText(at, digits);
     put(this.line.at, inside ? `深さ ${within(inside.depth, inside.depth + inside.r)} 中心から ${within(inside.r, inside.depth + inside.r)}` : landed || craft || !high ? spot : `${spot} ${high}`);
     const unit = rock && unitParts(this.chart!.kind, rock.unit);
@@ -314,7 +325,7 @@ export class MapTools {
       this.line.ground.style.borderColor = (rock ?? sun)!.color ?? 'rgba(169, 189, 221, 0.35)';
     } else put(this.line.ground, inside ? `圧力 ${pressure(inside.pressure)}(${atmospheres(inside.pressure)})\n密度 ${three(inside.density)} g/cm³ 重力 ${three(inside.gravity)} m/s²` : craft ? `${crafts()!.markText(craft)}${unit ? `\n${unit[0]}` : high && `\n${high}`}` : layer?.bars
       ?? (field ? `磁場 ${strength(field.size, field.unit)}\n伏角 ${dipText(field.dip)} 偏角 ${turnText(field.turn)}` : landed ? `${high}${slope === undefined ? '' : ` 傾き ${number(slope)}°`}` : ''));
-    put(this.grain, shell ? `${shell.what}${shell.heat ? `。温度 ${shell.heat}` : ''}` : grain ? `細かさ: ${this.chart!.nameOf('look')} ${about(grain[0])}、標高 ${about(grain[1])}` : rock && !craft ? rock.unit?.what ?? rocks()!.sheetOf(this.chart!.kind)!.gap ?? '' : at.note ?? '');
+    put(this.grain, shell ? `${shell.what}${shell.heat ? `。温度 ${shell.heat}` : ''}` : rock && !craft ? rock.unit?.what ?? rocks()!.sheetOf(this.chart!.kind)!.gap ?? '' : [at.note, at.note && (craft || field || isDrawn(this.chart!.layer)) ? '' : grainText(this.chart!, grain)].filter(Boolean).join('\n'));
     const { long, px } = rule(perKm, 110);
     this.measure(length(long), px, north);
     this.line.scale.classList.remove('none');

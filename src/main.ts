@@ -12,7 +12,7 @@ import { Chart } from './ui/chart';
 import type { Opening } from './ui/chart';
 import type { Ground } from './ui/rockchart';
 import type { Stage } from './ui/task';
-import { MapTools, unitParts } from './ui/maptools';
+import { MapTools, digitsOf, grainText, unitParts } from './ui/maptools';
 import { PlaceLabels } from './ui/places';
 import { Ruler, stamp } from './ui/ruler';
 import { compose } from './ui/picture';
@@ -440,6 +440,7 @@ class App {
       aim: () => this.aimed(),
       sites: () => this.seen?.sites?.map(({ one }) => one.name) ?? [],
       layers: () => this.seen?.layers,
+      finer: () => this.region?.globe(this.near)?.busy ?? false, // 細かい地図を、取り寄せている途中か
       bodies: () => this.region?.bodies.map(({ kind, pos, radius, view }) => ({ kind, pos: pos.toArray(), radius, view })),
       visit: (i: number) => this.free.visit(this.free.surface!.landmarks[i]),
       descend: () => this.tryDescend(),
@@ -1166,7 +1167,7 @@ class App {
     const at = this.aimed();
     const sight = at ? null : this.aimedSky();
     const { at: [lat, lon, high], look: [heading, tilt] } = this.standing();
-    const fine = surface ? 4 : 1;
+    const fine = surface ? 4 : at ? digitsOf(at) : 1;
     const lines: string[] = [];
     const marked = this.tools.views.craft && (seen?.sites?.length ?? 0) > 0;
     const cut = !surface && this.region!.globe(near)!.facing ? INSIDES[near] : null;
@@ -1177,7 +1178,7 @@ class App {
       lines.push(`画像の中央: ${name}(${what})、深さ ${within(depth, depth + r)}、圧力 ${pressure(press)}(${atmospheres(press)})、密度 ${three(density)} g/cm³、重力 ${three(gravity)} m/s²。縮尺と北の向きは、ここでの値`);
     } else if (at) {
       const name = this.nameAt(at);
-      const height = at.height === null ? '' : ` 標高 ${surface ? `${number(at.height)} m` : `${number(at.height / 1000, 1)} km`}`;
+      const height = at.height === null ? '' : ` 標高 ${surface ? `${number(at.height)} m` : `${number(at.height / 1000, fine)} km`}`;
       lines.push(`画像の中央: ${at.craft ? `${at.craft.name}(${crafts()!.markText(at.craft)})、` : ''}${name ? `${titleOf(name)}、` : ''}${at.craft ? craftSpot(at.craft) : spotText(at, fine)}${height}${at.layer ? `、${at.layer.name} ${at.layer.bars}` : ''}${at.field ? `、磁場 ${strength(at.field.size, at.field.unit)}(伏角 ${dipText(at.field.dip)}、偏角 ${turnText(at.field.turn)})` : ''}${at.rock ? `、${unitParts(near, at.rock.unit).filter((part) => part.trim()).join('、')}${at.rock.unit ? `(元の図では ${at.rock.unit.latin})` : ''}` : ''}${at.sun ? `、${at.sun.lines.join('、')}` : ''}。縮尺と北の向きは、ここでの値`);
     } else if (sight) lines.push(`画像の中央: ${[sight.title, sight.facts, sight.spot && `${sight.spot}(2000年の座標)`].filter(Boolean).join('、')}。角度の目盛りと北の向きは、ここでの値`);
     const tall = surface?.room ? `${this.levelText()}(${number(surface.sense(pos).hpa)} hPa)` : surface ? `${surface.sea ? '海面' : '地面'}からの高さ ${inKm(pos.y - (surface.sea ? 0 : surface.heightAt(pos.x, pos.z)))}` : `高さ ${distanceText(high)}`;
@@ -1190,6 +1191,7 @@ class App {
     if (cut) lines.push(`内部: ${BASES[cut.basis]}。層の厚さは、実際と同じ比。色は、物の種類を表す印。圧力と重力は、密度からの計算`);
     if (keyed) lines.push(...this.rockText(keyed));
     if (this.below?.about) lines.push(this.below.about);
+    if (at?.grain) lines.push(`データの${grainText(seen!, at.grain)}`);
     if (!surface) lines.push(...this.fieldText());
     if (marked) lines.push(`印: 探査機が降りた所や、落ちた所。丸は着陸、×は着陸の失敗、ひし形は衝突、下向きの三角は大気への突入。中が抜けた印は、位置が確かめられていない。${timeText(this.clock.date)}までに着いた物だけ`);
     if (this.skyTime) lines.push(`空: ${this.skyTime}`);

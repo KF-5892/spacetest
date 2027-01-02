@@ -24,7 +24,8 @@ export function atmospheres(gpa: number): string {
 export const strength = (nano: number, unit: 'nT' | 'µT'): string => `${unit === 'nT' ? number(nano) : three(nano / 1000)} ${unit}`;
 export const dipText = (dip: number): string => `${dip < 0 ? '上' : '下'}へ${number(Math.abs(dip), 1)}°`;
 export const turnText = (turn: number): string => `${turn < 0 ? '西' : '東'}へ${number(Math.abs(turn), 1)}°`;
-export const about = (metres: number): string => (metres < 1000 ? `約${number(Math.max(1, metres))} m` : `約${number(metres / 1000, metres < 9950 ? 1 : 0)} km`);
+// およその長さ。有効数字2桁
+export const about = (metres: number): string => (metres < 995 ? `約${number(metres < 100 ? Math.max(1, metres) : 10 * Math.round(metres / 10))} m` : `約${number(metres / 1000, metres < 9950 ? 1 : 0)} km`);
 
 // 測った長さ。fine なら、短いほど細かい桁まで
 export function span(km: number, fine: boolean): string {

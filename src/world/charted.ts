@@ -7,7 +7,7 @@ import type { Unit } from '../sky/strata';
 
 // 緯度と経度で読める景色。宇宙から見た惑星(mapped.ts)と、実際の地形に降りた地表(site/site.ts)が、同じ道具(ui/maptools.ts)で使える
 
-export type Layer = 'look' | 'strong' | 'radar' | 'infra' | 'height' | 'slope' | 'deep' | 'rock' | 'era' | 'field' | 'sun'; // rock は地質図、era は、地質図を時代で塗った物、sun は日当たり
+export type Layer = 'look' | 'strong' | 'photo' | 'radar' | 'infra' | 'height' | 'slope' | 'deep' | 'rock' | 'era' | 'field' | 'sun'; // rock は地質図、era は、地質図を時代で塗った物、sun は日当たり
 
 // 景色に重ねるものと、その切り替え
 export interface Views {
@@ -33,7 +33,7 @@ export interface Readout extends Spot {
   at: THREE.Vector3;     // 景色の中での位置
   height: number | null; // 基準面からの高さ(m)
   slope?: number;        // 地面の傾き(度)
-  grain?: readonly [photo: number, height: number]; // 使っているデータの細かさ。写真の1画素と、標高の点の間隔(m)
+  grain?: readonly [photo: number | null, height: number | null]; // 使っているデータの細かさ。写真の1画素と、標高の点の間隔(m)
   layer?: { name: string; bars: string }; // 地面がなく、雲の層に当たったときの、層の名前と気圧
   inside?: Depth; // 切り口に当たったときの、内部の様子。緯度と経度は、中心から見た向き
   field?: Reading & { unit: 'nT' | 'µT' }; // 磁場の地図か磁力線を出しているときの、そこの磁場と、書くときの単位
@@ -47,6 +47,7 @@ export interface Readout extends Spot {
 export interface Sample {
   height: number; // m
   grain: number;  // その値のもとになった、標高の点の間隔(m)
+  waits?: boolean; // もっと細かい値がまだ届いていないときだけ書く。いま取り寄せている途中なら true、失敗して、次に試すのを待っていれば false
 }
 
 // 色で表した値の読み方
@@ -95,7 +96,7 @@ export interface Charted {
   readonly keyed?: Keyed | null;
   choose?(item: number | null): void; // 名前と色の凡例の、1つを選ぶ。null なら、全部に戻す
   readonly jumps?: readonly Jump[] | null;
-  readonly about?: string | null; // 保存する画像に添える、地図の説明
+  readonly about?: string | null; // 地図の見方。保存する画像にも添える
   later?(from: number, part: number): number | null; // from から、1年の part 倍だけあとの日時。日当たりの地図を出していなければ null
   readonly credit: string; // 写真や標高の出典
   grid?: boolean; // 経緯線を引くか。宇宙から見た惑星では、別に受け取る
