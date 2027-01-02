@@ -29,12 +29,12 @@ const LOOKS: Partial<Record<BodyKind, Looks>> = {
   mars: { sheets: { infra: 'photo', height: 'height' }, steep: 0.55 },
 };
 
-const [COLUMNS, ROWS] = [32, 16]; // 全球を分けたときの、区画の数
+export const [COLUMNS, ROWS] = [32, 16]; // 全球を分けたときの、区画の数
 const [FIRST, LAST] = [2, 13];    // 区画のある行
 const ROWS_USED = LAST - FIRST + 1;
-const SIDE = 360 / COLUMNS;       // 区画の1辺(度)
+export const SIDE = 360 / COLUMNS; // 区画の1辺(度)
 const TILE = 512;                 // 写真と傾きの、1区画の画素の数(1辺)
-const REACH = 30;                 // 極の図の、端までの角度(度)
+export const REACH = 30;          // 極の図の、端までの角度(度)
 const [NORTH, SOUTH] = [COLUMNS * ROWS, COLUMNS * ROWS + 1]; // 極の図の番号
 
 const LOOK = 0.2;    // 見えている区画を調べ直す間隔(秒)
@@ -51,9 +51,9 @@ const AGAIN = 8000;  // 読み込めなかった区画を、また試すまで�
 const SOFT = 1.25;   // 出し始める縮尺は、はっきり見せる縮尺の何倍か
 
 const two = (n: number) => String(n).padStart(2, '0');
-const fileOf = (id: number) => (id === NORTH ? 'n' : id === SOUTH ? 's' : `${two(Math.floor(id / COLUMNS))}-${two(id % COLUMNS)}`);
+export const fileOf = (id: number): string => (id === NORTH ? 'n' : id === SOUTH ? 's' : `${two(Math.floor(id / COLUMNS))}-${two(id % COLUMNS)}`);
 // その地点のある区画か、極の図
-function idOf({ lat, lon }: Spot): number {
+export function idOf({ lat, lon }: Spot): number {
   const row = Math.floor((90 - lat) / SIDE);
   return row < FIRST ? NORTH : row > LAST ? SOUTH : row * COLUMNS + (Math.floor((lon + 180) / SIDE) % COLUMNS);
 }
@@ -75,7 +75,7 @@ const drop = (part: THREE.Texture) => (part.image as Partial<ImageBitmap>).close
 
 // ---- 標高 ----
 
-interface Grid {
+export interface Grid {
   n: number;     // 升目の数(1辺)
   step: number;  // 値の刻み(m)
   q: Int16Array; // 刻みで割った標高
@@ -100,6 +100,13 @@ async function unpack(bytes: Uint8Array): Promise<Grid> {
     }
   }
   return { n, step: (bytes[0] | (bytes[1] << 8)) / 2, q };
+}
+
+// 1区画の標高を取り寄せる
+export async function fetchGrid(kind: BodyKind, id: number): Promise<Grid> {
+  const reply = await fetch(mapUrl(`fine/${kind}/height/${fileOf(id)}.bin`));
+  if (!reply.ok || !reply.body) throw new Error(`標高 ${fileOf(id)}: ${reply.status}`);
+  return unpack(new Uint8Array(await new Response(reply.body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()));
 }
 
 class Heights {
@@ -133,9 +140,7 @@ class Heights {
   }
 
   private async fetch(id: number): Promise<Grid> {
-    const reply = await fetch(mapUrl(`fine/${this.kind}/height/${fileOf(id)}.bin`));
-    if (!reply.ok || !reply.body) throw new Error(`標高 ${fileOf(id)}: ${reply.status}`);
-    const grid = await unpack(new Uint8Array(await new Response(reply.body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()));
+    const grid = await fetchGrid(this.kind, id);
     this.grids.set(id, grid);
     if (this.grids.size > KEEP) this.grids.delete(this.grids.keys().next().value!);
     return grid;

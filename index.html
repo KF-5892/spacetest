@@ -142,6 +142,7 @@
             <button id="ruler-btn">測る<span class="for-keys"> H</span></button>
             <button id="link-btn">リンクをコピー<span class="for-keys"> C</span></button>
             <button id="picture-btn">画像を保存<span class="for-keys"> P</span></button>
+            <button id="count-btn" hidden>クレーターを数える</button>
           </div>
           <form id="find"><input type="search" list="find-names" placeholder="地名をさがす" aria-label="地名をさがす" autocomplete="off" enterkeyhint="search" /><datalist id="find-names"></datalist></form>
         </div>
@@ -456,6 +457,7 @@
               <tbody id="rock-ages"></tbody>
             </table>
           </details>
+          <a class="plain" href="#count=">クレーターを数えて、土地の年齢を求める</a>
           <button id="rock-periods-csv" class="plain">時代の区切りを保存 (CSV)</button>
           <button id="rock-ages-csv" class="plain">年齢の見積もりを保存 (CSV)</button>
           <p class="chart-foot">時代は、土地の重なり方(あとからできた物が、前からある物をおおう)と、クレーターの多さ(古い土地ほど多い)から決めた、順番です。何億年前かは、クレーターの数から見積もります。小天体がどれだけ降ってきたかの考え方で、値が大きく変わるので、研究ごとの値を、混ぜずに並べています。採った場所の分かっている岩を、実験室で測れたのは、地球と月だけで、月の値は、ほかの天体の目盛りのもとになっています。土地の広さは、地質図を4096×2048の升目に直して数えた、天体の全表面に占める割合です。土地や時代の日本語の名前は、このアプリでの呼び方です。</p>
@@ -552,6 +554,9 @@
           <dt>地質</dt>
           <dd>次の地質図のデータを加工して作成。月 = <a href="https://www.hou.usra.edu/meetings/lpsc2020/pdf/2760.pdf" target="_blank" rel="noopener">Fortezzo・Spudis・Harrel(2020)</a>、火星 = <a href="https://pubs.usgs.gov/sim/3292/" target="_blank" rel="noopener">Tanaka ほか(2014)</a>、イオ = <a href="https://pubs.usgs.gov/sim/3168/" target="_blank" rel="noopener">Williams ほか(2011)</a>、エウロパ = <a href="https://pubs.usgs.gov/sim/3513/" target="_blank" rel="noopener">Leonard・Patthoff・Senske(2024)</a>、ガニメデ = <a href="https://pubs.usgs.gov/sim/3237/" target="_blank" rel="noopener">Collins ほか(2013)</a>。水星 = USGS の9枚の図(1980〜1990年)。<a href="./planets/LICENSE.txt" target="_blank" rel="noopener">図ごとの出典の全文</a></dd>
           <dd>土地の種類と時代の日本語の名前は、このアプリでの呼び方です。土地の年齢と歴史は、論文と、NASA・USGS のページをもとに書きました。それぞれの出典は、太陽系の地図の「地質」にあります</dd>
+          <dt>クレーターを数える</dt>
+          <dd>写真と高さ: USGS が公開している、次のデータを加工して作成。月 = NASA/GSFC/Arizona State University(LRO)、NASA/GSFC(LOLA)、JAXA(かぐや)。水星 = NASA/Johns Hopkins APL/Carnegie Institution(メッセンジャー)。火星 = NASA/JPL/Arizona State University(THEMIS)、NASA/JPL/MSSS(CTX)、ESA/DLR/FU Berlin(HRSC)、NASA/GSFC(MOLA)</dd>
+          <dd>年齢の式の係数: <a href="https://github.com/ggmichael/craterstats" target="_blank" rel="noopener">Craterstats</a>(Greg Michael)に収められた、論文の値。比べる値の出典は、区画ごとの「出典」にあります。見本の印は、このアプリを作るときに付けた物です</dd>
           <dt>季節と日の当たり方</dt>
           <dd>惑星の位置と自転の軸から、このアプリで計算。太陽の光の強さと大きさ: <a href="https://arxiv.org/abs/1510.07674" target="_blank" rel="noopener">国際天文学連合 IAU の決議(2015年)</a>。解説の文は、NASA・ESA のページと論文をもとに書きました。それぞれの出典は、太陽系の地図の「季節」にあります</dd>
           <dt>実習</dt>

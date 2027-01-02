@@ -13,6 +13,7 @@ import type { Opening } from './ui/chart';
 import type { Ground } from './ui/rockchart';
 import type { Stage } from './ui/task';
 import type { Trail } from './ui/trail';
+import type { Counter } from './ui/count';
 import { MapTools, digitsOf, grainText, unitParts } from './ui/maptools';
 import { PlaceLabels } from './ui/places';
 import { Ruler, stamp } from './ui/ruler';
@@ -288,6 +289,7 @@ class App {
   private pointer: { x: number; y: number } | null = null; // 景色の上にあるマウスの位置
   private near: BodyKind = 'earth'; // いちばん近い天体
   private trail: Trail | null = null; // 見どころをめぐる道具(FR-86)。初めて開くときに読み込む
+  private counter: Counter | null = null; // クレーターを数える画面(FR-87)。これも、初めて開くときに読み込む
   private readonly toast = document.getElementById('toast')!;
   private toasting = 0;
 
@@ -421,6 +423,11 @@ class App {
       onRuler: () => (this.ruler.active ? this.ruler.close() : this.measure()),
       onLink: () => this.copyLink(),
       onPicture: () => this.takePicture(),
+      onCount: () => {
+        const at = this.aimed();
+        if (at && !at.inside) location.hash = `count=${[this.near, at.lat.toFixed(2), at.lon.toFixed(2)]}`;
+        else this.tell('照準を、数えたい所に合わせてください');
+      },
     });
     this.bindKeys();
     canvas.addEventListener('pointermove', ({ pointerType, clientX: x, clientY: y }) => { this.pointer = pointerType === 'mouse' ? { x, y } : null; });
@@ -488,7 +495,9 @@ class App {
     };
 
     const follow = () => {
-      const [, tool, name] = /^#(lab|sight)=([a-z0-9-]+)$/.exec(location.hash) ?? []; // 実習(FR-84)か、見どころ(FR-86)を開くリンク
+      const [, tool, name] = /^#(lab|sight|count)=([a-z0-9.,-]*)$/.exec(location.hash) ?? []; // 実習(FR-84)か、見どころ(FR-86)か、数える画面(FR-87)を開くリンク
+      if (tool === 'count') return void this.openCount(name);
+      this.counter?.close();
       if (tool === 'lab') this.chart.showLab(name, this.here);
       else if (tool) void this.openTrail(name);
       else this.openLink(decode(location.hash));
@@ -502,6 +511,7 @@ class App {
     this.renderer.setAnimationLoop((now) => {
       const elapsed = Math.max(0, now - last) / 1000;
       last = now;
+      if (this.counter?.open) return; // クレーターを数えている間は、飛行も描画も止めておく
       this.hud.tickFps(elapsed); // 上限をかける前の実時間で数える(20fps未満も正しく表示するため)
       if (this.paced) this.pace?.tick(elapsed);
       this.fitCanvas();
@@ -818,6 +828,19 @@ class App {
     } catch (error) {
       console.warn('見どころを読み込めませんでした', error);
       this.tell('見どころを読み込めませんでした。通信を確かめて、もう一度押してください');
+    }
+  }
+
+  // クレーターを数える画面を開く(FR-87)。to は、区画か、場所。空なら一覧
+  private async openCount(to: string): Promise<void> {
+    try {
+      this.counter ??= new (await import('./ui/count')).Counter();
+      this.letGo();
+      this.sound.hold(true); // 閉じると、update() が戻す
+      this.counter.show(to);
+    } catch (error) {
+      console.warn('数える画面を読み込めませんでした', error);
+      this.tell('数える画面を読み込めませんでした。通信を確かめて、もう一度押してください');
     }
   }
 

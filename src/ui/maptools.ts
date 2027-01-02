@@ -26,6 +26,7 @@ interface Callbacks {
   onRuler(): void; // 2点の間を測る
   onLink(): void;
   onPicture(): void;
+  onCount(): void; // 照準の先で、クレーターを数える(FR-87)
 }
 
 const AIM = '照準を合わせた所の、緯度と経度を読めます';
@@ -114,7 +115,7 @@ export class MapTools {
     this.words.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') this.words.blur(); });
     this.words.addEventListener('keyup', (e) => e.stopPropagation());
     this.button.addEventListener('click', () => { this.button.blur(); this.open(true); });
-    for (const [id, run] of [['ruler-btn', cb.onRuler], ['link-btn', cb.onLink], ['picture-btn', cb.onPicture]] as const) {
+    for (const [id, run] of [['ruler-btn', cb.onRuler], ['link-btn', cb.onLink], ['picture-btn', cb.onPicture], ['count-btn', cb.onCount]] as const) {
       const button = document.getElementById(id)!;
       button.addEventListener('click', () => { button.blur(); this.open(false); run(); });
     }
@@ -150,6 +151,7 @@ export class MapTools {
     if (chart !== this.chart || chart?.layer !== this.layer) this.views.year = false;
     this.chart = chart;
     this.layer = chart?.layer ?? null;
+    document.getElementById('count-btn')!.hidden = !(chart && chart.unit > 1 && /^(moon|mercury|mars)$/.test(chart.kind));
     if (chart) this.layers.replaceChildren(...chart.layers.map((layer) => {
       const button = document.createElement('button');
       button.textContent = chart.nameOf(layer);

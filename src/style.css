@@ -1387,6 +1387,7 @@ body.charting :is(#place-layer, #marker-layer, #free-info, #card) { visibility: 
 @media (hover: hover) { #field-list tr:hover { background: rgba(127, 212, 255, 0.08); } }
 .chart-field.blank :is(.field-tools, #field-map, #field-legend, #field-reading, table, .plain:not(#field-all-csv)), .chart-field:not(.dated) :is(#field-year, #field-past, #field-series-csv, #field-poles-csv) { display: none; }
 #chart .plain:disabled { opacity: 0.45; cursor: default; }
+#chart a.plain { display: inline-flex; align-items: center; margin: 0 6px 6px 0; text-decoration: none; }
 .chart-field .hidden { display: none; }
 #field-ranks { display: block; width: 100%; }
 #field-ranks text { font-size: 11.5px; font-variant-numeric: tabular-nums; fill: #b9cdee; text-anchor: middle; }

@@ -97,13 +97,14 @@ body.tasking .fi-touch { display: none; } /* 測る間は、帯の言葉が案�
 /* 実習のノート(FR-84) */
 .lab-body { display: flex; align-items: flex-start; gap: 24px; }
 .lab-list { flex: 0 0 286px; display: flex; flex-direction: column; gap: 3px; }
-.lab-list button { display: flex; align-items: center; gap: 10px; padding: 7px 10px; font: inherit; text-align: left; color: #e6f2ff; background: none; border: 1px solid transparent; border-radius: 9px; cursor: pointer; }
-.lab-list button::before { content: ""; flex: none; width: 10px; height: 10px; background: var(--dot); border-radius: 50%; }
+.lab-list :is(button, a) { display: flex; align-items: center; gap: 10px; padding: 7px 10px; font: inherit; text-align: left; text-decoration: none; color: #e6f2ff; background: none; border: 1px solid transparent; border-radius: 9px; cursor: pointer; }
+.lab-list a { --dot: #9ff0bf; margin-top: 6px; border-color: rgba(159, 240, 191, 0.35); }
+.lab-list :is(button, a)::before { content: ""; flex: none; width: 10px; height: 10px; background: var(--dot); border-radius: 50%; }
 .lab-list span { flex: 1; font-size: 13px; line-height: 1.45; }
 .lab-list small { display: block; font-size: 11px; color: #a9bddd; }
 .lab-list em { flex: none; font-size: 11px; font-style: normal; color: #9ff0bf; }
 .lab-list button[aria-pressed="true"] { background: rgba(159, 240, 191, 0.12); border-color: rgba(159, 240, 191, 0.6); }
-@media (hover: hover) { .lab-list button:not([aria-pressed="true"]):hover { border-color: rgba(207, 231, 255, 0.5); } }
+@media (hover: hover) { .lab-list :is(button:not([aria-pressed="true"]), a):hover { border-color: rgba(207, 231, 255, 0.5); } }
 @media (min-width: 761px) and (min-height: 600px) { .lab-list { position: sticky; top: 0; } } /* ノートを読み進めても、一覧を残す */
 @media (min-width: 761px) and (min-height: 600px) and (max-height: 660px) { .lab-list { max-height: calc(100vh - 52px); overflow-y: auto; } }
 .lab-sheet { flex: 1; min-width: 0; }
@@ -159,7 +160,7 @@ body.tasking .fi-touch { display: none; } /* 測る間は、帯の言葉が案�
   .chart-lab.reading :is(.lab-intro, .lab-list), .chart-lab:not(.reading) .lab-sheet { display: none; }
   #chart .lab-sheet .lab-back { display: inline-block; margin: 0 0 2px; }
   #chart .lab-sheet .lab-title { font-size: 17px; }
-  .lab-list button { min-height: 44px; }
+  .lab-list :is(button, a) { min-height: 44px; }
   .lab-choices button { min-height: 40px; border-radius: 20px; }
   #chart .lab-sheet :is(th, td) { padding: 6px 5px; }
   #chart .lab-records .plain { height: 36px; }

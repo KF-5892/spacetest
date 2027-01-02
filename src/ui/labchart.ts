@@ -90,8 +90,17 @@ export class LabChart {
       words.append(make('small', `${BODIES[lab.kind].name} ┆ ${lab.tool}`), lab.title);
       button.append(words, make('em', count === marks.length ? '済' : count ? `${count}/${marks.length}` : ''));
       return button;
-    }));
+    }), this.counting());
     this.write();
+  }
+
+  // クレーターを数える画面(FR-87)への入口
+  private counting(): HTMLAnchorElement {
+    const link = Object.assign(make('a'), { href: '#count=' });
+    const words = make('span');
+    words.append(make('small', '月・水星・火星 ┆ 探査機の写真'), 'クレーターを数えて、土地の年齢を求める');
+    link.append(words);
+    return link;
   }
 
   private button(words: string, run: () => void, name = ''): HTMLButtonElement {

@@ -1,0 +1,197 @@
+/* ============================================================
+   クレーターを数える画面(FR-87)。初めて開いたときに、ui/count.ts と一緒に読み込む
+   ============================================================ */
+#count {
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.7;
+  word-break: auto-phrase;
+  color: #cfe2ff;
+  background: #040914;
+  border: none;
+}
+#count[open] { display: flex; flex-direction: column; }
+#count::backdrop { background: #040914; }
+#count [hidden] { display: none; }
+#count:not(.listing) > .count-index, #count.listing > .count-work, #count.listing .count-back { display: none; }
+#count a { color: #9fd0f5; }
+
+/* ---- 上の帯 ---- */
+.count-head { display: flex; flex: none; align-items: center; gap: 14px; height: 48px; padding: 0 8px 0 16px; border-bottom: 1px solid rgba(127, 212, 255, 0.18); }
+.count-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 17px; white-space: nowrap; text-overflow: ellipsis; color: #eaf4ff; outline: none; }
+#count .count-back { flex: none; padding: 8px 12px; margin-left: -8px; font-size: 13px; text-decoration: none; color: #cfe7ff; border: 1px solid rgba(127, 212, 255, 0.4); border-radius: 8px; line-height: 1; }
+.count-close { flex: none; width: 44px; height: 44px; font-size: 24px; line-height: 1; color: #cfe7ff; background: none; border: none; border-radius: 8px; cursor: pointer; }
+
+/* ---- ボタン ---- */
+#count button { font-family: inherit; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+#count .plain { display: inline-block; min-height: 32px; padding: 5px 12px; font-size: 12px; line-height: 1.6; text-decoration: none; color: #e6f2ff; background: rgba(10, 20, 38, 0.7); border: 1px solid rgba(127, 212, 255, 0.4); border-radius: 8px; cursor: pointer; }
+#count .go { min-height: 42px; padding: 0 22px; font-size: 14px; font-weight: 700; color: #03101f; background: #8fd6ff; border: none; border-radius: 10px; cursor: pointer; }
+.count-group { display: flex; gap: 2px; padding: 2px; background: rgba(127, 212, 255, 0.1); border-radius: 9px; }
+.count-group button { min-width: 34px; min-height: 32px; padding: 0 11px; font-size: 12.5px; white-space: nowrap; color: #cfe7ff; background: none; border: none; border-radius: 7px; cursor: pointer; }
+.count-group button[aria-pressed="true"] { color: #03101f; background: #8fd6ff; }
+.count-group button:disabled { color: #5d7294; cursor: default; }
+@media (hover: hover) {
+  .count-group button:not(:disabled, [aria-pressed="true"]):hover { background: rgba(127, 212, 255, 0.2); }
+  #count :is(.plain, .count-back):hover { background: rgba(127, 212, 255, 0.18); }
+  #count .go:hover { background: #bfe7ff; }
+}
+#count :is(button, a, summary, input, select, .board):focus-visible { outline: 2px solid #ffd27f; outline-offset: 2px; }
+#count .board:focus-visible { outline-offset: -3px; }
+
+/* ---- 写真と、結果 ---- */
+.count-work { display: grid; flex: 1; min-height: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(380px, 34vw); }
+.count-photo { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.count-side { min-width: 0; padding: 10px 20px 24px; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; border-left: 1px solid rgba(127, 212, 255, 0.18); }
+.count-tools { display: flex; flex: none; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 0 8px 10px; }
+.count-say { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 14px; min-height: 48px; padding: 4px 12px; }
+.count-say p { margin: 0; font-size: 13px; line-height: 1.5; color: #e6f2ff; }
+.count-say b { font-size: 15px; font-variant-numeric: tabular-nums; color: #fff; }
+
+.board { position: relative; flex: 1; min-height: 0; overflow: hidden; cursor: crosshair; background: #02040a; outline: none; touch-action: none; }
+.board-picture { position: absolute; top: 0; left: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
+.board > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.board circle, .board path { fill: none; vector-effect: non-scaling-stroke; }
+.board .shade { fill: rgba(2, 4, 10, 0.55); }
+.board .frame { stroke: rgba(255, 255, 255, 0.75); stroke-width: 1; }
+.board .halo { stroke: rgba(0, 0, 0, 0.55); stroke-width: 4; }
+.board .line { stroke: #fff27a; stroke-width: 1.8; }
+.board .off { stroke: #c9c48f; stroke-width: 1.3; }
+.board .skip { stroke: #ff9fc4; stroke-dasharray: 3 3; stroke-width: 2; }
+.board .picked { stroke: #fff; stroke-width: 2.6; }
+.board .theirs .line { stroke: #6fe0ff; stroke-dasharray: 7 4; }
+.board .theirs .skip { stroke: #ff9fc4; stroke-dasharray: 3 3; }
+.board .theirs .lost { stroke: #6fe0ff; stroke-dasharray: none; stroke-width: 2.8; }
+.board .theirs .sought { stroke: #fff; stroke-dasharray: none; stroke-width: 3.2; }
+.board .stem { stroke: #fff; stroke-width: 1; }
+.board .grip { fill: #fff; stroke: rgba(0, 0, 0, 0.7); stroke-width: 1.5; }
+.board .centre { stroke: #fff; stroke-width: 1.5; }
+.board .told { font-size: 14px; font-weight: 700; fill: #fff; text-anchor: middle; paint-order: stroke; stroke: rgba(0, 0, 0, 0.8); stroke-width: 4px; }
+.board-note { position: absolute; top: 44%; left: 0; right: 0; margin: 0; font-size: 14px; text-align: center; pointer-events: none; }
+.board-note:empty { display: none; }
+.board-scale { position: absolute; bottom: 0; left: 0; display: flex; align-items: center; gap: 8px; min-height: 18px; padding: 2px 9px 3px; font-size: 12px; line-height: 1; color: #fff; background: rgba(4, 9, 20, 0.7); border-radius: 0 7px 0 0; pointer-events: none; }
+.board-scale i { flex: none; border: 1.5px dashed #fff; border-radius: 50%; }
+.board-scale b { margin-right: 10px; font-weight: 400; }
+.board-scale span { padding-bottom: 3px; text-align: center; white-space: nowrap; border: solid #fff; border-width: 0 1.5px 1.5px; }
+/* 高さの図の色。濃さは tools/planets/patches.py と world/flat.ts の relief と同じ */
+.board.relief .board-scale::after { content: "まわりより低い ┆ 高い"; padding: 2px 8px; margin-left: 4px; background: linear-gradient(90deg, #466da0, #736d73, #a06d46); border-radius: 4px; }
+.board-map { position: absolute; top: 8px; right: 8px; display: grid; gap: 2px; grid-template-columns: repeat(4, 15px); pointer-events: none; }
+.board-map i { height: 15px; background: rgba(4, 9, 20, 0.6); border: 1px solid rgba(255, 255, 255, 0.55); }
+.board-map .seen { background: rgba(143, 214, 255, 0.75); }
+.board-map .now { border: 2px solid #fff27a; }
+
+/* ---- 文と表 ---- */
+#count h3 { margin: 20px 0 4px; font-size: 13.5px; color: #9ff0bf; }
+#count p { margin: 6px 0; text-wrap: pretty; }
+.count-side > div > p:not([class]), .count-index > p:not([class]), .count-words { font-size: 13px; line-height: 1.85; color: #d6e5fb; }
+.count-place { display: flex; flex-wrap: wrap; gap: 0 16px; font-size: 12px; color: #a9bddd; }
+.count-foot { font-size: 11.5px; line-height: 1.7; color: #a9bddd; }
+.count-empty { padding: 10px 14px; background: rgba(127, 212, 255, 0.07); border-radius: 10px; }
+.count-words { margin: 4px 0 10px; }
+.count-words li { margin: 5px 0; }
+ul.count-words { padding-left: 20px; }
+#count details { border-bottom: 1px solid rgba(127, 212, 255, 0.14); }
+#count summary { padding: 9px 2px; font-size: 13px; color: #cfe7ff; cursor: pointer; }
+.count-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.count-age { display: flex; flex-direction: column; padding: 10px 16px; font-size: 27px; font-weight: 700; line-height: 1.35; color: #fff; background: rgba(127, 212, 255, 0.08); border-radius: 12px; }
+.count-age small { font-size: 12px; font-weight: 400; color: #b9cdee; }
+.count-scope { display: flex; flex-wrap: wrap; gap: 6px; }
+.count-side table { width: 100%; margin: 8px 0 2px; font-size: 12.5px; line-height: 1.45; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.count-side :is(th, td) { padding: 6px 7px; font-weight: 400; text-align: left; vertical-align: top; border-bottom: 1px solid rgba(127, 212, 255, 0.14); }
+.count-side thead th { padding-top: 0; font-size: 11.5px; color: #a9bddd; white-space: nowrap; }
+.count-side :is(th, td):first-child { padding-left: 0; }
+.count-side td small { display: block; font-size: 11px; color: #a9bddd; }
+.count-side .now td { color: #fff; }
+.count-side .also { color: #ffc4dc; }
+#count .pick { min-height: 30px; padding: 3px 11px; font-size: 12.5px; line-height: 1.4; text-align: left; color: #cfe7ff; background: rgba(127, 212, 255, 0.1); border: 1px solid rgba(127, 212, 255, 0.3); border-radius: 8px; cursor: pointer; }
+#count .pick[aria-pressed="true"] { color: #03101f; background: #8fd6ff; border-color: #8fd6ff; }
+.count-sizes .pick { white-space: nowrap; }
+.count-sizes th:first-child { width: 30%; }
+.count-sizes td:nth-child(2) { white-space: nowrap; }
+.count-known :is(th, td):last-child { width: 30%; }
+
+/* ---- 図 ---- */
+.count-plot { margin: 16px 0 6px; }
+.count-plot svg { display: block; background: #071022; border-radius: 10px; touch-action: pan-y; }
+.count-plot .grid { stroke: rgba(127, 170, 230, 0.16); }
+.count-plot .below { fill: rgba(4, 9, 20, 0.5); }
+.count-plot text { font-size: 11px; fill: #b9cdee; font-variant-numeric: tabular-nums; }
+.count-plot path { fill: none; stroke-width: 1; }
+.count-plot .same { stroke: rgba(159, 180, 216, 0.5); }
+.count-plot .full { stroke: #9fb4d8; stroke-width: 1.5; stroke-dasharray: 6 4; }
+.count-plot .fit { stroke: #3fa7e0; stroke-width: 2; }
+.count-plot .name { font-size: 10.5px; stroke: #071022; stroke-width: 3px; stroke-dasharray: none; paint-order: stroke; }
+.count-plot .name.fit { font-size: 12.5px; font-weight: 700; fill: #fff; }
+.count-plot .bar { stroke: #c8941a; stroke-width: 1.5; }
+.count-plot .bar.small { stroke: rgba(200, 148, 26, 0.4); }
+.count-plot .bar.known { stroke: #e8709a; }
+.count-plot .dot { fill: #c8941a; stroke: #071022; stroke-width: 2; }
+.count-plot .dot.small { fill: #071022; stroke: rgba(200, 148, 26, 0.7); stroke-width: 1.5; }
+.count-plot .now { fill: #c8941a; stroke: #fff; stroke-width: 2; }
+.count-plot path.known { fill: #e8709a; stroke: #071022; stroke-width: 2; }
+.count-plot .ring { fill: none; stroke: #fff; }
+.count-plot .tip { pointer-events: none; }
+.count-plot .tip rect { fill: #0e1c36; stroke: rgba(127, 212, 255, 0.5); }
+.count-plot .tip text { fill: #fff; }
+.count-keys { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 6px; font-size: 11.5px; color: #b9cdee; }
+.count-keys span { display: inline-flex; align-items: center; gap: 6px; }
+.count-keys i { flex: none; width: 16px; height: 0; border-top: 2px solid #3fa7e0; }
+.count-keys .same { border-top: 1px solid #9fb4d8; }
+.count-keys .full { border-top: 2px dashed #9fb4d8; }
+.count-keys .dot { width: 9px; height: 9px; background: #c8941a; border: none; border-radius: 50%; }
+.count-keys .known { width: 9px; height: 9px; background: #e8709a; border: none; transform: rotate(45deg); }
+
+/* ---- 一覧 ---- */
+.count-index { flex: 1; min-height: 0; padding: 14px max(20px, calc((100vw - 1040px) / 2)) 30px; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+#count .count-lead { font-size: 15px; color: #eaf4ff; }
+.count-cards { display: grid; gap: 10px; margin: 10px 0; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+#count .count-card { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px 8px 8px; text-decoration: none; color: #b9cdee; background: rgba(127, 212, 255, 0.06); border: 1px solid rgba(127, 212, 255, 0.22); border-radius: 12px; }
+@media (hover: hover) { #count .count-card:hover { border-color: #8fd6ff; } }
+.count-card i { flex: none; width: 84px; height: 84px; border-radius: 8px; }
+.count-card span { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.5; }
+.count-card small { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #a9bddd; }
+.count-card small::before { content: ""; flex: none; width: 9px; height: 9px; background: var(--dot); border-radius: 50%; }
+.count-card b { display: block; font-size: 14.5px; color: #fff; text-wrap: balance; }
+.count-card em { flex: none; max-width: 76px; font-size: 11.5px; font-style: normal; line-height: 1.4; text-align: right; color: #9ff0bf; }
+.count-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 8px 0; }
+.count-form label { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: #a9bddd; }
+.count-form :is(input, select) { box-sizing: border-box; width: 124px; height: 42px; padding: 0 10px; font: inherit; font-size: 16px; color: #e6f2ff; color-scheme: dark; background: #0a1426; border: 1px solid rgba(127, 212, 255, 0.4); border-radius: 8px; user-select: text; -webkit-user-select: text; }
+
+/* ---- 縦長の画面と、幅の狭い窓では、写真の下に、結果を続ける ---- */
+@media (max-width: 900px) and (orientation: portrait), (max-width: 640px) and (min-height: 481px), (max-width: 539px) {
+  .count-work { display: block; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+  .board { flex: none; height: max(200px, min(100vw, calc(100dvh - 240px))); }
+  .count-side { padding: 4px 14px calc(28px + env(safe-area-inset-bottom, 0px)); overflow: visible; border-left: none; }
+  .count-say { min-height: 62px; }
+  .count-say p { font-size: 12.5px; }
+  .count-group button { min-height: 38px; }
+  .count-head h2 { font-size: 15px; }
+  .count-head { gap: 10px; padding-left: 14px; }
+}
+/* ---- 横向きのスマホでは、道具・写真・結果を、横に並べる ---- */
+@media (max-height: 480px) and (min-width: 540px) {
+  .count-head { height: 40px; }
+  .count-close { height: 40px; }
+  .count-head h2 { font-size: 14px; }
+  #count .count-back { padding: 7px 10px; }
+  .count-work { grid-template: minmax(0, 1fr) / minmax(0, calc(112px + 100dvh)) minmax(236px, 1fr); }
+  .count-photo { display: grid; grid-template: "say board" auto "tools board" minmax(0, 1fr) / 152px minmax(0, 1fr); }
+  .board { grid-area: board; }
+  .count-say { display: block; grid-area: say; min-height: 0; padding: 5px 4px 3px 8px; }
+  .count-say p { font-size: 11.5px; line-height: 1.35; }
+  .count-say .count-group { flex-wrap: wrap; margin-top: 3px; }
+  .count-say [data-keep="skip"] { flex-basis: 100%; order: 1; }
+  .count-tools { flex-flow: column nowrap; grid-area: tools; justify-content: flex-start; gap: 4px; padding: 2px 4px 6px 8px; overflow-y: auto; touch-action: pan-y; }
+  .count-group button { flex: 1; min-width: 34px; padding: 0 3px; font-size: 10.5px; }
+  .count-side { padding: 6px 12px 16px; }
+  .count-side :is(th, td) { padding: 5px 4px; }
+  .count-side thead th { white-space: normal; }
+  .count-ways { word-break: normal; }
+  #count .pick { padding: 3px 7px; font-size: 12px; }
+}

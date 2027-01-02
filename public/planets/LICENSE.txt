@@ -76,6 +76,27 @@ sites/*  (降りる場所の写真と標高 / photographs and terrain heights of
                                                                   NASA / JPL / USGS
 
 --------------------------------------------------------------------------------
+count/*  (クレーターを数える区画の、平らな写真と高さの図 / flat pictures for counting craters)
+
+  USGS Astrogeology Science Center / NASA     https://astrogeology.usgs.gov/search
+  change5, apollo11, farside
+    Lunar_LRO_LROC-WAC_Mosaic_global_100m_June2013                NASA / GSFC / Arizona State University
+    Lunar_LRO_LOLAKaguya_DEMmerge_60N60S_512ppd (SLDEM2015)       NASA / GSFC, JAXA / SELENE
+  caloris, tolstoj
+    Mercury_MESSENGER_mosaic_global_250m_2013                     NASA / Johns Hopkins APL / Carnegie Institution
+  elysium, hesperia, tyrrhena
+    Mars_MRO_CTX_Equi_Mosaics_Robbins (elysium)                   NASA / JPL / MSSS
+      Robbins, S. J., Kirchoff, M. R., & Hoover, R. H. (2023), https://doi.org/10.1029/2022EA002443
+    Mars_MO_THEMIS-IR-Day_mosaic_global_100m_v12                  NASA / JPL / Arizona State University
+    Mars_HRSC_MOLA_BlendDEM_Global_200mp_v2                       ESA / DLR / FU Berlin, NASA / GSFC, USGS
+      Fergason, R. L., Hare, T. M., & Laura, J. (2018), HRSC and MOLA Blended Digital Elevation Model at 200m v2
+  examples.json(見本の印)は、このアプリを作るときに付けた物で、研究者の数え上げではありません。
+  The example marks in examples.json were made for this app; they are not a published crater catalogue.
+  年齢の式の係数は、Craterstats 3.7.1(Greg Michael、BSD 3-Clause、https://github.com/ggmichael/craterstats)
+  に収められた、論文の値です。プログラムは使っていません。
+  The coefficients of the age formulas are published values, as collected in Craterstats 3.7.1; none of its code is used.
+
+--------------------------------------------------------------------------------
 jupiter*.webp, saturn*.webp, saturn-rings.png, uranus*.webp, neptune*.webp
 (and the colours of mars*.webp)
 
